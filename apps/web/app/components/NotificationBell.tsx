@@ -36,9 +36,9 @@ export default function NotificationBell({ userId }: { userId: string }) {
 
   useEffect(() => {
     void load();
-    const receive = (item: Notification) => {
-      setItems((before) => before.some((old) => old.id === item.id) ? before : [item, ...before]);
-      if (!item.read) setUnread((count) => count + 1);
+    // The live message only announces it. The list has the date and the link.
+    const receive = (item: Pick<Notification, 'title' | 'message'>) => {
+      void load();
       showToast(<><p>{item.title}</p><p className="cq-small cq-muted">{item.message}</p></>);
     };
     socket.connect();

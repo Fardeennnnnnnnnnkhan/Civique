@@ -78,14 +78,10 @@ async function readiness(_req: Request, res: Response) {
     await prisma.$queryRaw`SELECT NOW()`;
     const required = await prisma.$queryRaw<Array<{ table_name: string; column_name: string }>>`
       SELECT table_name, column_name FROM information_schema.columns
-      WHERE table_schema='public' AND (table_name, column_name) IN (
-        ('media_assets','kind'), ('media_assets','source_asset_id'), ('reports','title'),
-        ('incidents','triage_owner_id'), ('resolution_submissions','verification_result'),
-        ('notifications','idempotency_key'), ('audit_logs','chain_sequence'), ('audit_logs','hash_version')
-      )`;
+      WHERE table_schema='public' AND table_name || '.' || column_name = ANY(${[...REQUIRED_COLUMNS]})`;
     const present = new Set(required.map((row) => `${row.table_name}.${row.column_name}`));
     for (const expected of REQUIRED_COLUMNS) if (!present.has(expected)) missingSchema.push(expected);
-    const tables = await prisma.$queryRaw<Array<{ table_name: string }>>`SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('incident_timeline_events','triage_assignments','resolution_decisions','service_heartbeats','jobs','outbox_events','audit_chain_heads')`;
+    const tables = await prisma.$queryRaw<Array<{ table_name: string }>>`SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name = ANY(${[...REQUIRED_TABLES]})`;
     const tableSet = new Set(tables.map((row) => row.table_name));
     for (const table of REQUIRED_TABLES) if (!tableSet.has(table)) missingSchema.push(table);
     if (tableSet.has('jobs')) {

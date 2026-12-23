@@ -22,7 +22,7 @@ A UI rendering, migration file, route, unit test, or historical completion note 
 | M1 Infrastructure | PARTIAL | `npm test`, workspace typechecks, API/worker/web builds, local 19-migration upgrade, queue lease/retry/restart integration, live readiness outage probes, and restore into `civique_restore_m1_20260920` passed; runbook and CI workflow added | Fix 93 web lint errors, run hosted deterministic CI, exercise an empty database, and complete an approved production-like restore/readiness drill |
 | M2 Identity and Sessions | PARTIAL | Hashed recovery/invitation tokens, citizen-only registration, refresh replay defense, cookie CSRF on mutating browser endpoints, official TOTP enrollment/challenge/verification, responsive sign-in/profile MFA and session UI, session revocation endpoint, security-event migration, policy matrix tests, and previously passing local HTTP integration | Current database-backed acceptance rerun is blocked by the stopped disposable PostgreSQL service; dedicated browser accessibility/security E2E, hosted CI evidence, and production-like provider checks remain |
 | M3 Geography and Jurisdiction | PARTIAL | State/city/zone/ward models, versioned geography metadata, deterministic geometry/checksum validation, idempotent city-scoped import API, dataset history API, and responsive admin Geography page | Apply migration `0019_geography_imports`, approved boundary fixture resolution, import idempotency/checksum conflict tests, unsupported-area results, cross-city denial, accessibility, and hosted CI evidence |
-| M4 Secure Citizen Reporting | PARTIAL | Authenticated report wizard, explicit evidence/privacy consent UI, stable retry idempotency key, restore-safe taxonomy baseline/bootstrap, private originals/normalized derivatives, upload validation, canonical geography resolution, AI-failure-safe draft flow, and themed toast feedback | Apply migrations `0018`–`0020`, restored-database/storage E2E, hostile-file fixtures, out-of-service fixtures, Hindi/English, offline/low-bandwidth flow, anonymous tracking, public redaction, accessibility, and browser E2E |
+| M4 Secure Citizen Reporting | PARTIAL | Guest and signed-in report wizard in English and Hindi with an offline draft and safe retry, tested in a browser over a slow connection, explicit evidence/privacy consent UI, stable retry idempotency key, restore-safe taxonomy baseline/bootstrap, private originals/normalized derivatives, upload validation, canonical geography resolution, AI-failure-safe draft flow, and themed toast feedback | Apply migrations `0018`–`0020`, restored-database/storage E2E, hostile-file fixtures, out-of-service fixtures, anonymous tracking page (Module 3), public redaction, and a screen-reader check |
 | M5 Report and Incident Engine | PARTIAL | Report/Incident separation, idempotency, explicit guarded transition command, deterministic outbox replay keys, rollback-isolated transition/duplicate/scope integration suite, timeline/audit/outbox writes, and lifecycle UI integration | Execute the rollback-isolated suite against an explicitly approved disposable database; complete rejection/review and full golden-flow evidence |
 | M6 Public Map | PARTIAL | Privacy-grid public DTOs, removal of internal priority score, opt-in privacy-grid clusters, bbox validation, redacted public detail, responsive map UI, and accessible list alternative | Restored-database HTTP redaction, private media/identity leakage tests, cluster behavior, responsive accessibility, and browser evidence |
 | M7 Real-Time Events | PARTIAL | Authenticated/authorized rooms, strict cursors, sequenced durable events, event-id dedupe, gap backfill, reconnect map reconciliation | Disposable-database Socket.IO room denial, reconnect, multi-instance delivery, and retention/order tests |
@@ -55,7 +55,7 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | --- | --- | --- |
 | M1 | `npm run test:db:setup` | PASS, also from an empty database (35 migrations, 85 wards, 8 users) |
 | M5, M9, M15 | `npm run test:integration:access` | PASS |
-| M4–M17 | `npm run test:integration:golden` | FAIL: AI classification not saved (M13); routing, assignment (M9, M17) and AI verification (M16, M17) not audited |
+| M4–M17 | `npm run test:integration:golden` | FAIL: routing, assignment (M9, M17) and AI verification (M16, M17) not audited |
 | Design system | `node docs/design-system/check.mjs <folder>` | PASS, 172 screens at 360, 768 and 1440px; design only |
 | Design batch 1 (M1–M6 citizen side) | `node docs/design-system/check.mjs <folder> <screenshots> citizen` | PASS, 227 screens at 360, 768 and 1440px; design only |
 | Design batch 2 (Modules 5–8) | `node docs/design-system/check.mjs <folder> <screenshots> operations` | PASS, 243 screens at 360, 768 and 1440px; design only |
@@ -76,9 +76,20 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up before and after, pixels and computed styles | Identical |
 | Setup QR code read back from screenshots | PASS |
 | Demo password and accounts in the production bundle | Absent |
-| `test:integration:golden` | FAIL at the 3 known defects only (Modules 2, 6, 8) |
+| `test:integration:golden` | FAIL at the 2 known defects only (Modules 6, 8) |
 | Web lint | FAIL on the older backlog only: 169 errors, unchanged; no errors in the new pages |
 | Real Google sign-in and real email delivery | NOT TESTED: need the user's accounts |
+
+## Rebuild Module 2 Evidence (2026-12-23)
+
+| Check | Result |
+| --- | --- |
+| Typecheck, `npm test`, web, API and worker builds | PASS |
+| `test:integration:reporting`, `access`, `accounts`, m5, workflow, m16, m17, realtime, worker queue and classification | PASS |
+| Browser journeys at 360, 768 and 1440px: guest over a slow connection, offline and reconnect, lost answer then retry, GPS refused, outside Indore, AI on and off, joining a nearby problem, signed-in, ended session, official, two pages in Hindi | PASS |
+| Sign-in and sign-up against the version before Module 1 | Identical |
+| Web lint | FAIL on the older backlog only: 165 errors, down from 169; none in the new pages |
+| Live AI, live street search, a real phone, a screen reader | NOT TESTED |
 
 ## P0 Exit Evidence
 

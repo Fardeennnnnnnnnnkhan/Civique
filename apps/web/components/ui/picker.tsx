@@ -10,21 +10,21 @@ import type { Option } from './input';
 
 type FieldProps = { id?: string; invalid?: boolean; 'aria-describedby'?: string };
 
-/** For long lists such as wards and people. Type to filter. */
-export function Combobox({ id, options, value, onChange, placeholder, invalid, ...props }: FieldProps & { options: Option[]; value: string; onChange: (value: string) => void; placeholder?: string }) {
+/** For long lists such as wards and people. Type to filter. With `onSearch` the caller finds the options for each query instead. */
+export function Combobox({ id, options, value, onChange, placeholder, invalid, onSearch, emptyText, ...props }: FieldProps & { options: Option[]; value: string; onChange: (value: string) => void; placeholder?: string; onSearch?: (query: string) => void; emptyText?: string }) {
   const t = useTranslations('common');
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const found = options.filter((option) => !query || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase())).slice(0, 30);
+  const found = options.filter((option) => onSearch || !query || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query.toLowerCase())).slice(0, 30);
   const change = (next: boolean) => { setOpen(next); if (!next) setQuery(null); };
   const choose = (option: Option) => { onChange(option.value); change(false); };
   return (
     <RadixPopover.Root open={open} onOpenChange={change}>
       <RadixPopover.Anchor asChild><div className="cq-ui cq-control" data-invalid={invalid || undefined}><Icon as={FiSearch} />
         <input id={id} role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-invalid={invalid || undefined} aria-activedescendant={open && found[active] ? `${listId}-${active}` : undefined} autoComplete="off" placeholder={placeholder} value={query ?? options.find((option) => option.value === value)?.label ?? ''} {...props}
-          onClick={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setActive(0); setOpen(true); }}
+          onClick={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setActive(0); setOpen(true); onSearch?.(event.target.value); }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); setActive((active + (event.key === 'ArrowDown' ? 1 : -1) + found.length) % (found.length || 1)); }
             if (event.key === 'Enter' && open && found[active]) { event.preventDefault(); choose(found[active]); }
@@ -33,7 +33,7 @@ export function Combobox({ id, options, value, onChange, placeholder, invalid, .
       <RadixPopover.Content sideOffset={6} collisionPadding={8} className="cq-ui cq-floating" style={{ width: 'var(--radix-popover-trigger-width)' }} onOpenAutoFocus={(event) => event.preventDefault()} onInteractOutside={(event) => { if ((event.target as HTMLElement).id === id) event.preventDefault(); }}>
         <div className="cq-menu" id={listId} role="listbox" style={{ maxHeight: 250 }}>
           {found.map((option, index) => <div key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value} data-active={index === active || undefined} className="cq-menuitem" onPointerDown={(event) => { event.preventDefault(); choose(option); }}><span className="cq-grow">{option.label}</span>{option.hint && <span className="cq-small cq-muted">{option.hint}</span>}</div>)}
-          {!found.length && <p className="cq-muted cq-small p-3.5">{t('noMatch')}</p>}
+          {!found.length && <p className="cq-muted cq-small p-3.5">{emptyText ?? t('noMatch')}</p>}
         </div>
       </RadixPopover.Content>
     </RadixPopover.Root>

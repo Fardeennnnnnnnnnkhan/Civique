@@ -11,7 +11,9 @@ if (!/^civique_test(_[a-z0-9]+)?$/.test(databaseName)) throw new Error(`Refusing
 /** In-memory storage bucket and ML service. Any other outside host is an error, never a live call. */
 export const providers = {
   objects: new Map<string, { body: Buffer; mime: string }>(),
-  classify: null as null | (() => Record<string, unknown>),
+  /** Receives what the ML service would receive. */
+  classify: null as null | ((form: FormData) => Record<string, unknown> | Promise<Record<string, unknown>>),
+  places: null as null | (() => Record<string, unknown>),
   verify: null as null | (() => Record<string, unknown>),
 };
 type FetchInput = Parameters<typeof fetch>[0];
@@ -38,9 +40,11 @@ globalThis.fetch = async (input: FetchInput, init?: RequestInit) => {
     return object ? new Response(new Uint8Array(object.body), { headers: { 'content-type': object.mime } }) : new Response('missing', { status: 404 });
   }
   if (url.hostname === 'ml.invalid') {
-    const answer = url.pathname.endsWith('/classify/category') ? providers.classify : url.pathname.endsWith('/verify/resolution') ? providers.verify : null;
+    if (url.pathname.endsWith('/classify/category') && providers.classify) return Response.json(await providers.classify(await request.formData()));
+    const answer = url.pathname.endsWith('/verify/resolution') ? providers.verify : null;
     return answer ? Response.json(answer()) : Response.json({ success: false, error: 'AI_UNAVAILABLE' }, { status: 503 });
   }
+  if (url.hostname === 'places.invalid' && providers.places) return Response.json(providers.places());
   throw new Error(`Unstubbed outbound request blocked: ${request.method} ${url.origin}${url.pathname}`);
 };
 
@@ -64,9 +68,9 @@ export async function startApi() {
       userIds.push(user.id);
       return { id: user.id, token: jwt.sign({ id: user.id, email: user.email, role }, process.env.JWT_ACCESS_SECRET!, { expiresIn: '10m' }) };
     },
-    async call(actor: Actor, method: string, path: string, body?: Record<string, unknown> | FormData, headers: Record<string, string> = {}): Promise<ApiResult> {
+    async call(actor: Actor | null, method: string, path: string, body?: Record<string, unknown> | FormData, headers: Record<string, string> = {}): Promise<ApiResult> {
       const form = body instanceof FormData;
-      const response = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${actor.token}`, ...(body && !form ? { 'content-type': 'application/json' } : {}), ...headers }, body: form ? body : body ? JSON.stringify(body) : undefined });
+      const response = await fetch(`${base}${path}`, { method, headers: { ...(actor ? { authorization: `Bearer ${actor.token}` } : {}), ...(body && !form ? { 'content-type': 'application/json' } : {}), ...headers }, body: form ? body : body ? JSON.stringify(body) : undefined });
       const text = await response.text();
       let parsed: unknown = text;
       try { parsed = JSON.parse(text); } catch { /* Express answers unknown routes with HTML. */ }

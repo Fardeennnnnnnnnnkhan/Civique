@@ -2,6 +2,16 @@ import { Pool } from 'pg';
 
 type Outbox = { id: string; topic: string; payload: Record<string, unknown>; attempts: number };
 
+/** What a guest who left an email address hears, and when. */
+const GUEST_EMAIL: Record<string, string> = {
+  REPORT_RECEIVED: 'We have your report. An official will check it.',
+  WORKER_ASSIGNED: 'A field worker has been assigned to the problem you reported.',
+  WORK_STARTED: 'A field worker is repairing the problem you reported.',
+  AWAITING_CITIZEN_CONFIRMATION: 'The problem you reported has been repaired. The repair is being checked.',
+  CITIZEN_CONFIRMED: 'The problem you reported is fixed and closed.',
+  INCIDENT_REOPENED: 'The problem you reported is open again.',
+};
+
 export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
   const client = await pool.connect();
   try {
@@ -46,6 +56,15 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
       await client.query(`INSERT INTO delivery_attempts (notification_id,channel,status,attempt_count,sent_at) VALUES ($1::uuid,'IN_APP','SENT',1,NOW()) ON CONFLICT (notification_id,channel) DO NOTHING`, [notificationId]);
       await client.query(`INSERT INTO realtime_events (event_type,entity_id,payload,audience_user_id,is_public) VALUES ('notification:received',$1::uuid,$2::jsonb,$3::uuid,false)`, [incidentId, JSON.stringify({ notificationId, title, message, type: eventType, incidentId }), userId]);
       await client.query(`SELECT pg_notify('civique_realtime',$1)`, [JSON.stringify({ room: `user:${userId}`, event: 'notification:received', payload: { notificationId, title, message, type: eventType, incidentId } })]);
+    }
+    const line = GUEST_EMAIL[eventType];
+    if (line) {
+      // Only the reporter hears that a report arrived. Later steps concern everyone who reported this problem.
+      const onlyReport = eventType === 'REPORT_RECEIVED' ? String(event.payload.reportId || '') || null : null;
+      await client.query(`INSERT INTO jobs (type,payload,idempotency_key,max_attempts,updated_at)
+        SELECT 'ACCOUNT_EMAIL',jsonb_build_object('template','REPORT_UPDATE','to',a.contact_email,'trackingNumber',a.tracking_number,'line',$2::text),'report-email:'||$3::text||':'||a.report_id,10,NOW()
+        FROM report_access a JOIN reports r ON r.id=a.report_id WHERE r.incident_id=$1::uuid AND a.contact_email IS NOT NULL AND ($4::uuid IS NULL OR r.id=$4::uuid)
+        ON CONFLICT (idempotency_key) DO NOTHING`, [incidentId, line, event.id, onlyReport]);
     }
     await client.query(`UPDATE outbox_events SET published_at=NOW(), attempts=attempts+1, last_error=NULL WHERE id=$1::uuid`, [event.id]);
     await client.query('COMMIT');

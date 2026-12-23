@@ -2,6 +2,32 @@
 
 ---
 
+## ADR-017: Guest Reporting, One Audit Writer, and AI as Advice
+
+### Date
+2026-12-23
+
+### Decision
+- Every report gets its own tracking number (`report_access`). A guest's secret code is derived from the submission key, so a retry shows the same code; only a keyed hash is stored. Guests must send a submission key.
+- A signed-in page sends `?as=account`, so an expired session fails instead of silently becoming a guest report.
+- The browser shrinks and re-encodes the photo before anything is sent. The unfinished report lives in IndexedDB for 7 days and is removed after sending or signing out.
+- Citizens are offered open problems of the same type and city within 100 m. Nothing is merged automatically. Officials may link up to 250 m.
+- `packages/audit` is the only code that writes the audit chain.
+- An AI "reject" only sends the report to a person. The type the citizen chose stays.
+
+### Reason
+A second audit writer in the worker had drifted and lost every confident AI result. Guests on slow connections need safe retries, and an AI must not close a citizen's report.
+
+### Alternatives Considered
+- A random code stored with the report: rejected, because a lost answer would leave the guest without a code or with a second report.
+- A service worker for sending in the background: not supported on every phone; the page says plainly that it must be open.
+
+### Consequences
+- Whoever holds the tracking number and code can follow that report. Lookups need strict rate limits (Module 3).
+- Migration `20261223180000_guest_reporting` must be applied; it only adds.
+
+---
+
 ## ADR-016: Accounts, Sessions and Account Emails
 
 ### Date

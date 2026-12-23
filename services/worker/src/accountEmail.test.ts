@@ -15,6 +15,9 @@ const invitation = composeAccountEmail({ template: 'INVITATION', to: 'a@example.
 assert.ok(invitation.text.includes('ward officer') && invitation.text.includes('26 Dec 2026'));
 assert.ok(!invitation.html.includes('<b>Ward</b>'), 'Names must be escaped in HTML');
 
+const update = composeAccountEmail(parseAccountEmail({ template: 'REPORT_UPDATE', to: 'a@example.invalid', trackingNumber: 'CIV-IND-100001', line: 'A <b>field worker</b> is on the way.' }), env);
+assert.ok(update.subject.includes('CIV-IND-100001') && !update.html.includes('<b>field worker</b>'));
+
 assert.strictEqual(accountMailTransport({ NODE_ENV: 'development' } as NodeJS.ProcessEnv), 'local');
 assert.throws(() => accountMailTransport({ NODE_ENV: 'production' } as NodeJS.ProcessEnv), /NOT_CONFIGURED/, 'Production must never write mail to a folder');
 assert.throws(() => accountMailTransport({ NODE_ENV: 'production', ACCOUNT_EMAIL_TRANSPORT: 'resend' } as unknown as NodeJS.ProcessEnv), /RESEND_NOT_CONFIGURED/);

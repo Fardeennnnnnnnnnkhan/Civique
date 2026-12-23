@@ -9,6 +9,7 @@ export const REQUIRED_COLUMNS = [
   'audit_logs.hash_version',
   'users.email_verified_at',
   'users.sessions_revoked_at',
+  'reports.follow_up_answers',
 ] as const;
 
 export const REQUIRED_TABLES = [
@@ -20,6 +21,7 @@ export const REQUIRED_TABLES = [
   'outbox_events',
   'audit_chain_heads',
   'recovery_codes',
+  'report_access',
 ] as const;
 
 export type ReadinessSnapshot = {

@@ -59,38 +59,22 @@ export function getActiveAiModel(): AiModelDescriptor {
   };
 }
 
-export function privacyReview(signals: unknown): { required: boolean; publicVisibility: 'REDACTED_DERIVATIVE_ONLY' | 'PRIVATE_ONLY'; signals: string[] } {
-  const values = Array.isArray(signals) ? signals.filter((value): value is string => typeof value === 'string') : [];
-  const sensitive = values.filter((value) => /face|person|license|plate|number plate|document|address|phone|identity/i.test(value));
-  return { required: sensitive.length > 0, publicVisibility: sensitive.length > 0 ? 'REDACTED_DERIVATIVE_ONLY' : 'REDACTED_DERIVATIVE_ONLY', signals: sensitive.slice(0, 10) };
-}
-
-export function buildAdaptiveQuestions(input: {
-  category?: string | null;
-  severity?: string | null;
-  evidenceQuality?: string | null;
-  authenticityVerdict?: string | null;
-  decision?: CivicVisionDecision | null;
-}): AdaptiveQuestion[] {
-  const questions: AdaptiveQuestion[] = [];
-  if (input.decision === 'REJECT') return questions;
-  const category = input.category?.toUpperCase();
-  if (category === 'POTHOLE' || category === 'TRAFFIC_SIGN') {
-    questions.push({ id: 'traffic_hazard', prompt: 'What is the most visible safety impact of this issue?', input: 'CHOICE', options: ['Blocks or endangers traffic', 'Affects pedestrians or accessibility', 'No immediate danger visible'], required: true, reason: 'Helps the municipal triage team assess public-safety risk.' });
-  }
-  if (category === 'WATER_LEAK' || category === 'SEWAGE' || category === 'STORM_DRAIN') {
-    questions.push({ id: 'duration', prompt: 'How long has the leakage, overflow, or blockage been visible?', input: 'CHOICE', options: ['Less than 6 hours', '6–24 hours', 'More than 24 hours'], required: true, reason: 'Supports response urgency and crew preparation.' });
-  }
-  if (category === 'GARBAGE') {
-    questions.push({ id: 'collection_obstruction', prompt: 'Where is the waste creating the clearest obstruction?', input: 'CHOICE', options: ['Road or vehicle lane', 'Footpath or entrance', 'Drain or waterway'], required: true, reason: 'Identifies access and sanitation impact.' });
-  }
-  if (input.evidenceQuality?.toUpperCase() === 'LOW' || input.authenticityVerdict?.toUpperCase() === 'INCONCLUSIVE') {
-    questions.push({ id: 'evidence_context', prompt: 'Which description best matches what the image shows?', input: 'CHOICE', options: ['A visible public defect', 'A possible defect but partly obstructed', 'The issue is difficult to identify'], required: true, reason: 'AI could not safely infer enough context from the image alone.' });
-  }
-  if (input.severity?.toUpperCase() === 'HIGH' || input.severity?.toUpperCase() === 'CRITICAL') {
-    questions.push({ id: 'affected_people', prompt: 'What level of public activity is affected?', input: 'CHOICE', options: ['One property or small area', 'A street or local stretch', 'A busy public area or many people'], required: false, reason: 'Provides a bounded impact estimate for human triage.' });
-  }
-  return questions.slice(0, 3);
+const HOW_LONG = { id: 'duration', prompt: 'How long has it been like this?', options: ['Since today', 'A few days', 'A week or more'], reason: 'Shows how fast a team is needed.' };
+const DANGER = { id: 'traffic_hazard', prompt: 'Is anyone at risk right now?', options: ['No', 'Traffic has to swerve', 'Someone was hurt'], reason: 'Shows whether the place is dangerous.' };
+const BLOCKED = { id: 'obstruction', prompt: 'What does it block?', options: ['Nothing', 'Part of the road or footpath', 'All of it'], reason: 'Shows how many people it affects.' };
+/** The web app translates these by id, so keep the ids and the order of the options. */
+const QUESTIONS: Record<string, Array<Omit<AdaptiveQuestion, 'input' | 'required'>>> = {
+  POTHOLE: [{ id: 'size', prompt: 'How big is it?', options: ['Smaller than a plate', 'About a car tyre', 'Bigger than that'], reason: 'Helps the team bring the right material.' }, DANGER],
+  TRAFFIC_SIGN: [DANGER, HOW_LONG],
+  GARBAGE: [BLOCKED, HOW_LONG],
+  WATER_LEAK: [HOW_LONG, BLOCKED],
+  SEWAGE: [HOW_LONG, BLOCKED],
+  STREETLIGHT: [{ id: 'lights_out', prompt: 'How many lights are out?', options: ['One', 'A few', 'The whole street'], reason: 'Separates a broken lamp from a power fault.' }, HOW_LONG],
+};
+/** Civique's own two questions for a type, used when the model offers none. Always optional. */
+export function buildAdaptiveQuestions(input: { category?: string | null; decision?: CivicVisionDecision | null }): AdaptiveQuestion[] {
+  if (input.decision === 'REJECT') return [];
+  return (QUESTIONS[input.category?.toUpperCase() ?? ''] ?? []).map((question) => ({ ...question, input: 'CHOICE', required: false }));
 }
 
 export function normalizeAiConfidence(value: unknown): number | null {

@@ -38,6 +38,7 @@ const env = {
   SUPABASE_ANON_KEY: 'test-only',
   SUPABASE_SERVICE_ROLE_KEY: 'test-only',
   ML_SERVICE_URL: 'http://ml.invalid',
+  PLACE_SEARCH_URL: 'http://places.invalid',
   GROQ_API_KEY: '',
   GEMINI_API_KEY: '',
   ACCOUNT_EMAIL_TRANSPORT: '',

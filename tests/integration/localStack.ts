@@ -1,6 +1,6 @@
 /**
  * Runs the web app, API and worker by hand against `civique_test`:  npm run dev:test
- * Photos stay in a local temporary folder and the AI is reported as unavailable. Other outside calls are blocked by ./support.
+ * Photos stay in a local temporary folder. The AI is off; open http://localhost:5101/ai/on for a stand-in that calls every photo a pothole, and /ai/off to stop it. Other outside calls are blocked by ./support.
  * Emails are not sent: read them at http://localhost:5101/mail.
  * Sign in as demo.<role>@civique.local with DEMO_USER_PASSWORD from .env.
  */
@@ -16,7 +16,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
-import { pointsInside } from './support';
+import { pointsInside, providers } from './support';
 
 const root = path.resolve(__dirname, '../..');
 const password = dotenv.parse(fs.readFileSync(path.join(root, '.env'))).DEMO_USER_PASSWORD;
@@ -27,6 +27,7 @@ Object.assign(process.env, {
   CORS_ORIGINS: `http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}`,
   SUPABASE_URL: `http://127.0.0.1:${MEDIA_PORT}`,
   WEB_APP_URL: `http://localhost:${WEB_PORT}`,
+  PLACE_SEARCH_URL: `http://127.0.0.1:${MEDIA_PORT}`,
   DEMO_ACCOUNTS_SKIP_TWO_STEP: 'true',
   LOCAL_MAIL_DIR: path.join(os.tmpdir(), 'civique-test-mail'),
 });
@@ -39,6 +40,10 @@ function mailPage() {
   return `<!doctype html><meta charset="utf-8"><title>Civique test mail</title><body style="font:16px/1.5 sans-serif;max-width:640px;margin:32px auto;padding:0 16px"><h1>Test mail</h1><p>Nothing here was sent. Reload to see new messages.</p>${messages.map((message) => `<article style="border:1px solid #dce2d6;border-radius:12px;padding:20px;margin:16px 0"><p><strong>${text(message.subject)}</strong><br>To ${text(message.to)}, ${text(message.at)}</p>${message.html}</article>`).join('') || '<p>No messages yet.</p>'}`;
 }
 
+/** Three made-up places, so place search can be tried without the real service. */
+const samplePlaces = (query: string) => [['Sample school gate', 75.8839, 22.7186], ['Sample market square', 75.8571, 22.7187], ['Sample bus stop', 75.8752, 22.7042]]
+  .filter(([name]) => String(name).toLowerCase().includes(query.toLowerCase())).map(([name, ...coordinates]) => ({ geometry: { coordinates }, properties: { name } }));
+
 /** The few Supabase Storage calls Civique makes, answered from a local folder. */
 function startMedia() {
   const folder = path.join(os.tmpdir(), 'civique-test-media');
@@ -48,6 +53,11 @@ function startMedia() {
     const json = (status: number, body: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     try {
       const pathname = decodeURIComponent(new URL(request.url || '/', 'http://media').pathname);
+      if (pathname === '/api') return json(200, { features: samplePlaces(new URL(request.url!, 'http://media').searchParams.get('q') ?? '') });
+      if (pathname === '/ai/on' || pathname === '/ai/off') {
+        providers.classify = pathname === '/ai/on' ? () => ({ success: true, category: 'POTHOLE', confidence: 0.9, decision: 'ACCEPT', review: 'AUTO_ACCEPT', engine: 'stand-in', model_version: 'local-stand-in', issue: { evidence_quality: 'HIGH' }, authenticity: { verdict: 'LIKELY_REAL', confidence: 0.9, signals: [], limitations: [] } }) : null;
+        return json(200, { standInAi: providers.classify ? 'on' : 'off' });
+      }
       if (pathname === '/mail') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(mailPage());
       const signing = request.method === 'POST' && pathname.startsWith('/storage/v1/object/sign/');
       const key = pathname.replace(/^\/storage\/v1\/object\/(authenticated\/|sign\/)?report-images\/?/, '');

@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { Prisma, UserRole, GeographyImportStatus } from '@prisma/client';
 import { prisma } from '../db';
-import { resolveLocationToWard } from '../utils/geofence';
+import { resolveLocationToWard, wardShapes } from '../utils/geofence';
+import { placeSearchReady, searchPlaces } from '../services/placeSearch';
 import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
 import { canonicalChecksum, validateWardInputs } from '../services/geographyImport';
 
@@ -115,6 +117,30 @@ router.post('/import', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRo
     return tx.geographyDataset.update({ where: { id: created.id }, data: { status: GeographyImportStatus.ACTIVE, importedAt: new Date() }, select: { id: true, source: true, version: true, checksum: true, status: true, importedAt: true, _count: { select: { wards: true } } } });
   });
   return res.status(201).json({ success: true, data: { idempotent: false, dataset } });
+});
+
+// GET /api/v1/geography/wards — light ward outlines for maps, small enough for a slow phone.
+router.get('/wards', async (_req, res) => {
+  try {
+    const shapes = await wardShapes();
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.json({ success: true, data: { ...shapes, placeSearch: placeSearchReady() } });
+  } catch (error) {
+    console.error('Ward outlines failed:', error);
+    return res.status(500).json({ success: false, error: { code: 'GEOGRAPHY_UNAVAILABLE', message: 'The map could not be loaded.' } });
+  }
+});
+
+// POST /api/v1/geography/search — streets and landmarks inside the covered wards. POST keeps the words out of addresses and logs.
+router.post('/search', rateLimit({ windowMs: 5 * 60_000, max: 60, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+  if (query.length < 3 || query.length > 100) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Type 3 to 100 letters.' } });
+  try {
+    return res.json({ success: true, data: { places: await searchPlaces(query) } });
+  } catch (error) {
+    console.error('Place search failed:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ success: false, error: { code: 'PLACE_SEARCH_UNAVAILABLE', message: 'Search is not working right now. Tap the map instead.' } });
+  }
 });
 
 // GET /api/v1/geography/resolve

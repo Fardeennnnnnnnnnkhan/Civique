@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { buildAdaptiveQuestions, evaluateModelCanary, getActiveAiModel, normalizeAiConfidence, privacyReview } from './aiIntakePolicy';
+import { buildAdaptiveQuestions, evaluateModelCanary, getActiveAiModel, normalizeAiConfidence } from './aiIntakePolicy';
 
 assert.equal(normalizeAiConfidence(0.8), 0.8);
 assert.equal(normalizeAiConfidence(1.2), null);
 assert.equal(normalizeAiConfidence('0.8'), null);
 assert.ok(buildAdaptiveQuestions({ category: 'POTHOLE' }).some((question) => question.id === 'traffic_hazard'));
-assert.ok(buildAdaptiveQuestions({ category: 'WATER_LEAK', evidenceQuality: 'LOW', authenticityVerdict: 'INCONCLUSIVE' }).length <= 3);
-assert.equal(privacyReview(['visible license plate', 'road texture']).publicVisibility, 'REDACTED_DERIVATIVE_ONLY');
-assert.equal(privacyReview(['visible license plate']).required, true);
+for (const category of ['POTHOLE', 'GARBAGE', 'STREETLIGHT', 'WATER_LEAK', 'SEWAGE', 'TRAFFIC_SIGN']) assert.ok(buildAdaptiveQuestions({ category }).length === 2 && buildAdaptiveQuestions({ category }).every((question) => question.options?.length === 3 && !question.required), category);
+assert.deepEqual(buildAdaptiveQuestions({ category: 'POTHOLE', decision: 'REJECT' }), []);
 const originalKey = process.env.GROQ_API_KEY;
 const originalModel = process.env.GROQ_MODEL;
 process.env.GROQ_API_KEY = 'test';

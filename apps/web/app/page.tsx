@@ -47,7 +47,7 @@ export default function Home() {
         <div className="cq-two items-center">
           <div className="cq-stack">
             <h1 className="cq-title" style={{ fontSize: 'clamp(28px, 4.4vw, 40px)', lineHeight: 1.12 }}>{t('title')}</h1>
-            <p className="cq-muted max-w-[48ch]">{t('text')}{!user && ` ${t('needsAccount')}`}</p>
+            <p className="cq-muted max-w-[48ch]">{t('text')}</p>
             <div className="cq-row"><ButtonLink href="/report" size="lg" icon={FiCamera}>{t('report')}</ButtonLink><ButtonLink href="/map" size="lg" variant="secondary">{t('seeMap')}</ButtonLink></div>
           </div>
           <Skyline />

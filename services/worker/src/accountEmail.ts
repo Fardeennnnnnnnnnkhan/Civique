@@ -5,16 +5,17 @@ import crypto from 'crypto';
 import { Pool } from 'pg';
 import { Job } from './queue';
 
-type Template = 'VERIFY_EMAIL' | 'ACCOUNT_EXISTS' | 'PASSWORD_RESET' | 'INVITATION';
-export type AccountEmailPayload = { template: Template; to: string; token?: string; expiresAt?: string; role?: string; area?: string };
+type Template = 'VERIFY_EMAIL' | 'ACCOUNT_EXISTS' | 'PASSWORD_RESET' | 'INVITATION' | 'REPORT_UPDATE';
+export type AccountEmailPayload = { template: Template; to: string; trackingNumber?: string; line?: string; token?: string; expiresAt?: string; role?: string; area?: string };
 export type Message = { to: string; subject: string; text: string; html: string };
 
-const TEMPLATES: Template[] = ['VERIFY_EMAIL', 'ACCOUNT_EXISTS', 'PASSWORD_RESET', 'INVITATION'];
+const TEMPLATES: Template[] = ['VERIFY_EMAIL', 'ACCOUNT_EXISTS', 'PASSWORD_RESET', 'INVITATION', 'REPORT_UPDATE'];
+const WITHOUT_TOKEN: Template[] = ['ACCOUNT_EXISTS', 'REPORT_UPDATE'];
 
 export function parseAccountEmail(payload: unknown): AccountEmailPayload {
   const value = (payload || {}) as Partial<AccountEmailPayload>;
   if (!value.template || !TEMPLATES.includes(value.template) || typeof value.to !== 'string' || !value.to.includes('@')) throw new Error('INVALID_ACCOUNT_EMAIL_PAYLOAD');
-  if (value.template !== 'ACCOUNT_EXISTS' && !value.token) throw new Error('ACCOUNT_EMAIL_TOKEN_MISSING');
+  if (!WITHOUT_TOKEN.includes(value.template) && !value.token) throw new Error('ACCOUNT_EMAIL_TOKEN_MISSING');
   return value as AccountEmailPayload;
 }
 
@@ -35,6 +36,7 @@ export function composeAccountEmail(payload: AccountEmailPayload, env: NodeJS.Pr
     ACCOUNT_EXISTS: () => ({ subject: 'You already have a Civique account', lines: ['Someone tried to create a Civique account with this email. You already have one, so nothing changed.'], action: 'Sign in', url: link('signin'), after: `Forgot your password? Set a new one at ${webBase(env)}/forgot-password` }),
     PASSWORD_RESET: () => ({ subject: 'Set a new Civique password', lines: ['Open this link to set a new password. It works once, for 30 minutes.'], action: 'Set a new password', url: link('reset-password'), after: 'If you did not ask for this, ignore this email. Your password has not changed.' }),
     INVITATION: () => ({ subject: 'You are invited to Civique', lines: [`You have been invited to join Civique as a ${roleName(payload.role)}${payload.area ? ` for ${payload.area}` : ''}.`, `The invitation ends on ${when(payload.expiresAt)}. You will choose a password and set up two-step sign-in, so keep your phone near you.`], action: 'Accept the invitation', url: link('accept-invitation'), after: 'If you were not expecting this, ignore this email.' }),
+    REPORT_UPDATE: () => ({ subject: `Your report ${payload.trackingNumber}`, lines: [payload.line || 'Your report has moved.', `Tracking number: ${payload.trackingNumber}.`], action: 'Open Civique', url: `${webBase(env)}/`, after: 'You get this because this address was given with the report. Never share your secret code. Civique will not ask for it by email.' }),
   };
   const { subject, lines, action, url, after } = content[payload.template]();
   const paragraph = (text: string) => `<p style="margin:0 0 16px">${escapeHtml(text)}</p>`;
@@ -80,6 +82,6 @@ async function deliver(message: Message, idempotencyKey: string): Promise<void> 
 
 export async function processAccountEmail(pool: Pool, job: Job): Promise<void> {
   await deliver(composeAccountEmail(parseAccountEmail(job.payload)), job.id);
-  // The link has left; do not keep its secret.
-  await pool.query(`UPDATE jobs SET payload=payload - 'token' WHERE id=$1::uuid`, [job.id]);
+  // The message has left; do not keep its secret, or a guest's address.
+  await pool.query(`UPDATE jobs SET payload=payload - 'token' - CASE WHEN payload->>'template'='REPORT_UPDATE' THEN 'to' ELSE 'token' END WHERE id=$1::uuid`, [job.id]);
 }

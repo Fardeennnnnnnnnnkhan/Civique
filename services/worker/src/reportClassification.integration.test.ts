@@ -21,13 +21,14 @@ async function run() {
       download: async () => Buffer.from('fake'),
       classify: async () => ({ category: 'POTHOLE', confidence: 0.91, engine: 'fake-groq', modelVersion: 'contract-test', raw: { success: true, category: 'POTHOLE', confidence: 0.91 } }),
     });
-    const report = await pool.query<{ category_confirmed: string; category_confidence: string }>('SELECT category_confirmed,category_confidence FROM reports WHERE id=$1', [reportId]);
+    const report = await pool.query<{ category_confirmed: string; category_suggested: string; category_confidence: string }>('SELECT category_confirmed,category_suggested,category_confidence FROM reports WHERE id=$1', [reportId]);
     const incident = await pool.query<{ status: string; category: string }>('SELECT status,category FROM incidents WHERE id=$1', [incidentId]);
     const audit = await pool.query('SELECT id FROM audit_logs WHERE incident_id=$1 AND event_type=\'INCIDENT_AI_CLASSIFIED\'', [incidentId]);
     const outbox = await pool.query('SELECT id FROM outbox_events WHERE idempotency_key=$1', [`report-classified:${reportId}`]);
-    assert.strictEqual(report.rows[0]?.category_confirmed, 'POTHOLE');
+    assert.strictEqual(report.rows[0]?.category_suggested, 'POTHOLE');
+    assert.strictEqual(report.rows[0]?.category_confirmed, 'OTHER', 'The AI advises. The type the citizen chose stays until a person changes it');
     assert.strictEqual(Number(report.rows[0]?.category_confidence), 0.91);
-    assert.deepStrictEqual(incident.rows[0], { status: 'OPEN', category: 'POTHOLE' });
+    assert.deepStrictEqual(incident.rows[0], { status: 'OPEN', category: 'OTHER' });
     assert.strictEqual(audit.rowCount, 1);
     assert.strictEqual(outbox.rowCount, 1);
     await processReportClassification(pool, job, { download: async () => { throw new Error('should not redownload'); }, classify: async () => { throw new Error('should not reclassify'); } });

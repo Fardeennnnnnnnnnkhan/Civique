@@ -44,7 +44,8 @@ export function decryptMfaSecret(payload: string): string {
   return Buffer.concat([decipher.update(Buffer.from(ciphertextEncoded, 'base64url')), decipher.final()]).toString('utf8');
 }
 
-const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+/** No 0, O, 1 or I, which are easily misread. */
+export const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const RECOVERY_CODE_COUNT = 8;
 export const recoveryCodePattern = /^[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}$/i;
 
@@ -54,8 +55,9 @@ export function createRecoveryCodes(): string[] {
 }
 
 /** Keyed, so a copied database alone is not enough to guess the short codes. */
+export const keyedDigest = (text: string): Buffer => crypto.createHmac('sha256', encryptionKey()).update(text).digest();
 export function hashRecoveryCode(userId: string, code: string): string {
-  return crypto.createHmac('sha256', encryptionKey()).update(`${userId}:${code.replace('-', '').toUpperCase()}`).digest('hex');
+  return keyedDigest(`${userId}:${code.replace('-', '').toUpperCase()}`).toString('hex');
 }
 
 function hotp(secret: string, counter: number): string {

@@ -1,0 +1,8 @@
+{
+  "name": "@civique/audit",
+  "version": "1.0.0",
+  "description": "The one way Civique writes and hashes its audit trail. Plain JavaScript, so the API and the worker load it without a build step.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "private": true
+}

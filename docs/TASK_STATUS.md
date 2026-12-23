@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 1 — Sign-in and accounts (branch `rebuild/ui-first`)
+UI-first rebuild, Module 2 — Report a problem (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's test of Module 1. All three design batches are approved. Module 2 has not started.
+**Waiting for:** the user's test of Module 2. All three design batches are approved. Module 3 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -35,16 +35,28 @@ UI-first rebuild, Module 1 — Sign-in and accounts (branch `rebuild/ui-first`)
 
 Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and Module 9 people pages), Hindi account emails, and a fluent reader for the Hindi text.
 
+### Module 2 — Report a problem (built, waiting for review)
+
+- [x] `/report` in four steps, "Is it one of these?", and `/report/sent` with a tracking number and secret code, for guests and signed-in citizens, in English and Hindi.
+- [x] The photo is made smaller and its hidden details removed in the browser. The draft is kept on the device for 7 days. Offline reports send themselves when the page is open and connected. A retry never makes a second report.
+- [x] No default city-centre location. GPS, ward search and a pin that can be dragged or moved with the keyboard.
+- [x] Works with the AI off. Follow-up answers reach the AI. The AI can no longer reject a report alone. AI results are saved, including after a failed first attempt.
+- [x] One audit writer, `@civique/audit`, for the API and the worker. A linked duplicate must match type, city and distance.
+- [x] `/ready` reported a missing schema since Module 1; fixed. New notifications arrived without a date or link; fixed.
+
+Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appear on the public map (Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
+
 ### Known defects shown by the golden-flow test
 
-- [ ] AI classification cannot be saved: `null value in column "chain_sequence" of relation "audit_logs"` (`services/worker/src/reportClassification.ts`). When the AI is confident, the flow stops here. Fix in Module 2.
+- [x] AI classification could not be saved (missing `chain_sequence`). Fixed in Module 2.
 - [ ] Routing and assignment are not written to the audit chain. Fix in Module 6.
 - [ ] The worker's AI verification is not written to the audit chain. Fix in Module 8.
 
-With the AI unsure or unavailable, a report does reach `RESOLVED`; only the audit entries above are missing. The test uses a signed-in citizen, because guest reporting arrives in Module 2.
+A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only the audit entries above are missing.
 
 ### Needs the user
 
+- [ ] Decide whether to use a street search service (`PLACE_SEARCH_URL`). What people type would be sent to it. Without one, only ward names can be searched. Not yet tried against a real service.
 - [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Both show as marked gaps in design batch 1.
 - [ ] Google sign-in: create a free OAuth client in Google Cloud and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Not yet tried against the real Google.
 - [ ] Choose the mail service for account emails. Until then they are only written to a local folder.

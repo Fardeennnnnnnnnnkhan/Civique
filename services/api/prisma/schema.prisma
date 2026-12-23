@@ -241,6 +241,7 @@ model Report {
   citizenPhone       String?   @map("citizen_phone")
   landmark           String?   @map("landmark")
   severity           String?   @default("MEDIUM") @map("severity")
+  followUpAnswers    Json?     @map("follow_up_answers")
   createdAt          DateTime  @default(now()) @map("created_at")
   idempotencyKey     String?   @unique @map("idempotency_key")
 
@@ -250,10 +251,23 @@ model Report {
   mediaAssets MediaAsset[]
   aiAnalyses  AiAnalysis[]
   timelineEvents IncidentTimelineEvent[]
+  access      ReportAccess?
 
   @@index([incidentId])
   @@index([createdAt])
   @@map("reports")
+}
+
+/// Tracking number, hashed secret code and guest contact. Never include it in a list of reports.
+model ReportAccess {
+  reportId       String   @id @map("report_id") @db.Uuid
+  trackingNumber String   @unique @map("tracking_number")
+  codeHash       String?  @map("code_hash")
+  contactEmail   String?  @map("contact_email")
+  createdAt      DateTime @default(now()) @map("created_at")
+  report         Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@map("report_access")
 }
 
 model MediaAsset {

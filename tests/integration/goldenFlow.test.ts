@@ -9,7 +9,7 @@ import { processResolutionVerification } from '../../services/worker/src/resolut
 
 /**
  * AGENTS.md section 32 golden workflow, over the real HTTP API and the real worker processors.
- * Only storage and ML are stubbed. Reporting uses a signed-in citizen: guest reporting is Module 2.
+ * Only storage and ML are stubbed. Reporting uses a signed-in citizen: guests are covered by reporting.test.ts.
  */
 type Scenario = {
   name: string;

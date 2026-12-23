@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -11,21 +11,15 @@ import { apiFetch } from '@/lib/api/client';
 import { incidentTitle, useCategoryLabel } from '@/lib/incidents';
 import type { QueueIncident } from '@/lib/incidents';
 import { saveLocale } from '@/lib/locale';
+import { useOnline } from '@/lib/online';
 import { activeHref, navigationFor, settingsPages, shellKind } from '@/lib/navigation';
 import NotificationBell from './NotificationBell';
 
 export type ShellUser = { id: string; email: string; role: string };
 
 const COLLAPSED_KEY = 'civique_sidebar_collapsed';
-const watchConnection = (notify: () => void) => {
-  window.addEventListener('online', notify);
-  window.addEventListener('offline', notify);
-  return () => { window.removeEventListener('online', notify); window.removeEventListener('offline', notify); };
-};
-const useOnline = () => useSyncExternalStore(watchConnection, () => navigator.onLine, () => true);
-
 /** The frame around every signed-in and public page: side menu for officials, top menu for citizens, bottom bar for field workers. */
-export default function Shell({ user, onLogout, children }: { user: ShellUser | null; onLogout: () => void; children: ReactNode }) {
+export default function Shell({ user, onLogout, pending, children }: { user: ShellUser | null; onLogout: () => void; /** Work on this device that sends itself after a reconnect. */ pending?: number; children: ReactNode }) {
   const t = useTranslations('shell');
   const nav = useTranslations('nav');
   const locale = useLocale();
@@ -73,7 +67,7 @@ export default function Shell({ user, onLogout, children }: { user: ShellUser | 
               items={[{ icon: FiUser, label: t('profile'), onSelect: () => router.push('/profile') }, '-', { icon: FiLogOut, label: t('signOut'), onSelect: onLogout }]} />
           </>}
         </header>
-        {!online && <OfflineBanner />}
+        {!online && <OfflineBanner pending={pending} />}
         <main id="content" tabIndex={-1} className="cq-page">{children}</main>
         {kind === 'worker' && <BottomBar items={items} />}
       </div>

@@ -23,6 +23,7 @@
     "test:integration:accounts": "node scripts/test-db.mjs run npm run test:integration:auth --workspace=services/api",
     "test:integration:access": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/incidentAccess.test.ts",
     "test:integration:golden": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/goldenFlow.test.ts",
+    "test:integration:reporting": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/reporting.test.ts",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tests/tsconfig.json",
     "lint": "npm run lint --workspaces --if-present",
     "health:check": "node scripts/check-readiness.mjs",

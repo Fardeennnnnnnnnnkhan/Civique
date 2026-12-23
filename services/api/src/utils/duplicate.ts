@@ -1,3 +1,11 @@
+import { IncidentStatus, Prisma, PrismaClient } from '@prisma/client';
+
+/** How close an open problem must be before a citizen is asked "Is it one of these?" */
+export const NEARBY_METERS = 100;
+/** How far apart an official may still link two reports of the same problem. */
+export const OFFICIAL_LINK_METERS = 250;
+export const CLOSED_STATUSES: IncidentStatus[] = [IncidentStatus.RESOLVED, IncidentStatus.REJECTED, IncidentStatus.DUPLICATE];
+
 /**
  * Calculates distance in meters between two coordinate pairs using the Haversine formula.
  */
@@ -15,53 +23,34 @@ export function getDistanceInMeters(lat1: number, lon1: number, lat2: number, lo
   return R * c;
 }
 
-/**
- * Checks for a nearby active incident in the database of the same category.
- * If one is found within the specified threshold (default 100 meters), returns it.
- * @param tx The database transaction context (or prisma client)
- * @param category The incident category (e.g. 'POTHOLE', 'GARBAGE')
- * @param latitude The report's latitude
- * @param longitude The report's longitude
- * @param thresholdMeters Proximity threshold in meters (defaults to 100)
- */
-export async function findDuplicateIncident(
-  tx: any,
-  category: string,
-  latitude: number,
-  longitude: number,
-  thresholdMeters: number = 100
-) {
-  // Keep the duplicate lookup bounded. Loading every active incident into the
-  // transaction made report submissions progressively slower as the city grew,
-  // eventually causing Prisma's interactive transaction to expire (P2028).
-  // A small geographic bounding box is a safe pre-filter; the Haversine check
-  // below remains the final decision.
-  const latDelta = thresholdMeters / 111_320;
-  const cosLatitude = Math.max(Math.cos((latitude * Math.PI) / 180), 0.1);
-  const lngDelta = thresholdMeters / (111_320 * cosLatitude);
+type Place = { category: string; cityId: string | null; latitude: number; longitude: number };
+const sameCategory = (a: string, b: string) => a.replace(/^OTHERS$/, 'OTHER') === b.replace(/^OTHERS$/, 'OTHER');
 
-  const activeIncidents = await tx.incident.findMany({
+/** Two reports describe the same problem only when type, city and place all agree and the problem is still open. */
+export function canLinkTo(target: Place & { status: IncidentStatus }, report: Place, withinMeters: number): boolean {
+  return !CLOSED_STATUSES.includes(target.status) && sameCategory(target.category, report.category) && Boolean(target.cityId) && target.cityId === report.cityId
+    && getDistanceInMeters(target.latitude, target.longitude, report.latitude, report.longitude) <= withinMeters;
+}
+
+/** Open public problems of the same type and city around a point, nearest first. Nothing is linked here: a person decides. */
+export async function findNearbyIncidents(db: PrismaClient | Prisma.TransactionClient, report: Place, withinMeters = NEARBY_METERS) {
+  // A bounding box keeps the query small. The exact distance decides.
+  const latDelta = withinMeters / 111_320;
+  const lngDelta = withinMeters / (111_320 * Math.max(Math.cos((report.latitude * Math.PI) / 180), 0.1));
+  const found = await db.incident.findMany({
     where: {
-      category,
-      status: {
-        notIn: ['RESOLVED', 'REJECTED'],
-      },
-      latitude: { gte: latitude - latDelta, lte: latitude + latDelta },
-      longitude: { gte: longitude - lngDelta, lte: longitude + lngDelta },
+      category: { in: sameCategory(report.category, 'OTHER') ? ['OTHER', 'OTHERS'] : [report.category] },
+      cityId: report.cityId,
+      isPublic: true,
+      status: { notIn: CLOSED_STATUSES },
+      latitude: { gte: report.latitude - latDelta, lte: report.latitude + latDelta },
+      longitude: { gte: report.longitude - lngDelta, lte: report.longitude + lngDelta },
     },
-    // The closest candidates are all that can be relevant for a 100m check.
-    // Ordering also makes this deterministic when a city has a dense backlog.
     orderBy: { createdAt: 'desc' },
     take: 250,
+    select: { id: true, publicTrackingId: true, category: true, cityId: true, status: true, latitude: true, longitude: true, reportCount: true },
   });
-
-  // Find if any incident lies within thresholdMeters
-  for (const incident of activeIncidents) {
-    const distance = getDistanceInMeters(latitude, longitude, incident.latitude, incident.longitude);
-    if (distance < thresholdMeters) {
-      return incident;
-    }
-  }
-
-  return null;
+  return found.filter((incident) => canLinkTo(incident, report, withinMeters))
+    .map((incident) => ({ ...incident, distanceMeters: getDistanceInMeters(report.latitude, report.longitude, incident.latitude, incident.longitude) }))
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
 }

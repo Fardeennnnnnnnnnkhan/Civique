@@ -1,3 +1,5 @@
+import { clearDraft } from '../report/draft';
+
 export type ApiError = Error & { status?: number; code?: string; challengeToken?: string };
 
 const technicalErrorPattern = /(Prisma|PrismaClient|Invalid `|invocation|Query Engine|\bP20\d{2}\b|column .* does not exist|relation .* does not exist| at .*:\d+:\d+|ECONNREFUSED|ENOTFOUND|fetch failed|stack trace)/i;
@@ -83,18 +85,51 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const refreshed = await refreshSession();
     if (refreshed) response = await request(path, init);
   }
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(toUserMessage(payload?.error?.message, payload?.error?.code, response.status)) as ApiError;
-    error.status = response.status;
+  return unwrap<T>(response.status, await response.json().catch(() => ({})));
+}
+
+type Payload = { data?: unknown; error?: { message?: string; code?: string; challengeToken?: string } } | null;
+function unwrap<T>(status: number, payload: Payload): T {
+  if (status < 200 || status > 299) {
+    const error = new Error(toUserMessage(payload?.error?.message, payload?.error?.code, status)) as ApiError;
+    error.status = status;
     error.code = payload?.error?.code;
     error.challengeToken = payload?.error?.challengeToken;
     if (error.code === 'TWO_STEP_SETUP_REQUIRED') window.location.assign('/two-step-setup');
     throw error;
   }
-
   return (payload?.data ?? payload) as T;
 }
+
+/** Gives up only when nothing has moved for this long, so a slow connection may take the time it needs. */
+const UPLOAD_STALL_MS = 60_000;
+
+/** Like apiUpload, but reports progress, which fetch cannot do. An error without `status` means the connection failed. */
+export async function apiUploadWithProgress<T>(path: string, formData: FormData, headers: Record<string, string>, onProgress: (percent: number) => void): Promise<T> {
+  const attempt = () => new Promise<{ status: number; payload: Payload }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let stall: ReturnType<typeof setTimeout>;
+    const moving = () => { clearTimeout(stall); stall = setTimeout(() => xhr.abort(), UPLOAD_STALL_MS); };
+    const lost = () => { clearTimeout(stall); reject(new Error('CONNECTION_LOST')); };
+    xhr.open('POST', `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    xhr.responseType = 'json';
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    const csrf = csrfToken();
+    if (csrf) xhr.setRequestHeader('x-csrf-token', csrf);
+    xhr.upload.onprogress = (event) => { moving(); if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+    xhr.onload = () => { clearTimeout(stall); resolve({ status: xhr.status, payload: xhr.response }); };
+    xhr.onerror = lost;
+    xhr.onabort = lost;
+    moving();
+    xhr.send(formData);
+  });
+  let result = await attempt();
+  if (result.status === 401 && await refreshSession()) result = await attempt();
+  return unwrap<T>(result.status, result.payload);
+}
+/** True when this browser has a session, even if it cannot be checked right now. */
+export const mayBeSignedIn = () => Boolean(csrfToken());
 
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
   return apiFetch<T>(path, {
@@ -104,6 +139,8 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
 }
 
 export async function logout(allSessions = false) {
+  // The next person on this device must not find an unfinished report.
+  await clearDraft();
   return apiFetch(`/auth/${allSessions ? 'logout-all' : 'logout'}`, { 
     method: 'POST', 
     body: JSON.stringify({}) 

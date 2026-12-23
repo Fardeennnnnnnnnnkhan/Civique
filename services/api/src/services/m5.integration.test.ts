@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { IncidentStatus, PrismaClient, UserRole } from '@prisma/client';
-import { findDuplicateIncident } from '../utils/duplicate';
+import { findNearbyIncidents } from '../utils/duplicate';
 import { assertTriageAccess } from './policies';
 import { transitionIncident } from './incidentTransitions';
 
@@ -23,8 +23,9 @@ async function main() {
       assert.equal(await tx.outboxEvent.count({ where: { idempotencyKey: `incident-transition:m5-transition-${incident.id}` } }), 1);
 
       const duplicate = await tx.incident.create({ data: { publicTrackingId: `CIV-M5-DUP-${Date.now()}`, category: 'POTHOLE', status: IncidentStatus.OPEN, latitude: 22.71961, longitude: 75.85771, cityId: ward.zone.cityId, zoneId: ward.zoneId, wardId: ward.id, beforePhotoUrls: [] } });
-      const match = await findDuplicateIncident(tx, 'POTHOLE', duplicate.latitude, duplicate.longitude, 100);
-      assert.ok(match, 'nearby active incident should be linked as a duplicate');
+      const near = async (change: object) => (await findNearbyIncidents(tx, { category: 'POTHOLE', cityId: ward.zone.cityId, latitude: duplicate.latitude, longitude: duplicate.longitude, ...change })).map((item) => item.id);
+      assert.ok((await near({})).includes(incident.id), 'a nearby open incident should be offered as the same problem');
+      for (const change of [{ category: 'GARBAGE' }, { cityId: '00000000-0000-0000-0000-000000000001' }, { latitude: duplicate.latitude + 0.0011 }]) assert.ok(!(await near(change)).includes(incident.id), 'type, city and distance must all match');
 
       assert.throws(() => assertTriageAccess({ id: 'other-city', role: UserRole.CITY_ADMIN, cityId: '00000000-0000-0000-0000-000000000001', zoneId: null, wardId: null, departmentId: null, active: true }, incident), /outside your triage scope/);
       throw ROLLBACK;
