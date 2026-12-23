@@ -338,9 +338,9 @@ router.get('/admin-queue', authenticateJWT, requireRole([
     const requestedLimit = Number(req.query.limit);
     const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100) : 25;
     const cursor = typeof req.query.cursor === 'string' && req.query.cursor.length > 0 ? req.query.cursor : undefined;
-    const incidents = await prisma.incident.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, slaBreached: true, createdAt: true, ward: { select: { id: true, name: true } }, departmentId: true, assignedTo: true } });
+    const incidents = await prisma.incident.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, slaBreached: true, createdAt: true, ward: { select: { id: true, name: true } }, departmentId: true, assignedTo: true, assignee: { select: { email: true } }, reports: { select: { title: true }, orderBy: { createdAt: 'asc' }, take: 1 } } });
     const hasMore = incidents.length > limit;
-    const page = incidents.slice(0, limit);
+    const page = incidents.slice(0, limit).map(({ reports, assignee, ...incident }) => ({ ...incident, title: reports[0]?.title ?? null, assigneeEmail: assignee?.email ?? null }));
     return res.json({ success: true, data: { incidents: page, pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null }, scope: scopeLabel(dbUser) } });
   } catch (error) {
     console.error('Failed to query admin incident queue:', error);

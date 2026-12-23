@@ -6,7 +6,7 @@ import { createSignedMediaUrl } from '../utils/supabase';
 
 const router = Router();
 router.get('/', authenticateJWT, requireRole([UserRole.FIELD_WORKER]), async (req: AuthenticatedRequest, res: Response) => {
-  const orders = await prisma.workOrder.findMany({ where: { workerId: req.user!.id }, include: { incident: { include: { ward: true } } }, orderBy: { assignedAt: 'desc' } });
+  const orders = await prisma.workOrder.findMany({ where: { workerId: req.user!.id }, include: { incident: { include: { ward: true, reports: { select: { title: true }, orderBy: { createdAt: 'asc' }, take: 1 } } } }, orderBy: { assignedAt: 'desc' } });
   res.json({ success: true, data: { workOrders: orders } });
 });
 router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER]), async (req: AuthenticatedRequest, res: Response) => {
