@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 0 — Design system and app shell. Design made; waiting for the user's feedback before any build.
+- **Current module:** Module 0 — Design system and app shell. Look approved and built in `apps/web`; next is design batch 1 (Modules 1 to 4).
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests will report with a tracking number and secret code; verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -92,6 +92,11 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 - The Module 0 design system (`docs/design-system/`, ADR-014) is the source for every new screen. It is derived from the sign-in and sign-up pages, whose UI is locked and must not change.
 - Rebuild and check it with `node docs/design-system/build.mjs <folder>` and `node docs/design-system/check.mjs <folder>`.
+- `apps/web/components/ui` holds the components, `components/ui/ui.css` their styles and `app/globals.css` the only tokens. `/design-system` shows them live; nothing links to it.
+- `app/components/Shell.tsx` is the frame for every role. The menu lives in `lib/navigation.ts`; switched-off features have no link but their pages still open by address.
+- Text lives in `messages/en.json` and `messages/hi.json`; the `civique_locale` cookie holds the choice. Only rebuilt pages are translated. Names shown for people are the part of the email before `@`, because users have no name field.
+- ESLint blocks fixed colours and raw buttons in rebuilt pages. Remove a page from the ignore list in `apps/web/eslint.config.mjs` when it is rebuilt.
+- `lib/incidents.ts` is the shared source for queue data, deadlines and category names. The queue loads at most 500 incidents and says so when there are more.
 - A new screen starts from one of six templates: Overview, List, Record, Wizard, Settings, Map. Never open a popup on top of a popup.
 - Standardized on pure white (`#ffffff` / `bg-white`) universal background and Deep Forest Green (`#143527`) primary brand color across the entire platform.
 - Clean neutral borders (`#eef1ea` / `border-slate-200`) and high-contrast typography replacing conflicting green tones and off-white/pale tints.
@@ -99,7 +104,6 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Citizen and field-worker experiences are mobile-first; official/admin experiences are desktop-efficient and responsive.
 - Shared primitives live in `components/ui`; civic domain components live in feature/domain folders.
 - No new page-local theme literals or mock controls presented as functional.
-- The next bounded UI slice is the M10/UX8 field-worker mobile workflow.
 
 ## AI Decisions
 

@@ -6,14 +6,19 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's feedback on the look. No other module is designed or built before that.
+**Waiting for:** the user's go-ahead for design batch 1 (citizen and public, Modules 1 to 4).
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
 - [x] Golden-flow test from report to resolution (`npm run test:integration:golden`). **It fails today, on purpose, at the known defects below.**
 - [x] Module 0 design system: sources in `docs/design-system/`, private artifact https://claude.ai/artifact/EewYq1wcwLVn4Jq6aQFeVe. Checked at 360, 768 and 1440px.
-- [ ] User feedback on the look.
-- [ ] Build Module 0 in `apps/web`. Nothing in the web app uses the new design yet.
+- [x] The user approved the look.
+- [x] Module 0 built in `apps/web`: tokens, `components/ui`, one shell per role, Hindi and English, `/design-system` reference, lint rule for rebuilt pages.
+- [x] Moved to the new design with real data: citizen home, dashboard, incident queue with preview and assignment, field worker Today and History, settings index.
+- [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), `/admin/incidents/[id]` ("94% High Fidelity"), and possibly others.
+- [ ] Hindi text needs a review by a fluent speaker.
+- [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
+- [ ] `/admin/geography` and `/admin/analytics` scroll sideways on phones. Fix in Modules 10 and 11.
 
 ### Known defects shown by the golden-flow test
 

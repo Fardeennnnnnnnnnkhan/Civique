@@ -37,7 +37,8 @@ Current pages mix styles and show too much at once. These free, open-source libr
 - Hand-written overlays, tables and translations: rejected for the shipped app; used only in the prototype.
 
 ### Consequences
-- None of these packages is installed yet; that happens when Module 0 is built.
+- Installed with Module 0: `radix-ui` 1.8, `@tanstack/react-table` 8.21 and `next-intl` 4.16. `next-intl` runs without its build plugin, through `app/components/LanguageProvider.tsx`.
+- The root layout reads the language cookie, so pages are rendered per request, not prebuilt.
 - Inputs keep the light sign-in border, which is below 3:1 contrast, so every field needs a visible label and a strong focus ring.
 - A new component is added to the design system before a page uses it.
 

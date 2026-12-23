@@ -514,7 +514,7 @@ Civique Socio is a public participation layer, not a second complaint system.
 
 ## 9. UI Information Architecture
 
-The accepted visual language is the current Dark Green Pro system: light `#fbfcf8` canvas, white surfaces, electric-lime primary actions, slate secondary actions, accessible semantic lifecycle colors, restrained shadows, and self-hosted interface typography. The redesign program extends this system; it does not replace the brand again.
+The accepted visual language is the Module 0 design system (ADR-014), derived from the sign-in and sign-up pages: white canvas, deep green `#143527` primary actions, pill buttons, thin borders instead of shadows, semantic status colours with an icon and a word, Manrope for text and Orbitron for the wordmark. Sources are in `docs/design-system/`; the built components are in `apps/web/components/ui`.
 
 ### 9.1 Public and citizen routes
 

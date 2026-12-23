@@ -56,7 +56,11 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | M1 | `npm run test:db:setup` | PASS, also from an empty database (35 migrations, 85 wards, 8 users) |
 | M5, M9, M15 | `npm run test:integration:access` | PASS |
 | M4–M17 | `npm run test:integration:golden` | FAIL: AI classification not saved (M13); routing, assignment (M9, M17) and AI verification (M16, M17) not audited |
-| Design system | `node docs/design-system/check.mjs <folder>` | PASS, 172 screens at 360, 768 and 1440px; design only, not the web app |
+| Design system | `node docs/design-system/check.mjs <folder>` | PASS, 172 screens at 360, 768 and 1440px; design only |
+| Web app Module 0 | Headless Chrome, four roles and a guest, at 360, 768 and 1440px | PASS for rebuilt pages: layout, contrast, names of controls, assign, start job, search, Hindi, sign out |
+| Sign-in and sign-up | Screenshots before and after at three widths | Identical |
+| M0–M25 | `npm test`, `npm run typecheck`, `npm run build:web` | PASS |
+| Web lint | `npm run lint --workspace=apps/web` | FAIL on the older backlog only; rebuilt pages are clean |
 
 ## P0 Exit Evidence
 
