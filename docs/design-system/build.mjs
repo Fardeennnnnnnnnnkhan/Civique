@@ -18,13 +18,14 @@ const compile = (code) => {
 };
 
 const source = ['components.jsx', 'skyline.jsx', 'templates.jsx', 'previews.jsx'].map(read).join('\n');
-const used = [...new Set([...source.matchAll(/'([a-z]+(?:-[a-z0-9]+)*)'|(?:icon|iconEnd|name)="([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]))];
+const batch = ['citizen-accounts.jsx', 'citizen-report.jsx', 'citizen-public.jsx'].map((name) => read(`batches/${name}`)).join('\n');
+const used = [...new Set([...`${source}\n${batch}`.matchAll(/'([a-z]+(?:-[a-z0-9]+)*)'|(?:icon|iconEnd|name)="([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]))];
 const icons = {};
 for (const name of used) {
   const Glyph = feather[`Fi${name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`];
   if (Glyph) icons[name] = renderToStaticMarkup(React.createElement(Glyph)).replace(/^<svg[^>]*>|<\/svg>$/g, '');
 }
-const wanted = [...source.matchAll(/\b(?:icon|iconEnd)(?:=|: ?)["']([a-z0-9-]+)["']/g)].map((match) => match[1]);
+const wanted = [...`${source}\n${batch}`.matchAll(/\b(?:icon|iconEnd)(?:=|: ?)["']([a-z0-9-]+)["']/g)].map((match) => match[1]);
 const missing = wanted.filter((name) => !icons[name]);
 if (missing.length) throw new Error(`Unknown Feather icons: ${missing.join(', ')}`);
 
@@ -51,4 +52,21 @@ for (const { name, group, height, guide, width } of entries) {
   write(`local/${name}.html`, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${name}</title><style>${css}</style><link rel="stylesheet" href="../project/components/bundle.css"><script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.development.js"></script><script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.development.js"></script><script src="../project/components/bundle.js"></script></head><body>${body}</body></html>`);
 }
 write('local/Cover.html', `<!DOCTYPE html><meta charset="utf-8"><style>@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500&family=Orbitron:wght@900&display=swap");${css}</style>${read('cover.html')}`);
+// Design batch 1 is one self-contained page: the same components, plus its own screens.
+const inline = (code) => { if (/<\/script|<!--/i.test(code)) throw new Error('The page script contains markup that would end a script element.'); return code; };
+const [fonts, styles] = [read('bundle.css').match(/^@import url\("([^"]+)"\);/)[1], read('bundle.css').replace(/^@import[^\n]+\n/, '')];
+write('citizen/index.html', `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Civique citizen pages</title>
+<meta name="claude:search" content="Clickable design prototype of the citizen and public screens of Civique, a civic problem reporting app. Pick a screen and a situation from the bar at the top, then click through reporting a problem, following it, the public map and the account pages. White and forest green, with a line-drawn skyline.">
+<link rel="stylesheet" href="${fonts.replace(/&/g, '&amp;')}">
+<style>${css}
+html,body{height:100%;margin:0;color-scheme:light;background:var(--background)}#root,.cq-review{height:100%}.cq-review{display:flex;flex-direction:column}.cq-reviewbar{flex:none;z-index:1}
+${styles}
+${read('batches/citizen.css')}</style></head><body><div id="root"><p style="font:600 16px/24px Manrope,sans-serif;padding:24px">Opening the Civique design.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>(() => {
+const ICONS = ${JSON.stringify(icons)};
+const WARDS = ${read('wards.json').trim()};
+${inline(compile(`${source}\n${batch}\nReactDOM.createRoot(document.getElementById('root')).render(<CitizenBatch />);`))}})();</script></body></html>
+`);
 console.log(`${entries.length} previews, ${Object.keys(icons).length} icons, bundle ${Math.round(bundle.length / 1024)} KB`);

@@ -1,4 +1,5 @@
-// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder]
+// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder] [citizen]
+// With "citizen" it checks design batch 1 instead of the component previews.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +37,7 @@ async function tab(file, width, height) {
 
 /** Runs in the page: overflow, text under 13px, contrast under 4.5:1 and unnamed controls. */
 const inspect = `(() => {
-  const found = new Set(), root = document.documentElement, view = document.querySelector('.cq-viewport');
+  const found = new Set(), root = document.documentElement, view = document.querySelector('.cq-frame .cq-viewport') || document.querySelector('.cq-viewport');
   if (root.scrollWidth > innerWidth) found.add('page is ' + root.scrollWidth + 'px wide');
   const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
   const parse = (text) => (text.match(/[\\d.]+/g) || []).map(Number);
@@ -116,10 +117,48 @@ async function previews(names, width) {
     catch (error) { problems.push(`${width} ${name}: ${error.message.split('\n')[0]}`); }
   }
 }
-const names = fs.readdirSync(path.join(out, 'local')).map((name) => name.replace('.html', '')).filter((name) => !/Prototype|Template|Shell|Cover/.test(name));
+async function batch(folder, width, part, parts) {
+  const page = await tab(`../${folder}/index.html`, width, width < 700 ? 780 : 900);
+  const look = async (name) => { await page.evaluate(settle); note(`${width} ${name}`, await page.evaluate(inspect)); await page.shot(`${folder}-${width}-${name}`); };
+  try {
+    const screens = await page.evaluate('CiviqueBatch.SCREENS');
+    for (const [id, situations] of screens.filter((_, index) => index % parts === part)) for (const key of situations) { await page.evaluate(`CiviqueBatch.open('${id}--${key}')`); await look(`${id}--${key}`); }
+  } catch (error) { problems.push(`${width}: stopped at ${error.message.split('\n')[0]}`); await page.shot(`${folder}-${width}-stopped-${part}`); }
+  for (const item of new Set(page.errors)) problems.push(`${width} console: ${item}`);
+  await page.close();
+}
+/** Clicks through reporting, following, an invitation and the map, the way a person would. */
+async function citizenFlow(width) {
+  const page = await tab('../citizen/index.html', width, width < 700 ? 780 : 900), scope = '.cq-frame', wait = (ms) => page.evaluate(`new Promise((done) => setTimeout(done, ${ms}))`);
+  const press = async (text, inside = scope) => { await page.evaluate(settle); await page.evaluate(click(text, inside)); await page.evaluate(settle); };
+  const type = (selector, text) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const expect = async (text, step) => { await page.evaluate(settle); if (!(await page.evaluate(`document.querySelector('${scope}').innerText`)).includes(text)) throw new Error(`${step}: expected "${text}"`); };
+  const look = async (name) => { await page.evaluate(settle); note(`${width} flow ${name}`, await page.evaluate(inspect)); await page.shot(`citizen-${width}-flow-${name}`); };
+  try {
+    await page.evaluate(`CiviqueBatch.open('landing')`); await press('Report a problem'); await press('Continue'); await expect('Add a photo so', 'photo'); await look('photo-missing');
+    await press('Use the sample photo'); await wait(1100); await expect('This looks like a road pothole', 'suggestion'); await look('photo'); await press('Continue');
+    await press('Continue'); await expect('Choose where the problem is', 'location'); await press('Use my location'); await expect('Tilak Nagar.', 'ward');
+    const before = await page.evaluate(`document.querySelector('.cq-dragpin .halo').getAttribute('cx')`); await page.evaluate(`document.querySelector('.cq-dragpin').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`); await page.evaluate(settle);
+    if (before === await page.evaluate(`document.querySelector('.cq-dragpin .halo').getAttribute('cx')`)) throw new Error('arrow keys do not move the pin');
+    await look('location'); await press('Continue'); await press('Continue'); await expect('Write at least 10', 'details'); await look('details-error'); await type('.cq-frame textarea', 'A deep hole beside the school gate.'); await press('Continue'); await expect('Is it one of these?', 'nearby'); await press('No, mine is different'); await press('Send report'); await expect('Tick the box', 'consent'); await look('review-error');
+    await page.evaluate(`document.querySelector('.cq-frame .cq-check input').click()`); await press('Send report'); await look('sending'); await wait(1800); await expect('K7QM-29XD', 'sent');
+    await press('Follow this report'); await expect('A field worker has been assigned.', 'follow'); for (const name of ['Evidence', 'Updates']) { await press(name, '.cq-tabs'); await look(`report-${name.toLowerCase()}`); }
+    await page.evaluate(`CiviqueBatch.open('invitation')`); await press('Create my account'); await expect('still needs', 'rules'); await look('invite-error');
+    for (const index of [0, 1]) await page.evaluate(`(() => { const el = document.querySelectorAll('.cq-frame input')[${index}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'Sample2026'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await press('Create my account'); await expect('Set up two-step sign-in', 'two-step'); await type('.cq-frame input', '123456'); await press('Continue'); await expect('Save your recovery codes', 'codes');
+    await page.evaluate(`CiviqueBatch.open('map')`); await press('Road pothole'); await expect('I see this too', 'problem'); await press('All problems');
+    await page.evaluate(`CiviqueBatch.open('my-profile--data')`); await press('Delete account'); await look('delete'); if (!(await page.evaluate(`document.querySelector('.cq-dialog .cq-btn[data-variant=destructive]').disabled`))) throw new Error('delete is not guarded');
+    await press('Keep account'); if (width < 1024) { await press('Open menu'); await look('menu'); await press('Close', '.cq-sheet'); } await press('हिन्दी'); await look('hindi');
+  } catch (error) { problems.push(`${width} flow stopped: ${error.message.split('\n')[0]}`); await page.shot(`citizen-${width}-flow-stopped`); }
+  for (const item of new Set(page.errors)) problems.push(`${width} flow console: ${item}`);
+  await page.close();
+}
+const citizen = process.argv[4] === 'citizen';
+if (citizen) await Promise.all([360, 768, 1440].flatMap((width) => [batch('citizen', width, 0, 2), batch('citizen', width, 1, 2), citizenFlow(width)]));
+const names = citizen ? [] : fs.readdirSync(path.join(out, 'local')).map((name) => name.replace('.html', '')).filter((name) => !/Prototype|Template|Shell|Cover/.test(name));
 const half = Math.ceil(names.length / 2);
-await Promise.all([360, 768, 1440].map(prototype).concat([360, 768].flatMap((width) => [previews(names.slice(0, half), width), previews(names.slice(half), width)])));
-await tab('Cover.html', 960, 300).then((page) => page.shot('preview-Cover'));
+if (!citizen) await Promise.all([360, 768, 1440].map(prototype).concat([360, 768].flatMap((width) => [previews(names.slice(0, half), width), previews(names.slice(half), width)])));
+if (!citizen) await tab('Cover.html', 960, 300).then((page) => page.shot('preview-Cover'));
 chrome.kill();
 await new Promise((resolve) => chrome.once('exit', resolve));
 fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });

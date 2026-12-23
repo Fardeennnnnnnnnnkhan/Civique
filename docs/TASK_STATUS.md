@@ -6,7 +6,7 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's go-ahead for design batch 1 (citizen and public, Modules 1 to 4).
+**Waiting for:** the user's review of design batch 1 (citizen and public, Modules 1 to 4). Nothing in it is built.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -15,6 +15,8 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 - [x] The user approved the look.
 - [x] Module 0 built in `apps/web`: tokens, `components/ui`, one shell per role, Hindi and English, `/design-system` reference, lint rule for rebuilt pages.
 - [x] Moved to the new design with real data: citizen home, dashboard, incident queue with preview and assignment, field worker Today and History, settings index.
+- [x] Design batch 1 made: 17 screens for Modules 1 to 4, private artifact https://claude.ai/artifact/Xyi6PGMLKyjRt4mX9Vph4R, sources in `docs/design-system/src/batches/`.
+- [ ] User approval of design batch 1.
 - [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), `/admin/incidents/[id]` ("94% High Fidelity"), and possibly others.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
@@ -30,6 +32,8 @@ With the AI unsure or unavailable, a report does reach `RESOLVED`; only the audi
 
 ### Needs the user
 
+- [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Both show as marked gaps in design batch 1.
+- [ ] Confirm four additions in design batch 1 that the plan did not name: recovery codes for two-step sign-in, an optional name on citizen accounts, asking for a copy of your data, and deleting an account.
 - [ ] Change any password from `Login_Credentials.txt` that is still in use. The file is no longer tracked but remains in git history.
 
 ## Previous Module

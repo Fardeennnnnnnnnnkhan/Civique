@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 0 — Design system and app shell. Look approved and built in `apps/web`; next is design batch 1 (Modules 1 to 4).
+- **Current module:** Module 0 — Design system and app shell. Look approved and built in `apps/web`; design batch 1 (Modules 1 to 4) is waiting for the user's review.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests will report with a tracking number and secret code; verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -97,6 +97,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Text lives in `messages/en.json` and `messages/hi.json`; the `civique_locale` cookie holds the choice. Only rebuilt pages are translated. Names shown for people are the part of the email before `@`, because users have no name field.
 - ESLint blocks fixed colours and raw buttons in rebuilt pages. Remove a page from the ignore list in `apps/web/eslint.config.mjs` when it is rebuilt.
 - `lib/incidents.ts` is the shared source for queue data, deadlines and category names. The queue loads at most 500 incidents and says so when there are more.
+- Design batches live in `docs/design-system/src/batches/` and use the Module 0 components. `build.mjs` writes `<folder>/citizen/index.html`; check it with `node docs/design-system/check.mjs <folder> <screenshots> citizen`.
+- Citizens see plain status words (Accepted, Late, Fixed, Closed, Needs your answer). Officials keep the full status names.
+- Public screens name a problem by type and ward only, because public responses hold no citizen title, words, photo or exact spot.
 - A new screen starts from one of six templates: Overview, List, Record, Wizard, Settings, Map. Never open a popup on top of a popup.
 - Standardized on pure white (`#ffffff` / `bg-white`) universal background and Deep Forest Green (`#143527`) primary brand color across the entire platform.
 - Clean neutral borders (`#eef1ea` / `border-slate-200`) and high-contrast typography replacing conflicting green tones and off-white/pale tints.
