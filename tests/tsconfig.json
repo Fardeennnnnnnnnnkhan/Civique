@@ -1,0 +1,6 @@
+{
+  "extends": "../services/api/tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "noEmit": true },
+  "include": ["integration/**/*"],
+  "exclude": []
+}
