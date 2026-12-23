@@ -90,3 +90,18 @@ export async function photo(): Promise<Blob> {
   const buffer = await sharp(crypto.randomBytes(96 * 96 * 3), { raw: { width: 96, height: 96, channels: 3 } }).jpeg().toBuffer();
   return new Blob([new Uint8Array(buffer)], { type: 'image/jpeg' });
 }
+
+/** Points in the ward at least ~200m apart, so scenarios are not linked as duplicates. */
+export async function pointsInside(wardId: string, boundary: unknown, count: number) {
+  const { resolveLocationToWard } = await import('../../services/api/src/utils/geofence');
+  const { type, coordinates } = boundary as { type: string; coordinates: any };
+  const ring = (type === 'Polygon' ? coordinates[0] : coordinates[0][0]) as [number, number][];
+  const lngs = ring.map((pair) => pair[0]);
+  const lats = ring.map((pair) => pair[1]);
+  const found: Array<{ lat: number; lng: number }> = [];
+  for (let lat = Math.min(...lats); lat < Math.max(...lats) && found.length < count; lat += 0.002)
+    for (let lng = Math.min(...lngs); lng < Math.max(...lngs) && found.length < count; lng += 0.002)
+      if ((await resolveLocationToWard(lat, lng))?.wardId === wardId) found.push({ lat, lng });
+  if (found.length !== count) throw new Error('the test ward is too small for the scenarios');
+  return found;
+}

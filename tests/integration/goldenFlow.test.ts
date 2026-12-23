@@ -1,4 +1,4 @@
-import { ApiResult, photo, providers, startApi } from './support';
+import { ApiResult, photo, pointsInside, providers, startApi } from './support';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { UserRole } from '@prisma/client';
@@ -6,7 +6,6 @@ import { createPool } from '../../services/worker/src/queue';
 import { processOneOutboxEvent } from '../../services/worker/src/lifecycleOutbox';
 import { processReportClassification } from '../../services/worker/src/reportClassification';
 import { processResolutionVerification } from '../../services/worker/src/resolutionVerification';
-import { resolveLocationToWard } from '../../services/api/src/utils/geofence';
 
 /**
  * AGENTS.md section 32 golden workflow, over the real HTTP API and the real worker processors.
@@ -155,20 +154,6 @@ async function main() {
     console.error(`\nGolden flow FAILED (${failures.length}):\n${failures.map((failure) => `- ${failure}`).join('\n')}`);
     process.exitCode = 1;
   } else console.log('\nGolden flow passed');
-}
-
-/** Points in the ward at least ~200m apart, so scenarios are not linked as duplicates. */
-async function pointsInside(wardId: string, boundary: unknown, count: number) {
-  const { type, coordinates } = boundary as { type: string; coordinates: any };
-  const ring = (type === 'Polygon' ? coordinates[0] : coordinates[0][0]) as [number, number][];
-  const lngs = ring.map((pair) => pair[0]);
-  const lats = ring.map((pair) => pair[1]);
-  const found: Array<{ lat: number; lng: number }> = [];
-  for (let lat = Math.min(...lats); lat < Math.max(...lats) && found.length < count; lat += 0.002)
-    for (let lng = Math.min(...lngs); lng < Math.max(...lngs) && found.length < count; lng += 0.002)
-      if ((await resolveLocationToWard(lat, lng))?.wardId === wardId) found.push({ lat, lng });
-  assert.equal(found.length, count, 'the test ward is too small for the scenarios');
-  return found;
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
