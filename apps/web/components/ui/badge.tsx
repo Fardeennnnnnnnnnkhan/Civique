@@ -1,98 +1,57 @@
+'use client';
+
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import type { IconType } from 'react-icons';
+import { FiAlertTriangle, FiArrowUpCircle, FiCamera, FiCheck, FiCheckCircle, FiChevronDown, FiChevronUp, FiChevronsUp, FiCircle, FiClock, FiCopy, FiEye, FiFlag, FiInbox, FiMinus, FiPause, FiRotateCcw, FiSearch, FiSlash, FiTool, FiUserCheck } from 'react-icons/fi';
+import { Icon, cx } from './icon';
 
-export type BadgeTone = 'primary' | 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'outline';
+export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+export type BadgeTone = Tone | 'primary' | 'outline';
 
-const toneClasses: Record<BadgeTone, string> = {
-  primary: 'bg-[#143527] text-white font-bold shadow-2xs',
-  neutral: 'bg-[#f1f5f9] text-[#475569] border border-[#e2e8f0]',
-  info: 'bg-[#f0f9ff] text-[#0369a1] border border-[#bae6fd]',
-  success: 'bg-[#f2f7f4] text-[#143527] border border-[#d6e5da]',
-  warning: 'bg-[#fffbeb] text-[#b45309] border border-[#fde68a]',
-  danger: 'bg-[#fef2f2] text-[#b91c1c] border border-[#fecaca]',
-  outline: 'bg-white text-[#0f172a] border border-[#e2e8f0]',
-};
-
-export function Badge({
-  tone = 'neutral',
-  className = '',
-  children,
-}: {
-  tone?: BadgeTone;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tracking-wide ${toneClasses[tone]} ${className}`}
-    >
-      {children}
-    </span>
-  );
+export function Badge({ tone = 'neutral', icon, className, children }: { tone?: BadgeTone; icon?: IconType; className?: string; children: ReactNode }) {
+  const color = tone === 'primary' ? 'success' : tone === 'outline' ? 'neutral' : tone;
+  return <span className={cx('cq-ui cq-badge', `cq-tone-${color}`, className)} data-plain={!icon || undefined}>{icon && <Icon as={icon} small />}{children}</span>;
 }
+
+const STATUS = {
+  REPORTED: ['neutral', FiInbox], AI_REVIEW: ['warning', FiEye], OPEN: ['info', FiCircle], ACKNOWLEDGED: ['info', FiCheck],
+  ASSIGNED: ['info', FiUserCheck], IN_PROGRESS: ['info', FiTool], RESOLUTION_SUBMITTED: ['warning', FiCamera], AI_VERIFICATION: ['warning', FiSearch],
+  CITIZEN_CONFIRMATION: ['warning', FiClock], RESOLVED: ['success', FiCheckCircle], DUPLICATE: ['neutral', FiCopy], REJECTED: ['danger', FiSlash],
+  ESCALATED: ['danger', FiArrowUpCircle], DISPUTED: ['danger', FiFlag], REOPENED: ['warning', FiRotateCcw],
+} as const satisfies Record<string, readonly [Tone, IconType]>;
+export type IncidentStatus = keyof typeof STATUS;
+export const INCIDENT_STATUSES = Object.keys(STATUS) as IncidentStatus[];
+const isStatus = (value: string): value is IncidentStatus => value in STATUS;
 
 export function StatusBadge({ status }: { status: string }) {
-  const normalized = status.toUpperCase();
-  switch (normalized) {
-    case 'RESOLVED':
-    case 'VERIFIED':
-      return (
-        <Badge tone="success">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#143527]" />
-          Resolved
-        </Badge>
-      );
-    case 'IN_PROGRESS':
-    case 'ASSIGNED':
-      return (
-        <Badge tone="warning">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#d97706] animate-pulse" />
-          In Progress
-        </Badge>
-      );
-    case 'OPEN':
-    case 'ACKNOWLEDGED':
-      return (
-        <Badge tone="info">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#0284c7]" />
-          Open
-        </Badge>
-      );
-    case 'AI_REVIEW':
-    case 'REPORTED':
-      return (
-        <Badge tone="success">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#143527]" />
-          AI Review
-        </Badge>
-      );
-    case 'REJECTED':
-    case 'ESCALATED':
-      return (
-        <Badge tone="danger">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#dc2626]" />
-          {normalized === 'ESCALATED' ? 'Escalated' : 'Rejected'}
-        </Badge>
-      );
-    default:
-      return <Badge tone="neutral">{status}</Badge>;
-  }
+  const t = useTranslations('status');
+  const key = status.toUpperCase();
+  if (!isStatus(key)) return <Badge>{status}</Badge>;
+  const [tone, icon] = STATUS[key];
+  return <Badge tone={tone} icon={icon}>{t(key)}</Badge>;
 }
 
+const PRIORITY = { CRITICAL: ['danger', FiChevronsUp], HIGH: ['warning', FiChevronUp], MEDIUM: ['neutral', FiMinus], LOW: ['neutral', FiChevronDown] } as const satisfies Record<string, readonly [Tone, IconType]>;
+export type Priority = keyof typeof PRIORITY;
+export const PRIORITIES = Object.keys(PRIORITY) as Priority[];
+
 export function PriorityBadge({ priority }: { priority: string }) {
-  const normalized = priority.toUpperCase();
-  switch (normalized) {
-    case 'CRITICAL':
-    case 'P0':
-      return <Badge tone="danger">CRITICAL</Badge>;
-    case 'HIGH':
-    case 'P1':
-      return <Badge tone="warning">HIGH</Badge>;
-    case 'MEDIUM':
-    case 'P2':
-      return <Badge tone="info">MEDIUM</Badge>;
-    case 'LOW':
-    case 'P3':
-    default:
-      return <Badge tone="neutral">LOW</Badge>;
-  }
+  const t = useTranslations('priority');
+  const key = priority.toUpperCase() as Priority;
+  if (!PRIORITY[key]) return <Badge>{priority}</Badge>;
+  const [tone, icon] = PRIORITY[key];
+  return <Badge tone={tone} icon={icon}>{t(key)}</Badge>;
+}
+
+/** Time left before the deadline. `minutes` is negative when overdue. */
+export function SlaClock({ minutes = 0, paused, met }: { minutes?: number; paused?: boolean; met?: boolean }) {
+  const t = useTranslations('sla');
+  const size = Math.abs(minutes);
+  const span = size < 60 ? t('minutes', { n: Math.round(size) }) : size < 2880 ? t('hours', { n: Math.round(size / 60) }) : t('days', { n: Math.round(size / 1440) });
+  const [text, tone, icon]: [string, string, IconType] = met ? [t('met'), 'neutral', FiCheck]
+    : paused ? [t('paused'), 'neutral', FiPause]
+    : minutes < 0 ? [t('overdue', { span }), 'danger', FiAlertTriangle]
+    : [t('left', { span }), minutes <= 240 ? 'warning' : 'neutral', FiClock];
+  return <span className="cq-ui cq-sla" data-tone={tone}><Icon as={icon} small />{text}</span>;
 }

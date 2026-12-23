@@ -25,7 +25,7 @@ import {
   FiCheck
 } from 'react-icons/fi';
 import { apiFetch } from '../../../lib/api/client';
-import { Dialog } from '../../../components/ui/dialog';
+import { Dialog } from '../../../components/ui';
 import UserStatusModal, { TargetPerson } from '@/components/civique/UserStatusModal';
 
 interface Person {

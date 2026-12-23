@@ -1,56 +1,34 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { apiFetch, logout } from '../../lib/api/client';
 import LoadingState from '../components/LoadingState';
 import Shell from '../components/Shell';
-import { apiFetch, logout } from '../../lib/api/client';
+import type { ShellUser } from '../components/Shell';
+import { AdminUserContext } from './admin-user';
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default function AdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [user, setUser] = useState<{ id: string; email: string; role: string } | null>(null);
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const pathname = usePathname();
+  const [user, setUser] = useState<ShellUser | null>(null);
 
   useEffect(() => {
-    let active = true;
-    
-    apiFetch<{ user: { id: string; email: string; role: string } }>('/auth/me')
-      .then(({ user: currentUser }) => {
-        if (!active) return;
-        if (currentUser.role === 'CITIZEN') {
-          router.push('/');
-          return;
-        }
-        setUser(currentUser);
-        setCheckingAuth(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        router.push('/signin');
-      });
-
-    return () => {
-      active = false;
-    };
+    let live = true;
+    apiFetch<{ user: ShellUser }>('/auth/me').then(({ user: current }) => {
+      if (!live) return;
+      if (current.role === 'CITIZEN') router.replace('/');
+      else setUser(current);
+    }).catch(() => { if (live) router.replace('/signin'); });
+    return () => { live = false; };
   }, [router]);
 
-  const handleLogout = async () => {
-    await logout().catch(() => undefined);
-    setUser(null);
-    router.push('/signin');
-  };
+  // The dashboard is for officials; a field worker's home is Today.
+  const misplaced = user?.role === 'FIELD_WORKER' && pathname === '/admin';
+  useEffect(() => { if (misplaced) router.replace('/admin/worker'); }, [misplaced, router]);
 
-  if (checkingAuth) {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center bg-white">
-        <LoadingState />
-      </div>
-    );
-  }
-
-  return (
-    <Shell user={user} onLogout={handleLogout}>
-      {children}
-    </Shell>
-  );
+  if (!user || misplaced) return <LoadingState fullscreen />;
+  const signOut = async () => { await logout().catch(() => undefined); setUser(null); router.push('/signin'); };
+  return <AdminUserContext.Provider value={user}><Shell user={user} onLogout={signOut}>{children}</Shell></AdminUserContext.Provider>;
 }

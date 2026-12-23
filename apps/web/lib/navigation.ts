@@ -1,51 +1,40 @@
 import type { IconType } from 'react-icons';
-import { FiAlertCircle, FiBarChart2, FiClock, FiFileText, FiGrid, FiHome, FiMap, FiPlus, FiUsers, FiCompass, FiShield, FiGitMerge, FiTrendingUp, FiMessageCircle } from 'react-icons/fi';
+import { FiBarChart2, FiCheckSquare, FiClock, FiEye, FiFileText, FiHome, FiInbox, FiMap, FiSettings, FiShield, FiSliders, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import type en from '../messages/en.json';
 
-export type NavigationItem = { name: string; href: string; icon: IconType };
+export type NavKey = keyof typeof en.nav;
+export type NavigationItem = { key: NavKey; href: string; icon: IconType };
+export type NavigationGroup = { key?: NavKey; items: NavigationItem[] };
+export type ShellKind = 'official' | 'citizen' | 'worker';
 
-const citizen: NavigationItem[] = [
-  { name: 'Home', href: '/', icon: FiHome },
-  { name: 'Socio Feed', href: '/socio', icon: FiMessageCircle },
-  { name: 'Report an issue', href: '/report', icon: FiPlus },
-  { name: 'Explore map', href: '/map', icon: FiMap },
-  { name: 'Civic Health', href: '/civic-health', icon: FiTrendingUp },
-  { name: 'Accountability', href: '/accountability', icon: FiBarChart2 },
-  { name: 'My reports & timeline', href: '/profile', icon: FiFileText },
-];
+/*
+ * Socio, predictions, integrations, city tenants, assets and civic health are switched off for the pilot,
+ * so nothing links to them. Audit history joins Insights when Module 11 builds the page.
+ */
+const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
+  citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/profile', icon: FiFileText }] }],
+  worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
+  official: [
+    { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/duplicates', icon: FiCheckSquare }, { key: 'map', href: '/map', icon: FiMap }] },
+    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }] },
+    { key: 'administration', items: [{ key: 'people', href: '/admin/people', icon: FiUsers }, { key: 'settings', href: '/admin/settings', icon: FiSettings }] },
+  ],
+};
 
-const fieldWorker: NavigationItem[] = [
-  { name: "Today's work", href: '/admin/worker', icon: FiClock },
-  { name: 'Socio Feed', href: '/socio', icon: FiMessageCircle },
-  { name: 'Assigned tasks', href: '/admin/worker', icon: FiAlertCircle },
-  { name: 'Work map', href: '/map', icon: FiMap },
-];
-
-const official: NavigationItem[] = [
-  { name: 'Dashboard', href: '/admin', icon: FiGrid },
-  { name: 'Socio Feed', href: '/socio', icon: FiMessageCircle },
-  { name: 'Reports', href: '/admin/reports', icon: FiFileText },
-  { name: 'Incidents', href: '/admin/incidents', icon: FiAlertCircle },
-  { name: 'People', href: '/admin/people', icon: FiUsers },
-  { name: 'Geography', href: '/admin/geography', icon: FiCompass },
-  { name: 'Analytics', href: '/admin/analytics', icon: FiBarChart2 },
-  { name: 'Live map', href: '/map', icon: FiMap },
-  { name: 'Duplicate review', href: '/admin/duplicates', icon: FiGitMerge },
-  { name: 'Priority policy', href: '/admin/priority', icon: FiTrendingUp },
-  { name: 'Socio moderation', href: '/admin/moderation', icon: FiShield },
-  { name: 'Integrations', href: '/admin/integrations', icon: FiShield },
-  { name: 'City control plane', href: '/admin/tenants', icon: FiShield },
-];
-
-export function navigationFor(role: string): NavigationItem[] {
-  if (role === 'CITIZEN') return citizen;
-  if (role === 'FIELD_WORKER') return fieldWorker;
-  const adminOnly = ['/admin/integrations', '/admin/tenants'];
-  const seniorRoles = ['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'];
-  const items = official.filter((item) => seniorRoles.includes(role) || !adminOnly.includes(item.href));
-  if (['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'].includes(role)) items.splice(5, 0, { name: 'Roles & permissions', href: '/admin/roles', icon: FiShield });
-  return items;
+/** Reached from Settings and from search, not from the menu. */
+export function settingsPages(role: string): NavigationItem[] {
+  const pages: NavigationItem[] = [{ key: 'geography', href: '/admin/geography', icon: FiMap }, { key: 'priorityRules', href: '/admin/priority', icon: FiSliders }];
+  return ['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'].includes(role) ? [...pages, { key: 'roles', href: '/admin/roles', icon: FiShield }] : pages;
 }
 
-export function isNavigationActive(pathname: string, href: string) {
-  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
+export const navigationFor = (role: string) => NAVIGATION[shellKind(role)];
+
+/** The most specific menu item that contains this page. */
+export function activeHref(pathname: string, groups: NavigationGroup[]): string | undefined {
+  const settings = ['/admin/geography', '/admin/priority', '/admin/roles'].some((href) => pathname.startsWith(href));
+  const path = settings ? '/admin/settings' : pathname.startsWith('/admin/reports') ? '/admin/incidents' : pathname;
+  return groups.flatMap((group) => group.items).map((item) => item.href)
+    .filter((href) => path === href || (href !== '/' && href !== '/admin' && path.startsWith(`${href}/`)))
+    .sort((a, b) => b.length - a.length)[0];
 }

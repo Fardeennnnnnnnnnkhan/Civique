@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
-import { Manrope, Orbitron } from "next/font/google";
+import { cookies } from "next/headers";
+import { Manrope, Noto_Sans_Devanagari, Orbitron } from "next/font/google";
+import LanguageProvider from "./components/LanguageProvider";
 import { Toaster } from "react-hot-toast";
+import { LOCALE_COOKIE, toLocale } from "../lib/locale";
+import en from "../messages/en.json";
+import hi from "../messages/hi.json";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
+
+const MESSAGES = { en, hi } satisfies Record<string, typeof en>;
 
 const manrope = Manrope({
   subsets: ["latin"],
@@ -18,6 +25,14 @@ const orbitron = Orbitron({
   display: "swap",
 });
 
+const devanagari = Noto_Sans_Devanagari({
+  subsets: ["devanagari"],
+  variable: "--font-devanagari",
+  weight: ["500", "700", "800"],
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: "Civique - Civic Issue Reporting, Verification & Resolution Platform",
   description: "AI-Powered Civic Issue Reporting, Verification & Resolution Platform for Municipalities",
@@ -28,41 +43,39 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const locale = toLocale((await cookies()).get(LOCALE_COOKIE)?.value);
+
   return (
-    <html lang="en" className={`${manrope.variable} ${orbitron.variable} h-full antialiased light`}>
+    <html lang={locale} className={`${manrope.variable} ${orbitron.variable} ${devanagari.variable} h-full antialiased light`}>
+      {/* eslint-disable-next-line no-restricted-syntax -- the locked sign-in and sign-up pages inherit these exact colours */}
       <body className="min-h-full flex flex-col bg-white text-[#0f172a] font-sans selection:bg-[#143527] selection:text-white">
-        {children}
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 4500,
-            className: 'civique-toast',
-            style: {
-              background: '#0f172a',
-              color: '#ffffff',
-              fontFamily: 'var(--font-sans), sans-serif',
-              fontSize: '13px',
-              borderRadius: '16px',
-              border: '1px solid #1e293b',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2)',
-              maxWidth: 'min(360px, calc(100vw - 32px))',
-              lineHeight: 1.35,
-            },
-            success: {
-              iconTheme: { primary: '#143527', secondary: '#ffffff' },
-              style: { border: '1px solid #143527', background: '#0e271c' },
-            },
-            error: {
-              iconTheme: { primary: '#fb7185', secondary: '#ffffff' },
-              style: { border: '1px solid #fb7185', background: '#35151b' },
-            },
-          }}
-        />
+        <LanguageProvider locale={locale} messages={MESSAGES[locale]}>
+          {children}
+          <Toaster
+            position="bottom-right"
+            containerClassName="cq-toasts"
+            toastOptions={{
+              duration: 5000,
+              style: {
+                background: 'var(--card)',
+                color: 'var(--card-foreground)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius)',
+                boxShadow: 'var(--shadow-floating)',
+                fontSize: '14px',
+                fontWeight: 600,
+                maxWidth: 'min(400px, calc(100vw - 32px))',
+              },
+              success: { iconTheme: { primary: 'var(--cf-success)', secondary: 'var(--card)' } },
+              error: { iconTheme: { primary: 'var(--cf-danger)', secondary: 'var(--card)' } },
+            }}
+          />
+        </LanguageProvider>
       </body>
     </html>
   );

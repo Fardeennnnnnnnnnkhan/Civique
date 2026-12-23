@@ -10,7 +10,7 @@ import {
   FiInfo,
   FiRefreshCw
 } from 'react-icons/fi';
-import { Dialog } from '../ui/dialog';
+import { Dialog } from '../ui';
 import { apiFetch } from '../../lib/api/client';
 
 export interface TargetPerson {
