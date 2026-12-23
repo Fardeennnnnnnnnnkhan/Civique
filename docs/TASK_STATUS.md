@@ -6,7 +6,7 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of design batch 2 (operations, Modules 5 to 8). Batch 1 is approved. Neither batch is built yet.
+**Waiting for:** the user's review of design batch 3 (administration, Modules 9 to 11). Batches 1 and 2 are approved. None of the three is built yet.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -18,7 +18,9 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 - [x] Design batch 1 made: 17 screens for Modules 1 to 4, private artifact https://claude.ai/artifact/Xyi6PGMLKyjRt4mX9Vph4R, sources in `docs/design-system/src/batches/`.
 - [x] Design batch 1 approved on 2026-12-23, including recovery codes, an optional citizen name, a copy of your data, and deleting an account.
 - [x] Design batch 2 made: 12 screens for Modules 5 to 8, private artifact https://claude.ai/artifact/L27bSc1iZpVpdQJDCxBTia.
-- [ ] User approval of design batch 2.
+- [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
+- [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
+- [ ] User approval of design batch 3.
 - [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), `/admin/incidents/[id]` ("94% High Fidelity"), and possibly others.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
@@ -35,8 +37,8 @@ With the AI unsure or unavailable, a report does reach `RESOLVED`; only the audi
 ### Needs the user
 
 - [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Both show as marked gaps in design batch 1.
-- [ ] Decide with design batch 2: may an official accept a repair photo taken more than 150 m from the pin, with a written reason (as designed), or must it always go back?
-- [ ] Decide with design batch 2: does the deadline keep running while a field worker has a job on hold (as designed)?
+- [ ] Decide with design batch 3: invitation links work for 3 days (as designed; the API allows 1 minute today).
+- [ ] Decide with design batch 3: roles are fixed for the pilot (as designed), so custom roles stay switched off.
 - [ ] Change any password from `Login_Credentials.txt` that is still in use. The file is no longer tracked but remains in git history.
 
 ## Previous Module

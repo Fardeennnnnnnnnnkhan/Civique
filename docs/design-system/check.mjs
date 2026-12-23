@@ -1,4 +1,4 @@
-// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder] [citizen|operations]
+// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder] [citizen|operations|administration]
 // With a batch name it checks that design batch instead of the component previews.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -172,6 +172,24 @@ const FLOWS = {
     // The official and the citizen decide.
     await open('check-repair'); await press('Accept the repair'); await expect('Write a short reason', 'accept needs a reason'); await words('Level, sealed'); await press('Accept the repair'); await expect('Review tasks', 'accepted repair'); await open('check-repair--far'); await press('Accept the repair'); await expect('Write a short reason', 'a far photo needs a reason');
     await open('citizen-answer'); await press('No, not fixed'); await press('Send answer'); await expect('Choose one', 'answer needs a choice'); await choose('.cq-option input'); await words('It came out again'); await press('Send answer'); await expect('It is open again', 'disputed');
+  },
+  administration: async ({ page, press, type, expect, look, open }) => {
+    const words = (selector, text) => type(`.cq-sheet ${selector}`, text), choose = async (selector) => { await page.evaluate(settle); await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`); await page.evaluate(settle); };
+    const option = async (box, name) => { await choose(box); await type(box, name); await page.evaluate(settle); await page.evaluate(`[...document.querySelectorAll('.cq-floating [role=option]')].find((item) => item.textContent.includes('${name}')).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`); await page.evaluate(settle); };
+    const set = async (selector, value) => { await page.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, '${value}'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`); await page.evaluate(settle); };
+    // Pausing needs a reason and a date.
+    await open('deadlines--sheet-pause'); await press('Pause deadline', '.cq-sheet footer'); await expect('Write a short reason', 'pause needs a reason'); await expect('Choose a date', 'pause needs a date'); await look('pause-errors');
+    await open('notices'); await press('Mark all read'); await press('Unread'); await expect('You have read everything', 'all read');
+    await open('notice-choices'); await choose('.cq-channels td:last-child input'); await expect('You have unsaved changes', 'save bar'); await look('unsaved'); await press('Discard');
+    // Inviting, then changing and closing an account.
+    await open('people--sheet-invite'); await press('Send invitation'); await expect('Write their name', 'invite needs a name'); await expect('Choose a role', 'invite needs a role'); await look('invite-errors'); await words('input', 'Lata B.'); await words('input[type=email]', 'lata@example.org'); await page.evaluate(`document.querySelectorAll('.cq-sheet input[type=radio]')[1].click()`); await press('Send invitation'); await expect('Choose a ward', 'officer needs a ward'); await option('.cq-sheet [role=combobox]', 'Tilak Nagar'); await press('Send invitation'); await expect('Invitation sent to Lata B.', 'invited');
+    await open('person--sheet-off'); await press('Turn off access', '.cq-sheet footer'); await expect('Choose who takes over', 'jobs need a new owner'); await option('.cq-sheet [role=combobox]', 'Meena'); await words('textarea', 'Left the department'); await press('Turn off access', '.cq-sheet footer'); await expect('cannot sign in any more', 'access off'); await press('Turn on access'); await expect('can sign in again', 'access on');
+    // Routing changes show in the test before they are saved.
+    await open('city-settings--routing'); await set('.cq-routes select', '3'); await expect('with your unsaved changes', 'routing preview'); await look('routing-unsaved'); await press('Save changes'); await page.evaluate('new Promise((done) => setTimeout(done, 700))'); await expect('Routing saved', 'routing saved'); await press('Add'); await press('Add exception'); await expect('Choose a ward', 'exception needs a ward');
+    await open('city-settings--rules'); await type('.cq-settings input[inputmode=numeric]', '0'); await expect('Correct the marked hours', 'bad hours cannot be saved'); await look('rules-error');
+    // The figures add up, and the record can be checked.
+    await open('analytics'); await press('Show table'); await look('chart-table'); await set('[aria-label=Period]', '90'); await expect('25 Sep to 23 Dec', '90 days'); await look('ninety'); await open('accountability'); await expect('331 of 412', 'public figures match');
+    await open('audit'); await press('Check the record'); await page.evaluate('new Promise((done) => setTimeout(done, 900))'); await expect('entries are in place', 'record checked'); await open('audit--broken'); await press('See entry'); await expect('Entry 8,836', 'broken entry opens');
   },
 };
 const chosen = process.argv[4];

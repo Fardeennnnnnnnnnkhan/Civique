@@ -19,7 +19,7 @@ const compile = (code) => {
 
 const source = ['components.jsx', 'skyline.jsx', 'templates.jsx', 'previews.jsx'].map(read).join('\n');
 const part = (names) => names.map((name) => read(`batches/${name}`)).join('\n');
-const citizenPart = part(['review.jsx', 'citizen-accounts.jsx', 'citizen-report.jsx', 'citizen-public.jsx']), operationsPart = part(['operations-officials.jsx', 'operations-field.jsx']), batch = `${citizenPart}\n${operationsPart}`;
+const citizenPart = part(['review.jsx', 'citizen-accounts.jsx', 'citizen-report.jsx', 'citizen-public.jsx']), operationsPart = part(['operations-officials.jsx', 'operations-field.jsx']), adminPart = part(['admin-deadlines.jsx', 'admin-people.jsx', 'admin-settings.jsx', 'admin-insights.jsx']), batch = `${citizenPart}\n${operationsPart}\n${adminPart}`;
 const used = [...new Set([...`${source}\n${batch}`.matchAll(/'([a-z]+(?:-[a-z0-9]+)*)'|(?:icon|iconEnd|name)="([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]))];
 const icons = {};
 for (const name of used) {
@@ -54,7 +54,7 @@ for (const { name, group, height, guide, width } of entries) {
 }
 write('local/Cover.html', `<!DOCTYPE html><meta charset="utf-8"><style>@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500&family=Orbitron:wght@900&display=swap");${css}</style>${read('cover.html')}`);
 // Each design batch is one self-contained page: the same components, plus its own screens.
-const inline = (code) => { if (/<\/script|<!--/i.test(code)) throw new Error('The page script contains markup that would end a script element.'); return code; };
+const inline = (code) => { if (/<\/script|<!--/i.test(code)) throw new Error('The page script contains markup that would end a script element.'); new Function(code); /* stops the build on a syntax error or a name used twice */ return code; };
 const [fonts, styles] = [read('bundle.css').match(/^@import url\("([^"]+)"\);/)[1], read('bundle.css').replace(/^@import[^\n]+\n/, '')];
 const page = (folder, title, about, code, sheets, root) => write(`${folder}/index.html`, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
@@ -71,5 +71,6 @@ const WARDS = ${read('wards.json').trim()};
 ${inline(compile(`${source}\n${code}\nReactDOM.createRoot(document.getElementById('root')).render(<${root} />);`))}})();</script></body></html>
 `);
 page('citizen', 'Civique citizen pages', 'Clickable design prototype of the citizen and public screens of Civique, a civic problem reporting app: reporting a problem, following it, the public map and the account pages.', citizenPart, ['citizen.css'], 'CitizenBatch');
-page('operations', 'Civique operations', 'Clickable design prototype of the working screens of Civique, a civic problem reporting app: the officials’ queue and incident record, the field worker’s phone app, and checking that a repair is done.', batch, ['citizen.css', 'operations.css'], 'OperationsBatch');
+page('operations', 'Civique operations', 'Clickable design prototype of the working screens of Civique, a civic problem reporting app: the officials’ queue and incident record, the field worker’s phone app, and checking that a repair is done.', `${citizenPart}\n${operationsPart}`, ['citizen.css', 'operations.css'], 'OperationsBatch');
+page('administration', 'Civique administration', 'Clickable design prototype of the administration screens of Civique, a civic problem reporting app: deadlines and notifications, people and roles, city settings, analytics, public figures and the audit history.', batch, ['citizen.css', 'operations.css', 'admin.css'], 'AdminBatch');
 console.log(`${entries.length} previews, ${Object.keys(icons).length} icons, bundle ${Math.round(bundle.length / 1024)} KB`);

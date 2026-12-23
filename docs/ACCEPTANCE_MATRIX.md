@@ -59,6 +59,7 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Design system | `node docs/design-system/check.mjs <folder>` | PASS, 172 screens at 360, 768 and 1440px; design only |
 | Design batch 1 (M1–M6 citizen side) | `node docs/design-system/check.mjs <folder> <screenshots> citizen` | PASS, 227 screens at 360, 768 and 1440px; design only |
 | Design batch 2 (Modules 5–8) | `node docs/design-system/check.mjs <folder> <screenshots> operations` | PASS, 243 screens at 360, 768 and 1440px; design only |
+| Design batch 3 (Modules 9–11) | `node docs/design-system/check.mjs <folder> <screenshots> administration` | PASS, 195 screens at 360, 768 and 1440px; design only |
 | Web app Module 0 | Headless Chrome, four roles and a guest, at 360, 768 and 1440px | PASS for rebuilt pages: layout, contrast, names of controls, assign, start job, search, Hindi, sign out |
 | Sign-in and sign-up | Screenshots before and after at three widths | Identical |
 | M0–M25 | `npm test`, `npm run typecheck`, `npm run build:web` | PASS |
