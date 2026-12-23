@@ -2,6 +2,47 @@
 
 ---
 
+## ADR-015: Dedicated Commands for Guarded Incident Steps
+
+### Date
+2026-12-23
+
+### Decision
+The generic transition endpoint accepts only `AI_REVIEW`, `OPEN` (not from `REPORTED` or `AI_REVIEW`), `REJECTED` and `ESCALATED`. Any other target returns 409 `DEDICATED_COMMAND_REQUIRED`. The legacy status and assign routes are removed. Integration tests run on a disposable local database, `civique_test`, never on `civique_demo`.
+
+### Reason
+The generic and legacy routes let a caller skip the scope, evidence and citizen checks that the dedicated commands enforce.
+
+### Alternatives Considered
+- Add every check to the generic endpoint: rejected because the rules would exist twice and drift apart.
+
+### Consequences
+- Clients must call `/acknowledge`, `/start`, `/assign` and the other commands. The admin incident page was updated.
+
+---
+
+## ADR-014: One Design System Derived from Sign-In
+
+### Date
+2026-12-23
+
+### Decision
+All new screens use the Module 0 design system in `docs/design-system/`: existing token names from `globals.css`, shared components, six page templates and one app shell. When it is built in `apps/web`, use Radix primitives for overlays and menus, TanStack Table for DataTable and `next-intl` for Hindi and English. Light theme only for the pilot.
+
+### Reason
+Current pages mix styles and show too much at once. These free, open-source libraries supply keyboard and screen-reader behaviour that is costly to write correctly.
+
+### Alternatives Considered
+- Restyle each page separately: rejected because the styles would drift again.
+- Hand-written overlays, tables and translations: rejected for the shipped app; used only in the prototype.
+
+### Consequences
+- None of these packages is installed yet; that happens when Module 0 is built.
+- Inputs keep the light sign-in border, which is below 3:1 contrast, so every field needs a visible label and a strong focus ring.
+- A new component is added to the design system before a page uses it.
+
+---
+
 ## ADR-013: Durable, User-Owned Notification Delivery and Safe Navigation
 
 ### Date

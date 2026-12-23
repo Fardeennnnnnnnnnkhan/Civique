@@ -2,7 +2,7 @@
 
 **Authority:** Status and evidence registry for modules defined in [`../Implementation.md`](../Implementation.md)
 
-**Last reviewed:** 2026-09-20
+**Last reviewed:** 2026-12-23 (UI-first rebuild evidence below; module rows not re-scored)
 **Active release:** P0 — Correct and Accept the Existing Foundation
 
 ## Status Rules
@@ -46,6 +46,17 @@ A UI rendering, migration file, route, unit test, or historical completion note 
 | M25 Multi-City Control Plane | PARTIAL | Tenant provisioning/backfill, city lifecycle, settings/branding/residency metadata, server-side feature flags, versioned policy activation, public tenant DTO, scoped admin APIs, responsive control-plane UI, and isolation policy tests | Apply migration `0033`, run full cross-city isolation suites across every storage/API/worker/public surface, and capture browser scope evidence |
 | M24 Government and Channel Integrations | NOT_STARTED | Adapter architecture only | Formal authority/provider approval and full module Definition of Done |
 | M25 Multi-City Control Plane | NOT_STARTED | Tenant-ready intent only | Full isolation suite and module Definition of Done |
+
+## UI-First Rebuild Evidence (2026-12-23)
+
+No module changes status. Results are from `civique_test`, with storage and AI stubbed.
+
+| Affects | Command | Result |
+| --- | --- | --- |
+| M1 | `npm run test:db:setup` | PASS, also from an empty database (35 migrations, 85 wards, 8 users) |
+| M5, M9, M15 | `npm run test:integration:access` | PASS |
+| M4–M17 | `npm run test:integration:golden` | FAIL: AI classification not saved (M13); routing, assignment (M9, M17) and AI verification (M16, M17) not audited |
+| Design system | `node docs/design-system/check.mjs <folder>` | PASS, 172 screens at 360, 768 and 1440px; design only, not the web app |
 
 ## P0 Exit Evidence
 

@@ -2,6 +2,33 @@
 
 ## Current Module
 
+UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-first`)
+
+## UI-First Rebuild (2026-12-23)
+
+**Waiting for:** the user's feedback on the look. No other module is designed or built before that.
+
+- [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
+- [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
+- [x] Golden-flow test from report to resolution (`npm run test:integration:golden`). **It fails today, on purpose, at the known defects below.**
+- [x] Module 0 design system: sources in `docs/design-system/`, private artifact https://claude.ai/artifact/EewYq1wcwLVn4Jq6aQFeVe. Checked at 360, 768 and 1440px.
+- [ ] User feedback on the look.
+- [ ] Build Module 0 in `apps/web`. Nothing in the web app uses the new design yet.
+
+### Known defects shown by the golden-flow test
+
+- [ ] AI classification cannot be saved: `null value in column "chain_sequence" of relation "audit_logs"` (`services/worker/src/reportClassification.ts`). When the AI is confident, the flow stops here. Fix in Module 2.
+- [ ] Routing and assignment are not written to the audit chain. Fix in Module 6.
+- [ ] The worker's AI verification is not written to the audit chain. Fix in Module 8.
+
+With the AI unsure or unavailable, a report does reach `RESOLVED`; only the audit entries above are missing. The test uses a signed-in citizen, because guest reporting arrives in Module 2.
+
+### Needs the user
+
+- [ ] Change any password from `Login_Credentials.txt` that is still in use. The file is no longer tracked but remains in git history.
+
+## Previous Module
+
 M25 — Multi-City Control Plane
 
 ## ML Render Memory Fix (2026-09-24)

@@ -4,8 +4,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## Current Project Status
 
-- **Phase:** P0 — Correct and Accept the Existing Foundation.
-- **Current module:** M25 — Multi-City Control Plane.
+- **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
+- **Current module:** Module 0 — Design system and app shell. Design made; waiting for the user's feedback before any build.
+- **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests will report with a tracking number and secret code; verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
 - **Current implementation truth:** M0 is `VERIFIED`; substantial M1–M13 and UX implementation exists, but each feature module remains `PARTIAL` under the production Definition of Done.
@@ -80,6 +81,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## API Decisions
 
+- The generic incident transition accepts only `AI_REVIEW`, `OPEN`, `REJECTED` and `ESCALATED`. Every other step has its own command (ADR-015).
 - Base path remains `/api/v1`.
 - Public, owner, worker, official, administrator, and forensic DTOs are explicit and allow-listed.
 - Retryable commands use idempotency keys; conflicting administration uses entity versions or ETags.
@@ -88,6 +90,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## Frontend Decisions
 
+- The Module 0 design system (`docs/design-system/`, ADR-014) is the source for every new screen. It is derived from the sign-in and sign-up pages, whose UI is locked and must not change.
+- Rebuild and check it with `node docs/design-system/build.mjs <folder>` and `node docs/design-system/check.mjs <folder>`.
+- A new screen starts from one of six templates: Overview, List, Record, Wizard, Settings, Map. Never open a popup on top of a popup.
 - Standardized on pure white (`#ffffff` / `bg-white`) universal background and Deep Forest Green (`#143527`) primary brand color across the entire platform.
 - Clean neutral borders (`#eef1ea` / `border-slate-200`) and high-contrast typography replacing conflicting green tones and off-white/pale tints.
 - Existing URLs remain compatible during migration.
