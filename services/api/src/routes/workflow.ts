@@ -6,13 +6,13 @@ import { assertTriageAccess, loadPolicyActor } from '../services/policies';
 import { emitLifecycle } from '../services/workflowEvents';
 import { recordRoutingDecision } from '../services/routing';
 import { logIncidentChange } from '../utils/audit';
-import { transitionIncident } from '../services/incidentTransitions';
+import { assertGenericTransitionAllowed, transitionIncident } from '../services/incidentTransitions';
 import { incidentScope } from '../utils/scope';
 import { canAdministrativeClose, isWithinAppealWindow } from '../services/resolutionVerificationPolicy';
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function errorStatus(error: any) { return error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : ['INVALID_STATE', 'INVALID_STATE_TRANSITION'].includes(error.code) ? 409 : 500; }
+function errorStatus(error: any) { return error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : ['INVALID_STATE', 'INVALID_STATE_TRANSITION', 'DEDICATED_COMMAND_REQUIRED'].includes(error.code) ? 409 : 500; }
 async function scopedIncident(tx: any, id: string) {
   return tx.incident.findUnique({ where: { id } });
 }
@@ -206,7 +206,8 @@ router.post('/:id/appeal', authenticateJWT, async (req: AuthenticatedRequest, re
   } catch (error: any) { return res.status(error.code === 'APPEAL_WINDOW_EXPIRED' ? 409 : error.code === 'NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.code || 'APPEAL_FAILED', message: error.message } }); }
 });
 
-// Explicit, idempotent lifecycle command for administrative/workforce clients.
+// Idempotent command for the few administrative states without a dedicated endpoint.
+// Field workers use /start and /resolution-submissions.
 router.post('/:id/transition', authenticateJWT, requireRole([
   UserRole.WARD_OFFICER,
   UserRole.DEPARTMENT_HEAD,
@@ -214,7 +215,6 @@ router.post('/:id/transition', authenticateJWT, requireRole([
   UserRole.COMMISSIONER,
   UserRole.CITY_ADMIN,
   UserRole.SUPER_ADMIN,
-  UserRole.FIELD_WORKER,
 ]), async (req: AuthenticatedRequest, res: Response) => {
   const target = typeof req.body.to === 'string' ? req.body.to : '';
   const idempotencyKey = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
@@ -224,7 +224,7 @@ router.post('/:id/transition', authenticateJWT, requireRole([
       const [actor, incident] = await Promise.all([loadPolicyActor(tx, req.user!.id), scopedIncident(tx, req.params.id)]);
       if (!incident) throw Object.assign(new Error('Incident not found'), { code: 'NOT_FOUND' });
       assertTriageAccess(actor, incident);
-      if (actor.role === UserRole.FIELD_WORKER && incident.assignedTo !== actor.id) throw Object.assign(new Error('Only the assigned worker may transition this incident.'), { code: 'FORBIDDEN' });
+      assertGenericTransitionAllowed(incident.status, target as IncidentStatus);
       return transitionIncident(tx, { incidentId: incident.id, to: target as IncidentStatus, actorId: actor.id, actorRole: actor.role, actorLabel: actor.id, idempotencyKey, metadata: { command: 'explicit_transition' } });
     }, { maxWait: 15000, timeout: 30000 });
     return res.json({ success: true, data: { incident: result, idempotentReplay: Boolean((result as { idempotentReplay?: boolean }).idempotentReplay) } });

@@ -181,30 +181,23 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
   };
 
   // Workflow Action Handlers
-  const handleTransition = async (to: string, successMessage: string) => {
+  const runLifecycleCommand = async (command: 'acknowledge' | 'start', successMessage: string, failureMessage: string) => {
     setActionPending(true);
     setErrorMsg('');
     try {
-      const result = await apiFetch<{ idempotentReplay?: boolean }>(`/incidents/${incidentId}/transition`, {
-        method: 'POST',
-        body: JSON.stringify({ to, idempotencyKey: crypto.randomUUID() }),
-      });
-      showToast(result.idempotentReplay ? 'Command already applied; current incident state restored.' : successMessage);
+      await apiFetch(`/incidents/${incidentId}/${command}`, { method: 'POST' });
+      showToast(successMessage);
       loadDossier();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : `Unable to transition incident to ${to}.`);
+      setErrorMsg(err instanceof Error ? err.message : failureMessage);
     } finally {
       setActionPending(false);
     }
   };
 
-  const handleAcknowledge = async () => {
-    await handleTransition('ACKNOWLEDGED', 'Incident acknowledged and promoted to operational triage.');
-  };
+  const handleAcknowledge = () => runLifecycleCommand('acknowledge', 'Incident acknowledged and promoted to operational triage.', 'Unable to acknowledge this incident.');
 
-  const handleStartWork = async () => {
-    await handleTransition('IN_PROGRESS', 'Repair work started. Work order marked IN_PROGRESS.');
-  };
+  const handleStartWork = () => runLifecycleCommand('start', 'Repair work started. Work order marked IN_PROGRESS.', 'Unable to start this repair.');
 
   const handleVerificationReview = async (outcome: 'APPROVE' | 'REJECT') => {
     const reason = verificationReviewReason.trim();

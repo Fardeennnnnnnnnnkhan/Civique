@@ -8,17 +8,17 @@ import { logIncidentChange, verifyAuditChain } from '../utils/audit';
 import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
 import { createSignedMediaUrl, supabase } from '../utils/supabase';
-import { transitionIncident } from '../services/incidentTransitions';
 import { PUBLIC_STATUSES, clusterPublicIncidents, toPublicEventPayload, toPublicIncidentDetail, toPublicIncidentSummary } from '../utils/publicIncident';
 import { incidentScope, scopeLabel } from '../utils/scope';
-import { recordRoutingDecision } from '../services/routing';
 import { enqueueJob } from '../jobs/queue';
 import { emitLifecycle } from '../services/workflowEvents';
-import { evaluateIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
+import { evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
+import { loadPolicyActor } from '../services/policies';
 import { PERMISSIONS } from '../services/rbac';
 import { ACCOUNTABILITY_VERSION, accountabilityWindow, averageMetric, percentageMetric, privacyMetric } from '../services/accountabilityPolicy';
 
 const router = Router();
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 router.get('/public/events', async (req: Request, res: Response) => {
   const rawAfter = typeof req.query.afterSequence === 'string' ? req.query.afterSequence : '0';
@@ -613,8 +613,23 @@ router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WAR
 router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A revocation reason is required.' } });
-  try { const row = await prisma.$queryRawUnsafe<Array<{ incidentId: string }>>('UPDATE priority_overrides SET revoked_at=NOW(),reason=reason || $1 WHERE id=$2::uuid AND revoked_at IS NULL RETURNING incident_id "incidentId"', ' [Revoked: ' + reason + ']', req.params.overrideId); if (!row[0]) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Active priority override was not found.' } }); return res.json({ success: true, data: { revoked: true, incidentId: row[0].incidentId } }); }
-  catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_REVOKE_FAILED', message: error.message } }); }
+  if (!UUID_PATTERN.test(req.params.overrideId)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Active priority override was not found in your scope.' } });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const actor = await loadPolicyActor(tx, req.user!.id);
+      const notFound = () => Object.assign(new Error('Active priority override was not found in your scope.'), { code: 'NOT_FOUND' });
+      const overrides = await tx.$queryRaw<Array<{ incidentId: string; overrideLevel: PriorityLevel }>>`SELECT incident_id "incidentId",override_level "overrideLevel" FROM priority_overrides WHERE id=${req.params.overrideId}::uuid AND revoked_at IS NULL FOR UPDATE`;
+      if (!overrides[0]) throw notFound();
+      // Out-of-scope overrides answer exactly like missing ones, so IDs cannot be probed.
+      const incident = await tx.incident.findFirst({ where: { AND: [{ id: overrides[0].incidentId }, incidentScope(actor)] } });
+      if (!incident) throw notFound();
+      await tx.$executeRaw`UPDATE priority_overrides SET revoked_at=NOW(),reason=reason || ${` [Revoked: ${reason}]`} WHERE id=${req.params.overrideId}::uuid`;
+      const evaluation = await persistIncidentPriority(tx, incident.id);
+      await logIncidentChange(tx, incident.id, 'PRIORITY_OVERRIDE_REVOKED', actor.id, { overrideId: req.params.overrideId, revokedLevel: overrides[0].overrideLevel, previousLevel: incident.priority, level: evaluation?.level ?? incident.priority, reason, policyVersion: priorityPolicyVersion() });
+      return { revoked: true, incidentId: incident.id, priority: evaluation?.level ?? incident.priority, priorityScore: evaluation?.score ?? incident.priorityScore };
+    });
+    return res.json({ success: true, data: result });
+  } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 500).json({ success: false, error: { code: error.code || 'PRIORITY_REVOKE_FAILED', message: error.message } }); }
 });
 
 router.get('/:id/audit/integrity', authenticateJWT, requirePermission(PERMISSIONS.AUDIT_READ), async (req: AuthenticatedRequest, res: Response) => {
@@ -689,8 +704,6 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
   }
 });
 
-router.patch('/:id/legacy-status', (_req: Request, res: Response) => res.status(410).json({ success: false, error: { code: 'LEGACY_ENDPOINT_REMOVED', message: 'Use an authorized lifecycle command endpoint.' } }));
-
 /**
  * PATCH /api/v1/incidents/:id/status
  * Updates the status of an incident.
@@ -699,337 +712,6 @@ router.patch('/:id/status', authenticateJWT, requireRole([
   UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN, UserRole.FIELD_WORKER
 ]), async (req: AuthenticatedRequest, res: Response) => {
   return res.status(410).json({ success: false, error: { code: 'GENERIC_STATUS_RETIRED', message: 'Use an explicit lifecycle command endpoint.' } });
-});
-
-// Legacy implementation retained only for migration reference; all clients use /status above.
-router.patch('/:id/legacy-status', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER,
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN,
-  UserRole.FIELD_WORKER
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-    const actor = req.user!;
-
-    if (!status || !Object.values(IncidentStatus).includes(status as IncidentStatus)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: `Invalid status value. Must be one of: ${Object.values(IncidentStatus).join(', ')}`,
-        },
-      });
-    }
-
-    const incident = await prisma.incident.findUnique({
-      where: { id },
-    });
-
-    if (!incident) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Incident not found.',
-        },
-      });
-    }
-
-    // Transition validation rules (Rule 18: Incident State Machine)
-    const terminalStates: IncidentStatus[] = ['RESOLVED', 'REJECTED', 'DUPLICATE'];
-    if (terminalStates.includes(incident.status) && status !== incident.status) {
-      if (incident.status === 'RESOLVED' && status === 'REOPENED') {
-        // Reopening is permitted
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_STATE_CHANGE',
-            message: 'Cannot update status on a terminal incident state.',
-          },
-        });
-      }
-    }
-
-    if (actor.role === UserRole.FIELD_WORKER) {
-      const allowedWorkerStates: IncidentStatus[] = ['IN_PROGRESS', 'RESOLUTION_SUBMITTED'];
-      if (!allowedWorkerStates.includes(status as IncidentStatus)) {
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Field workers can only transition to IN_PROGRESS or RESOLUTION_SUBMITTED.',
-          },
-        });
-      }
-    }
-
-    const updateData: any = {
-      status: status as IncidentStatus,
-    };
-
-    if (status === 'IN_PROGRESS' && !incident.startedAt) {
-      updateData.startedAt = new Date();
-    } else if (status === 'RESOLVED' && !incident.resolvedAt) {
-      updateData.resolvedAt = new Date();
-      updateData.completedAt = new Date();
-    }
-
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedIncident = await tx.incident.update({
-        where: { id },
-        data: updateData,
-        include: {
-          ward: true,
-          reports: true,
-        },
-      });
-
-      await logIncidentChange(
-        tx,
-        id,
-        'INCIDENT_STATUS_CHANGED',
-        actor.email || actor.id,
-        {
-          previousStatus: incident.status,
-          newStatus: status,
-        }
-      );
-
-      return updatedIncident;
-    }, {
-      timeout: 15000
-    });
-
-    try {
-      broadcastIncident('incident:updated', result);
-    } catch (wsErr) {
-      console.error('Socket broadcast failed on status change:', wsErr);
-    }
-
-    return res.json({
-      success: true,
-      incident: result,
-    });
-  } catch (error: any) {
-    console.error('Failed to update incident status:', error);
-
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while updating status.',
-      },
-    });
-  }
-});
-
-/**
- * POST /api/v1/incidents/:id/assign
- * Assigns an incident to a department and/or a specific field worker.
- */
-router.post('/:id/legacy-assign', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER,
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { departmentId, assignedTo } = req.body;
-    const actor = req.user!;
-
-    // 1. Read incident and check state
-    const incident = await prisma.incident.findUnique({
-      where: { id },
-    });
-
-    if (!incident) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Incident not found.',
-        },
-      });
-    }
-
-    const invalidStates: IncidentStatus[] = ['RESOLVED', 'REJECTED', 'DUPLICATE'];
-    if (invalidStates.includes(incident.status)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_STATE',
-          message: 'Cannot assign an incident that is resolved, rejected, or marked as duplicate.',
-        },
-      });
-    }
-
-    const updateData: any = {
-      assignedBy: actor.id,
-      assignedAt: new Date(),
-      status: IncidentStatus.ASSIGNED,
-    };
-
-    const auditMetadata: any = {};
-
-    // 2. Validate department outside transaction
-    if (departmentId !== undefined) {
-      if (departmentId === null) {
-        updateData.departmentId = null;
-        auditMetadata.departmentId = null;
-      } else {
-        const dept = await prisma.department.findUnique({
-          where: { id: departmentId },
-        });
-        if (!dept) {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: 'DEPARTMENT_NOT_FOUND',
-              message: 'The specified department does not exist.',
-            },
-          });
-        }
-        if (incident.cityId && dept.cityId && dept.cityId !== incident.cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Department is outside the incident city.' } });
-        updateData.departmentId = departmentId;
-        auditMetadata.departmentId = departmentId;
-        auditMetadata.departmentName = dept.name;
-      }
-    }
-
-    // 3. Validate worker outside transaction
-    if (assignedTo !== undefined) {
-      if (assignedTo === null) {
-        updateData.assignedTo = null;
-        updateData.workerRef = null;
-        auditMetadata.assignedTo = null;
-      } else {
-        const worker = await prisma.user.findUnique({
-          where: { id: assignedTo },
-        });
-        if (!worker || worker.role !== UserRole.FIELD_WORKER || !worker.active) {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: 'FIELD_WORKER_NOT_FOUND',
-              message: 'The assigned user is not a valid field worker.',
-            },
-          });
-        }
-        if (incident.cityId && worker.cityId !== incident.cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker is outside the incident city.' } });
-        if (incident.wardId && worker.wardId !== incident.wardId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker is outside the incident ward.' } });
-        if (departmentId && worker.departmentId !== departmentId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker does not belong to the selected department.' } });
-        updateData.assignedTo = assignedTo;
-        updateData.workerRef = assignedTo;
-        auditMetadata.assignedTo = assignedTo;
-        auditMetadata.workerEmail = worker.email;
-      }
-    }
-
-    // 4. Run database updates in transaction
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedIncident = await tx.incident.update({
-        where: { id },
-        data: updateData,
-        include: {
-          ward: true,
-          reports: true,
-        },
-      });
-
-      await logIncidentChange(
-        tx,
-        id,
-        'INCIDENT_ASSIGNED',
-        actor.email || actor.id,
-        {
-          previousStatus: incident.status,
-          newStatus: IncidentStatus.ASSIGNED,
-          ...auditMetadata,
-        }
-      );
-      await (tx as any).assignmentHistory.create({ data: { incidentId: id, workerId: assignedTo ?? incident.assignedTo, departmentId: departmentId !== undefined ? departmentId : incident.departmentId, action: 'ASSIGNMENT_UPDATED', reason: 'Manual department/worker assignment' } });
-      if (assignedTo) {
-        await (tx as any).workOrder.upsert({ where: { incidentId: id }, update: { workerId: assignedTo, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { incidentId: id, workerId: assignedTo, status: 'ASSIGNED' } });
-      }
-      if (departmentId !== undefined && departmentId !== incident.departmentId) {
-        await recordRoutingDecision(tx, { incidentId: id, category: updatedIncident.category, cityId: updatedIncident.cityId, wardId: updatedIncident.wardId, previousDepartmentId: incident.departmentId });
-      }
-
-      return updatedIncident;
-    }, {
-      timeout: 15000
-    });
-
-    try {
-      broadcastIncident('incident:updated', result);
-    } catch (wsErr) {
-      console.error('Socket broadcast failed on assignment:', wsErr);
-    }
-
-    // Notify field worker and department head of assignment
-    try {
-      const { createNotification, notifyUsers } = require('../utils/notifications');
-      
-      // A. Notify assigned worker
-      if (assignedTo) {
-        createNotification(
-          assignedTo,
-          'Task Assignment',
-          `You have been assigned to Incident #${incident.publicTrackingId} (${incident.category}).`,
-          'INCIDENT_ASSIGNED',
-          id
-        ).catch((err: any) => console.error('Failed to notify assigned worker:', err));
-      }
-
-      // B. Notify department heads
-      if (departmentId) {
-        prisma.user.findMany({
-          where: {
-            role: UserRole.DEPARTMENT_HEAD,
-            departmentId: departmentId,
-            active: true
-          }
-        }).then(heads => {
-          const headIds = heads.map(h => h.id);
-          if (headIds.length > 0) {
-            notifyUsers(
-              headIds,
-              `Incident Assigned to Department`,
-              `Incident #${incident.publicTrackingId} (${incident.category}) has been routed to your department.`,
-              'INCIDENT_ROUTED',
-              id
-            ).catch((err: any) => console.error('Failed to notify department heads:', err));
-          }
-        }).catch((err: any) => console.error('Failed to query department heads for notifications:', err));
-      }
-    } catch (notifErr) {
-      console.error('Notification dispatch failure:', notifErr);
-    }
-
-    return res.json({
-      success: true,
-      incident: result,
-    });
-  } catch (error: any) {
-    console.error('Failed to assign incident:', error);
-
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while assigning incident.',
-      },
-    });
-  }
 });
 
 router.post('/:id/assign', (_req: Request, res: Response) => res.status(410).json({ success: false, error: { code: 'LEGACY_ASSIGNMENT_RETIRED', message: 'Use /route and /assign-worker.' } }));
