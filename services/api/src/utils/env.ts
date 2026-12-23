@@ -9,6 +9,11 @@ export function getAllowedOrigins(): string[] {
     .split(',').map((origin) => origin.trim()).filter(Boolean);
 }
 
+/** Address of a page in the web app, for redirects and links. */
+export function webUrl(path: string): string {
+  return `${(process.env.WEB_APP_URL || getAllowedOrigins()[0]).replace(/\/$/, '')}${path}`;
+}
+
 export function validateEnvironment(): void {
   const required = ['DATABASE_URL'];
   if (process.env.NODE_ENV === 'production') {
@@ -22,6 +27,9 @@ export function validateEnvironment(): void {
   if (process.env.DIRECT_URL) validateUrl('DIRECT_URL', process.env.DIRECT_URL);
   if (process.env.ML_SERVICE_URL) validateUrl('ML_SERVICE_URL', process.env.ML_SERVICE_URL, ['http:', 'https:']);
   if (process.env.SUPABASE_URL) validateUrl('SUPABASE_URL', process.env.SUPABASE_URL, ['https:', ...(process.env.NODE_ENV === 'production' ? [] : ['http:'])]);
+
+  if (process.env.WEB_APP_URL) validateUrl('WEB_APP_URL', process.env.WEB_APP_URL, ['https:', ...(process.env.NODE_ENV === 'production' ? [] : ['http:'])]);
+  if (process.env.DEMO_ACCOUNTS_SKIP_TWO_STEP === 'true' && process.env.NODE_ENV !== 'development') throw new Error('DEMO_ACCOUNTS_SKIP_TWO_STEP is only allowed when NODE_ENV=development');
 
   if (process.env.NODE_ENV === 'production') {
     if (getAllowedOrigins().some((origin) => origin === '*')) throw new Error('CORS_ORIGINS cannot contain a wildcard in production');

@@ -60,7 +60,7 @@ export async function startApi() {
     prisma,
     run,
     async user(role: UserRole, scope: { cityId?: string; zoneId?: string; wardId?: string; departmentId?: string } = {}): Promise<Actor> {
-      const user = await prisma.user.create({ data: { email: `${role.toLowerCase()}-${userIds.length}-${run}@example.invalid`, role, active: true, ...scope } });
+      const user = await prisma.user.create({ data: { email: `${role.toLowerCase()}-${userIds.length}-${run}@example.invalid`, role, active: true, emailVerifiedAt: new Date(), mfaEnabled: role !== UserRole.CITIZEN, ...scope } });
       userIds.push(user.id);
       return { id: user.id, token: jwt.sign({ id: user.id, email: user.email, role }, process.env.JWT_ACCESS_SECRET!, { expiresIn: '10m' }) };
     },

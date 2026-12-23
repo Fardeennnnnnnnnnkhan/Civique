@@ -6,8 +6,10 @@ import { PERMISSIONS, permissionCatalog } from '../services/rbac';
 import { Prisma } from '@prisma/client';
 import { userScope } from '../utils/scope';
 import { z } from 'zod';
-import { AuthTokenPurpose, issueAuthActionToken, revokeOpenAuthActionTokens } from '../services/authTokens';
+import { revokeOpenAuthActionTokens } from '../services/authTokens';
 import { enqueueOutbox } from '../jobs/queue';
+import { revokeAllSessions } from '../utils/sessions';
+import { officialArea, sendInvitationEmail } from '../services/accountEmails';
 import { recordSecurityEvent } from '../services/securityEvents';
 
 const router = Router();
@@ -152,24 +154,18 @@ router.post('/invitations', authenticateJWT, requirePermission(PERMISSIONS.PEOPL
   const scopeError = await validateInvitationScope(actor, parsed.data);
   if (scopeError) return res.status(403).json({ success: false, error: { code: 'SCOPE_DENIED', message: scopeError } });
 
-  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, passwordHash: true } });
-  if (existing?.passwordHash) return res.status(409).json({ success: false, error: { code: 'USER_EXISTS', message: 'An activated account already uses this email.' } });
+  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, passwordHash: true, active: true, googleSubject: true } });
+  if (existing && (existing.passwordHash || existing.active || existing.googleSubject)) return res.status(409).json({ success: false, error: { code: 'USER_EXISTS', message: 'An activated account already uses this email.' } });
 
   const result = await prisma.$transaction(async (tx) => {
     const user = existing
       ? await tx.user.update({ where: { id: existing.id }, data: { ...parsed.data, active: false } })
       : await tx.user.create({ data: { ...parsed.data, active: false } });
-    // Official onboarding links are deliberately short-lived and single-use.
-    const issued = await issueAuthActionToken(tx, { userId: user.id, purpose: AuthTokenPurpose.INVITATION, expiresInMs: 60 * 1000, createdById: actor.id });
-    await enqueueOutbox(tx, {
-      topic: 'auth.invitation.requested',
-      payload: { userId: user.id, email: user.email, token: issued.token, expiresInMinutes: 1 },
-      idempotencyKey: `invitation:${issued.record.id}`,
-    });
-    return { user, token: issued.token };
+    const issued = await sendInvitationEmail(tx, { id: user.id, email: parsed.data.email, role: user.role }, await officialArea(tx, user), actor.id);
+    return { user, ...issued };
   });
 
-  return res.status(201).json({ success: true, data: { invitation: { userId: result.user.id, email: result.user.email, role: result.user.role, expiresInMinutes: 1, deliveryStatus: 'QUEUED', ...(process.env.NODE_ENV !== 'production' ? { developmentToken: result.token } : {}) } } });
+  return res.status(201).json({ success: true, data: { invitation: { userId: result.user.id, email: result.user.email, role: result.user.role, expiresAt: result.expiresAt, deliveryStatus: 'QUEUED', ...(process.env.NODE_ENV !== 'production' ? { developmentToken: result.token } : {}) } } });
 });
 
 /** GET /api/v1/users/:id — scoped employee detail without secrets or tokens. */
@@ -392,7 +388,7 @@ router.patch('/:id/status', authenticateJWT, requirePermission(PERMISSIONS.PEOPL
   const updated = await prisma.$transaction(async (tx) => {
     const user = await tx.user.update({ where: { id: target.id }, data: { active: parsed.data.active }, select: { id: true, email: true, role: true, active: true } });
     if (!parsed.data.active) {
-      await tx.userSession.updateMany({ where: { userId: target.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await revokeAllSessions(target.id, tx);
       await revokeOpenAuthActionTokens(tx, target.id);
     }
     await enqueueOutbox(tx, { topic: parsed.data.active ? 'user.activated' : 'user.suspended', payload: { userId: target.id, actorId: actor.id, reason: parsed.data.reason }, idempotencyKey: `user-status:${target.id}:${Date.now()}` });

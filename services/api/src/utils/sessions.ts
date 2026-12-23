@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import { UserRole } from '@prisma/client';
 import { prisma } from '../db';
 
 const REFRESH_DAYS = 7;
@@ -35,36 +37,48 @@ export async function rotateSession(token: string): Promise<{ userId: string; to
   }
 }
 export async function revokeSession(token: string): Promise<void> { await prisma.userSession.updateMany({ where: { tokenHash: hashToken(token), revokedAt: null }, data: { revokedAt: new Date() } }); }
-export async function revokeAllSessions(userId: string): Promise<void> { await prisma.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }); }
-export function setRefreshCookie(res: { setHeader(name: string, value: string): void }, token: string) { res.setHeader('Set-Cookie', `civique_refresh=${token}; HttpOnly; Path=/api/v1/auth; Max-Age=${REFRESH_DAYS * 86400}; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
-export function setAuthCookies(res: { setHeader(name: string, value: string | string[]): void }, accessToken: string) {
-  const csrf = crypto.randomBytes(24).toString('base64url');
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', [
-    `civique_access=${accessToken}; HttpOnly; Path=/; Max-Age=900; SameSite=Lax${secure}`,
-    `civique_csrf=${csrf}; Path=/; Max-Age=900; SameSite=Lax${secure}`,
-  ]);
+export async function revokeAllSessions(userId: string, db: Pick<typeof prisma, 'userSession' | 'user'> = prisma): Promise<void> {
+  const now = new Date();
+  await db.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+  await db.user.update({ where: { id: userId }, data: { sessionsRevokedAt: now } });
 }
-export function setCsrfCookie(res: { setHeader(name: string, value: string | string[]): void }) {
-  const csrf = crypto.randomBytes(24).toString('base64url');
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `civique_csrf=${csrf}; Path=/; Max-Age=900; SameSite=Lax${secure}`);
-}
-export function setSessionCookies(res: { setHeader(name: string, value: string | string[]): void }, accessToken: string, refreshToken: string) {
-  const csrf = crypto.randomBytes(24).toString('base64url');
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', [
-    `civique_access=${accessToken}; HttpOnly; Path=/; Max-Age=900; SameSite=Lax${secure}`,
-    `civique_refresh=${refreshToken}; HttpOnly; Path=/api/v1/auth; Max-Age=${REFRESH_DAYS * 86400}; SameSite=Lax${secure}`,
-    `civique_csrf=${csrf}; Path=/; Max-Age=900; SameSite=Lax${secure}`,
-  ]);
-}
+type CookieResponse = { append(name: string, value: string | string[]): unknown };
 
-export function clearSessionCookies(res: { setHeader(name: string, value: string | string[]): void }) {
+/** Set AUTH_COOKIE_DOMAIN when the web app and API use different subdomains, so the web app can read the CSRF cookie. */
+function cookie(name: string, value: string, options: { path: string; maxAge: number; readable?: boolean }): string {
+  const domain = process.env.AUTH_COOKIE_DOMAIN ? `; Domain=${process.env.AUTH_COOKIE_DOMAIN}` : '';
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', [
-    `civique_access=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`,
-    `civique_refresh=; HttpOnly; Path=/api/v1/auth; Max-Age=0; SameSite=Lax${secure}`,
-    `civique_csrf=; Path=/; Max-Age=0; SameSite=Lax${secure}`,
+  return `${name}=${value}${options.readable ? '' : '; HttpOnly'}; Path=${options.path}; Max-Age=${options.maxAge}; SameSite=Lax${domain}${secure}`;
+}
+const ACCESS_SECONDS = 15 * 60;
+const REFRESH_SECONDS = REFRESH_DAYS * 86400;
+const newCsrf = () => crypto.randomBytes(24).toString('base64url');
+
+export function setCsrfCookie(res: CookieResponse) {
+  res.append('Set-Cookie', cookie('civique_csrf', newCsrf(), { path: '/', maxAge: ACCESS_SECONDS, readable: true }));
+}
+/** The CSRF cookie lives as long as the refresh cookie: refreshing needs both. */
+export function setSessionCookies(res: CookieResponse, accessToken: string, refreshToken: string) {
+  res.append('Set-Cookie', [
+    cookie('civique_access', accessToken, { path: '/', maxAge: ACCESS_SECONDS }),
+    cookie('civique_refresh', refreshToken, { path: '/api/v1/auth', maxAge: REFRESH_SECONDS }),
+    cookie('civique_csrf', newCsrf(), { path: '/', maxAge: REFRESH_SECONDS, readable: true }),
   ]);
+}
+export function clearSessionCookies(res: CookieResponse) {
+  res.append('Set-Cookie', [
+    cookie('civique_access', '', { path: '/', maxAge: 0 }),
+    cookie('civique_refresh', '', { path: '/api/v1/auth', maxAge: 0 }),
+    cookie('civique_csrf', '', { path: '/', maxAge: 0, readable: true }),
+  ]);
+}
+const GOOGLE_PATH = '/api/v1/auth/google';
+export const setGoogleCookie = (res: CookieResponse, value: string) => res.append('Set-Cookie', cookie('civique_google', value, { path: GOOGLE_PATH, maxAge: 600 }));
+export const clearGoogleCookie = (res: CookieResponse) => res.append('Set-Cookie', cookie('civique_google', '', { path: GOOGLE_PATH, maxAge: 0 }));
+
+/** Signs someone in. Tokens go into HttpOnly cookies and never into a response body. */
+export async function startSession(res: CookieResponse, user: { id: string; email: string | null; role: UserRole }, refreshToken?: string) {
+  if (!process.env.JWT_ACCESS_SECRET) throw new Error('JWT_ACCESS_SECRET is not configured');
+  const accessToken = jwt.sign({ id: user.id, email: user.email, role: user.role }, process.env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_SECONDS });
+  setSessionCookies(res, accessToken, refreshToken ?? await createSession(user.id));
 }

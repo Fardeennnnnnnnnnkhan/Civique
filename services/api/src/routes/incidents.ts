@@ -2,8 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { prisma } from '../db';
 import { IncidentStatus, PriorityLevel, UserRole, Prisma } from '@prisma/client';
-import jwt from 'jsonwebtoken';
-import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, requirePermission, requireRole } from '../middleware/auth';
 import { logIncidentChange, verifyAuditChain } from '../utils/audit';
 import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
@@ -55,16 +54,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
     const { status, category, bbox } = req.query;
     const where: any = {};
 
-    // 1. Try to extract and verify JWT to apply role-based filtering
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      const secret = process.env.JWT_ACCESS_SECRET;
-      if (secret) try {
-        const decoded = jwt.verify(token, secret) as { id: string; email: string | null; role: UserRole };
-        req.user = decoded;
-      } catch (err) {}
-    }
+    // 1. Signed-in officials see their own area; everyone else sees public incidents.
+    await identifyUser(req);
 
     const isOfficial = Boolean(req.user && req.user.role !== UserRole.CITIZEN);
     if (!isOfficial) where.isPublic = true;

@@ -26,60 +26,38 @@ export function toUserMessage(message: unknown, code?: string, status?: number):
 
 const configuredBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 export const API_BASE = configuredBase.endsWith('/api/v1') ? configuredBase : `${configuredBase}/api/v1`;
+/** The address someone just signed up with, so the next page can name it. Kept for this tab only. */
+export const PENDING_EMAIL_KEY = 'civique_pending_email';
 let refreshInFlight: Promise<boolean> | null = null;
-let memoryToken: string | null = null;
 
-export function setClientToken(token: string | null) {
-  memoryToken = token;
-  if (typeof window !== 'undefined') {
-    if (token) {
-      localStorage.setItem('civique_token', token);
-    } else {
-      localStorage.removeItem('civique_token');
-    }
-  }
-}
-
-export function getClientToken(): string | null {
-  if (memoryToken) return memoryToken;
-  if (typeof window !== 'undefined') {
-    return localStorage.getItem('civique_token');
-  }
-  return null;
-}
+// Earlier versions kept the access token and user here. Sessions now live only in HttpOnly cookies.
+if (typeof window !== 'undefined') for (const key of ['civique_token', 'civique_user']) localStorage.removeItem(key);
 
 function csrfToken() {
   if (typeof document === 'undefined') return undefined;
   return document.cookie.split('; ').find((value) => value.startsWith('civique_csrf='))?.split('=')[1];
 }
 
-async function refreshSession(): Promise<boolean> {
-  if (!refreshInFlight) {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const token = getClientToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+/** Every refresh replaces the session, so two tabs must not do it at the same moment. */
+async function refreshOnce(before: string): Promise<boolean> {
+  const current = csrfToken();
+  if (!current) return false;
+  if (current !== before) return true; // Another tab has just refreshed.
+  const response = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-csrf-token': current }, body: '{}', credentials: 'include' });
+  return response.ok;
+}
 
-    refreshInFlight = fetch(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({}),
-      credentials: 'include',
-    })
-      .then(async (response) => {
-        if (!response.ok) return false;
-        const data = await response.json().catch(() => ({}));
-        if (data?.data?.accessToken) {
-          setClientToken(data.data.accessToken);
-        }
-        return true;
-      })
-      .catch(() => false)
-      .finally(() => { 
-        refreshInFlight = null; 
-      });
-  }
+function refreshSession(): Promise<boolean> {
+  const before = csrfToken();
+  if (!before) return Promise.resolve(false); // Not signed in.
+  if (refreshInFlight) return refreshInFlight;
+  const run = async () => (navigator.locks ? await navigator.locks.request('civique-refresh', () => refreshOnce(before)) : await refreshOnce(before));
+  refreshInFlight = run().catch(() => false).finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
+
+/** A 401 from these means a wrong password or code, not an old session. */
+const SIGN_IN_PATHS = ['/auth/login', '/auth/mfa/verify', '/auth/mfa/confirm', '/auth/logout'];
 
 async function request(path: string, init: RequestInit): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase();
@@ -89,12 +67,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   }
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrf = csrfToken();
-    if (csrf) headers.set('x-csrf-token', decodeURIComponent(csrf));
-  }
-
-  const token = getClientToken();
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
+    if (csrf) headers.set('x-csrf-token', csrf);
   }
 
   return fetch(`${API_BASE}${path}`, {
@@ -106,7 +79,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response = await request(path, init);
-  if (response.status === 401 && path !== '/auth/login' && path !== '/auth/refresh' && path !== '/auth/logout') {
+  if (response.status === 401 && !SIGN_IN_PATHS.includes(path)) {
     const refreshed = await refreshSession();
     if (refreshed) response = await request(path, init);
   }
@@ -116,18 +89,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     error.status = response.status;
     error.code = payload?.error?.code;
     error.challengeToken = payload?.error?.challengeToken;
+    if (error.code === 'TWO_STEP_SETUP_REQUIRED') window.location.assign('/two-step-setup');
     throw error;
-  }
-
-  // Synchronize token state on login/logout/refresh
-  if ((path === '/auth/login' || path === '/auth/mfa/verify') && payload?.data?.accessToken) {
-    setClientToken(payload.data.accessToken);
-  }
-  if (path.startsWith('/auth/logout')) {
-    setClientToken(null);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('civique_user');
-    }
   }
 
   return (payload?.data ?? payload) as T;
@@ -141,10 +104,6 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
 }
 
 export async function logout(allSessions = false) {
-  setClientToken(null);
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('civique_user');
-  }
   return apiFetch(`/auth/${allSessions ? 'logout-all' : 'logout'}`, { 
     method: 'POST', 
     body: JSON.stringify({}) 

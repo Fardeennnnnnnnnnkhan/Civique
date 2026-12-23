@@ -7,6 +7,8 @@ export const REQUIRED_COLUMNS = [
   'notifications.idempotency_key',
   'audit_logs.chain_sequence',
   'audit_logs.hash_version',
+  'users.email_verified_at',
+  'users.sessions_revoked_at',
 ] as const;
 
 export const REQUIRED_TABLES = [
@@ -17,6 +19,7 @@ export const REQUIRED_TABLES = [
   'jobs',
   'outbox_events',
   'audit_chain_heads',
+  'recovery_codes',
 ] as const;
 
 export type ReadinessSnapshot = {

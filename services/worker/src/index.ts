@@ -5,6 +5,7 @@ import { loadWorkerConfig } from './env';
 import { logEvent, safeErrorType } from './log';
 import { processOneOutboxEvent } from './lifecycleOutbox';
 import { Job, JobLeaseLostError, claimJob, completeJob, createPool, extendJobLease, failJob, markExhaustedJobsDead } from './queue';
+import { processAccountEmail } from './accountEmail';
 import { processNotificationDelivery } from './notificationDelivery';
 import { processReportClassification } from './reportClassification';
 import { processResolutionVerification } from './resolutionVerification';
@@ -26,6 +27,9 @@ async function processJob(job: Job): Promise<void> {
       return;
     case 'NOTIFICATION_DELIVERY':
       await processNotificationDelivery(pool, job);
+      return;
+    case 'ACCOUNT_EMAIL':
+      await processAccountEmail(pool, job);
       return;
     case 'RESOLUTION_VERIFICATION':
       await processResolutionVerification(pool, job);

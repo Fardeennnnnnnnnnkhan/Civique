@@ -1,132 +1,114 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
-import { UserRole } from '@prisma/client';
-import { clearSessionCookies, createSession, hashToken, rotateSession, revokeSession, revokeAllSessions, setCsrfCookie, setSessionCookies } from '../utils/sessions';
+import { User, UserRole } from '@prisma/client';
+import { clearSessionCookies, hashToken, rotateSession, revokeSession, revokeAllSessions, setCsrfCookie, startSession } from '../utils/sessions';
 import rateLimit from 'express-rate-limit';
-import { AuthenticatedRequest, authenticateJWT, requireCookieCsrf } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateBeforeTwoStep, authenticateJWT, requireCookieCsrf } from '../middleware/auth';
 import { z } from 'zod';
-import { AuthTokenPurpose, consumeAuthActionTokenWithDb, issueAuthActionToken } from '../services/authTokens';
-import { enqueueOutbox } from '../jobs/queue';
-import { createMfaEnrollment, decryptMfaSecret, encryptMfaSecret, verifyTotpCode } from '../services/mfa';
+import { AuthTokenPurpose, consumeAuthActionTokenWithDb, inspectAuthActionToken } from '../services/authTokens';
+import { isOfficialRole, needsTwoStepSetup } from '../services/accountAccess';
+import { officialArea, sendAccountExistsEmail, sendPasswordResetEmail, sendVerificationEmail } from '../services/accountEmails';
+import googleAuthRouter from './googleAuth';
+import { createMfaEnrollment, createRecoveryCodes, decryptMfaSecret, encryptMfaSecret, hashRecoveryCode, recoveryCodePattern, verifyTotpCode } from '../services/mfa';
 import { recordSecurityEvent } from '../services/securityEvents';
 
 const router = Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many authentication attempts' } } });
+// Refreshing is routine, so it must not use up someone's sign-in attempts.
+const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } } });
+const linkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } } });
 const recoveryLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many recovery attempts' } } });
+
+router.use('/google', googleAuthRouter);
 
 const emailSchema = z.string().trim().email().max(254).transform((value) => value.toLowerCase());
 const passwordSchema = z.string().min(8).max(128).regex(/[a-z]/, 'Password must include a lowercase letter').regex(/[A-Z]/, 'Password must include an uppercase letter').regex(/[0-9]/, 'Password must include a number');
 const passwordRequirementsMessage = 'Password must be 8–128 characters and include at least one lowercase letter, one uppercase letter, and one number.';
 
 const getAccessTokenSecret = () => { if (!process.env.JWT_ACCESS_SECRET) throw new Error('JWT_ACCESS_SECRET is not configured'); return process.env.JWT_ACCESS_SECRET; };
+const linkToken = z.string().min(32).max(256);
+const secondStepSchema = z.union([z.string().regex(/^\d{6}$/), z.string().regex(recoveryCodePattern)]);
+// Compared when an address has no password, so both answers take the same time.
+const NO_PASSWORD_HASH = bcrypt.hashSync(crypto.randomUUID(), 10);
 
-function generateAccessToken(user: { id: string; email: string | null; role: UserRole }) {
-  return jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
-    getAccessTokenSecret(),
-    { expiresIn: '15m' }
-  );
-}
+const refuse = (res: Response, status: number, code: string, message: string, extra: object = {}) => res.status(status).json({ success: false, error: { code, message, ...extra } });
 
 function generateMfaChallenge(userId: string): string {
   return jwt.sign({ sub: userId, purpose: 'MFA_CHALLENGE' }, getAccessTokenSecret(), { expiresIn: '5m' });
 }
 
-function isOfficialRole(role: UserRole): boolean {
-  return role !== UserRole.CITIZEN;
-}
+/** What a page may know about whoever just signed in. Tokens are in HttpOnly cookies only. */
+const signedIn = (user: User) => ({ user: { id: user.id, email: user.email, role: user.role }, nextStep: needsTwoStepSetup(user) ? 'TWO_STEP_SETUP' : null });
 
-async function issueSession(res: Response, user: { id: string; email: string | null; role: UserRole }) {
-  const accessToken = generateAccessToken(user);
-  const refreshToken = await createSession(user.id);
-  setSessionCookies(res, accessToken, refreshToken);
-  return accessToken;
+/** Accepts the code from the app, or a recovery code that has not been used yet. */
+async function passesSecondStep(user: User, code: string, req: Request): Promise<boolean> {
+  if (/^\d{6}$/.test(code)) {
+    try { return Boolean(user.mfaSecretEncrypted && verifyTotpCode(decryptMfaSecret(user.mfaSecretEncrypted), code)); } catch { return false; }
+  }
+  const used = await prisma.recoveryCode.updateMany({ where: { userId: user.id, codeHash: hashRecoveryCode(user.id, code), usedAt: null }, data: { usedAt: new Date() } });
+  if (used.count === 1) await recordSecurityEvent(prisma, { type: 'RECOVERY_CODE_USED', userId: user.id, success: true, req });
+  return used.count === 1;
 }
-
 
 // POST /api/v1/auth/register
+// The answer is the same whether or not the address has an account; only the email differs.
 router.post('/register', authLimiter, async (req: Request, res: Response) => {
-  const parsed = z.object({ email: emailSchema, password: passwordSchema, phoneNumber: z.string().trim().min(7).max(30).optional() }).safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Enter a valid email and a password with at least 8 characters, upper/lowercase letters, and a number',
-        details: parsed.error.flatten().fieldErrors,
-      }
-    });
-  }
-  const { email, password, phoneNumber } = parsed.data;
-
+  const parsed = z.object({ email: emailSchema, password: passwordSchema, name: z.string().trim().max(120).optional() }).safeParse(req.body);
+  if (!parsed.success) return refuse(res, 400, 'VALIDATION_ERROR', 'Enter a valid email and a password with at least 8 characters, upper/lowercase letters, and a number', { details: parsed.error.flatten().fieldErrors });
+  const { email, password, name } = parsed.data;
   try {
-    // Check if user already exists
-    const existingUser = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email },
-          phoneNumber ? { phoneNumber } : {}
-        ]
-      }
-    });
-
-    if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'USER_EXISTS',
-          message: 'User with this email or phone number already exists'
-        }
-      });
+    const passwordHash = await bcrypt.hash(password, 12);
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing && (existing.emailVerifiedAt || !existing.active || isOfficialRole(existing.role))) {
+      if (existing.active) await sendAccountExistsEmail(prisma, { id: existing.id, email });
+    } else {
+      const details = { passwordHash, displayName: name || null };
+      const user = existing
+        ? await prisma.user.update({ where: { id: existing.id }, data: details })
+        : await prisma.user.create({ data: { email, role: UserRole.CITIZEN, ...details } });
+      await sendVerificationEmail(prisma, { id: user.id, email });
+      await recordSecurityEvent(prisma, { type: 'ACCOUNT_REGISTERED', userId: user.id, success: true, req });
     }
-
-    // Hash password
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
-
-    // Create user
-    const newUser = await prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-        phoneNumber: phoneNumber || null,
-        role: UserRole.CITIZEN
-      }
-    });
-
-    // Generate tokens
-    const accessToken = generateAccessToken(newUser);
-    const refreshToken = await createSession(newUser.id);
-    setSessionCookies(res, accessToken, refreshToken);
-
-    res.status(201).json({
-      success: true,
-      data: {
-        accessToken,
-        user: {
-          id: newUser.id,
-          email: newUser.email,
-          role: newUser.role
-        }
-      }
-    });
+    return res.status(202).json({ success: true, data: { message: 'Check your email. We sent a link to finish your account.' } });
   } catch (err) {
     console.error('Registration failed:', err);
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Something went wrong during registration'
-      }
-    });
+    return refuse(res, 500, 'INTERNAL_SERVER_ERROR', 'Something went wrong during registration');
   }
+});
+
+// POST /api/v1/auth/email-verification/resend — by address, or by an old link so the page never needs the address.
+router.post('/email-verification/resend', recoveryLimiter, async (req: Request, res: Response) => {
+  const parsed = z.union([z.object({ email: emailSchema }), z.object({ token: linkToken })]).safeParse(req.body);
+  if (!parsed.success) return refuse(res, 400, 'VALIDATION_ERROR', 'Enter a valid email address');
+  const user = 'email' in parsed.data
+    ? await prisma.user.findUnique({ where: { email: parsed.data.email } })
+    : (await inspectAuthActionToken(prisma, parsed.data.token, AuthTokenPurpose.EMAIL_VERIFICATION)).record?.user;
+  if (user?.active && user.email && !user.emailVerifiedAt && !isOfficialRole(user.role)) await sendVerificationEmail(prisma, { id: user.id, email: user.email });
+  return res.status(202).json({ success: true, data: { message: 'If that address is waiting to be confirmed, a new link is on its way.' } });
+});
+
+router.post('/email-verification/confirm', linkLimiter, async (req: Request, res: Response) => {
+  const parsed = z.object({ token: linkToken }).safeParse(req.body);
+  if (!parsed.success) return refuse(res, 400, 'INVALID_OR_EXPIRED_TOKEN', 'This link does not work.');
+  const confirmed = await consumeAuthActionTokenWithDb(prisma, parsed.data.token, AuthTokenPurpose.EMAIL_VERIFICATION, async (tx, userId) => {
+    await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    await recordSecurityEvent(tx, { type: 'EMAIL_VERIFIED', userId, success: true, req });
+    return userId;
+  });
+  if (!confirmed) {
+    // Opening the same link twice is not a problem.
+    const { state, record } = await inspectAuthActionToken(prisma, parsed.data.token, AuthTokenPurpose.EMAIL_VERIFICATION);
+    if (!record?.user.emailVerifiedAt) return refuse(res, 400, 'INVALID_OR_EXPIRED_TOKEN', 'This link has expired.', { state });
+  }
+  return res.json({ success: true, data: { verified: true } });
 });
 
 // POST /api/v1/auth/login
 router.post('/login', authLimiter, async (req: Request, res: Response) => {
-  const parsed = z.object({ email: emailSchema, password: z.string().min(1).max(128), mfaCode: z.string().regex(/^\d{6}$/).optional() }).safeParse(req.body);
+  const parsed = z.object({ email: emailSchema, password: z.string().min(1).max(128), mfaCode: secondStepSchema.optional() }).safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
       success: false,
@@ -136,76 +118,43 @@ router.post('/login', authLimiter, async (req: Request, res: Response) => {
       }
     });
   }
-  const { email, password } = parsed.data;
+  const { email, password, mfaCode } = parsed.data;
 
   try {
     const user = await prisma.user.findUnique({
       where: { email }
     });
 
-    if (!user || !user.passwordHash) {
-      void recordSecurityEvent(prisma, { type: 'LOGIN_FAILURE', success: false, req, metadata: { reason: 'INVALID_CREDENTIALS' } }).catch(() => undefined);
-      return res.status(401).json({
-        success: false,
-        error: {
-          code: 'INVALID_CREDENTIALS',
-          message: 'Invalid email or password'
-        }
-      });
+    const isMatch = await bcrypt.compare(password, user?.passwordHash ?? NO_PASSWORD_HASH);
+    const failed = (reason: string) => void recordSecurityEvent(prisma, { type: 'LOGIN_FAILURE', userId: user?.id, success: false, req, metadata: { reason } }).catch(() => undefined);
+    if (!user?.passwordHash || !isMatch) {
+      failed('INVALID_CREDENTIALS');
+      return refuse(res, 401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
-
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isMatch) {
-      void recordSecurityEvent(prisma, { type: 'LOGIN_FAILURE', userId: user.id, success: false, req, metadata: { reason: 'INVALID_CREDENTIALS' } }).catch(() => undefined);
-      return res.status(401).json({
-        success: false,
-        error: {
-          code: 'INVALID_CREDENTIALS',
-          message: 'Invalid email or password'
-        }
-      });
-    }
-
     if (!user.active) {
-      void recordSecurityEvent(prisma, { type: 'LOGIN_FAILURE', userId: user.id, success: false, req, metadata: { reason: 'ACCOUNT_SUSPENDED' } }).catch(() => undefined);
-      return res.status(403).json({
-        success: false,
-        error: { code: 'ACCOUNT_SUSPENDED', message: 'This account is suspended. Contact a Civique administrator.' }
-      });
+      failed('ACCOUNT_SUSPENDED');
+      return refuse(res, 403, 'ACCOUNT_SUSPENDED', 'This account is suspended. Contact a Civique administrator.');
     }
-
-    const mfaCode = parsed.data.mfaCode;
+    if (!user.emailVerifiedAt && !isOfficialRole(user.role)) {
+      failed('EMAIL_NOT_VERIFIED');
+      await sendVerificationEmail(prisma, { id: user.id, email });
+      return refuse(res, 403, 'EMAIL_NOT_VERIFIED', 'Confirm your email first. We sent a link to your inbox.');
+    }
     if (user.mfaEnabled) {
-      let validMfa = false;
-      try {
-        validMfa = Boolean(mfaCode && user.mfaSecretEncrypted && verifyTotpCode(decryptMfaSecret(user.mfaSecretEncrypted), mfaCode));
-      } catch {
-        validMfa = false;
+      if (!mfaCode) {
+        failed('MFA_REQUIRED');
+        setCsrfCookie(res);
+        return refuse(res, 401, 'MFA_REQUIRED', 'Multi-factor verification is required', { challengeToken: generateMfaChallenge(user.id) });
       }
-      if (!validMfa) {
-        void recordSecurityEvent(prisma, { type: mfaCode ? 'MFA_FAILURE' : 'LOGIN_FAILURE', userId: user.id, success: false, req, metadata: { reason: mfaCode ? 'INVALID_MFA_CODE' : 'MFA_REQUIRED' } }).catch(() => undefined);
-        if (!mfaCode) {
-          setCsrfCookie(res);
-          return res.status(401).json({ success: false, error: { code: 'MFA_REQUIRED', message: 'Multi-factor verification is required', challengeToken: generateMfaChallenge(user.id) } });
-        }
-        return res.status(401).json({ success: false, error: { code: 'MFA_INVALID', message: 'The multi-factor code is invalid or expired' } });
+      if (!await passesSecondStep(user, mfaCode, req)) {
+        void recordSecurityEvent(prisma, { type: 'MFA_FAILURE', userId: user.id, success: false, req, metadata: { reason: 'INVALID_MFA_CODE' } }).catch(() => undefined);
+        return refuse(res, 401, 'MFA_INVALID', 'The multi-factor code is invalid or expired');
       }
     }
 
-    const accessToken = await issueSession(res, user);
+    await startSession(res, user);
     void recordSecurityEvent(prisma, { type: user.mfaEnabled ? 'MFA_SUCCESS' : 'LOGIN_SUCCESS', userId: user.id, success: true, req }).catch(() => undefined);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        accessToken,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role
-        }
-      }
-    });
+    return res.status(200).json({ success: true, data: signedIn(user) });
   } catch (err) {
     console.error('Login failed:', err);
     res.status(500).json({
@@ -219,7 +168,7 @@ router.post('/login', authLimiter, async (req: Request, res: Response) => {
 });
 
 // POST /api/v1/auth/refresh
-router.post('/refresh', authLimiter, requireCookieCsrf, async (req: Request, res: Response) => {
+router.post('/refresh', refreshLimiter, requireCookieCsrf, async (req: Request, res: Response) => {
   const refreshToken = req.body.refreshToken || (req.headers.cookie || '').match(/(?:^|;\s*)civique_refresh=([^;]+)/)?.[1];
 
   if (!refreshToken) {
@@ -246,15 +195,8 @@ router.post('/refresh', authLimiter, requireCookieCsrf, async (req: Request, res
       });
     }
 
-    const newAccessToken = generateAccessToken(user);
-    setSessionCookies(res, newAccessToken, rotated!.token);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        accessToken: newAccessToken,
-      }
-    });
+    await startSession(res, user, rotated!.token);
+    return res.status(200).json({ success: true, data: { refreshed: true } });
   } catch (err) {
     void recordSecurityEvent(prisma, { type: 'REFRESH_REPLAY', success: false, req, metadata: { reason: 'INVALID_OR_REPLAYED_REFRESH' } }).catch(() => undefined);
     return res.status(403).json({
@@ -289,7 +231,7 @@ router.post('/logout-all', requireCookieCsrf, async (req: Request, res: Response
   res.status(200).json({ success: true, message: 'All sessions revoked' });
 });
 
-router.post('/mfa/enroll', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/mfa/enroll', authenticateBeforeTwoStep, async (req: AuthenticatedRequest, res: Response) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, role: true, mfaEnabled: true } });
   if (!user || !isOfficialRole(user.role)) return res.status(403).json({ success: false, error: { code: 'OFFICIAL_MFA_REQUIRED', message: 'MFA enrollment is available only to official accounts.' } });
   if (user.mfaEnabled) return res.status(409).json({ success: false, error: { code: 'MFA_ALREADY_ENABLED', message: 'Multi-factor authentication is already enabled.' } });
@@ -299,7 +241,7 @@ router.post('/mfa/enroll', authenticateJWT, async (req: AuthenticatedRequest, re
   return res.status(201).json({ success: true, data: { secret: enrollment.secret, otpauthUrl: enrollment.otpauthUrl } });
 });
 
-router.post('/mfa/confirm', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/mfa/confirm', authenticateBeforeTwoStep, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = z.object({ code: z.string().regex(/^\d{6}$/) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Enter the six-digit authenticator code.' } });
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, mfaEnabled: true, mfaSecretEncrypted: true } });
@@ -311,14 +253,20 @@ router.post('/mfa/confirm', authenticateJWT, async (req: AuthenticatedRequest, r
     await recordSecurityEvent(prisma, { type: 'MFA_FAILURE', userId: user.id, success: false, req, metadata: { reason: 'ENROLLMENT_CODE_INVALID' } });
     return res.status(401).json({ success: false, error: { code: 'MFA_INVALID', message: 'The authenticator code is invalid or expired.' } });
   }
-  await prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: true, mfaEnrolledAt: new Date() } });
+  const recoveryCodes = createRecoveryCodes();
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: true, mfaEnrolledAt: new Date() } }),
+    prisma.recoveryCode.deleteMany({ where: { userId: user.id } }),
+    prisma.recoveryCode.createMany({ data: recoveryCodes.map((code) => ({ userId: user.id, codeHash: hashRecoveryCode(user.id, code) })) }),
+  ]);
   await recordSecurityEvent(prisma, { type: 'MFA_ENROLLMENT_COMPLETED', userId: user.id, success: true, req });
-  return res.json({ success: true, data: { enabled: true } });
+  // The only time these codes exist outside their owner's notes.
+  return res.json({ success: true, data: { enabled: true, recoveryCodes } });
 });
 
 router.post('/mfa/verify', authLimiter, requireCookieCsrf, async (req: Request, res: Response) => {
-  const parsed = z.object({ challengeToken: z.string().min(20).max(2048), code: z.string().regex(/^\d{6}$/) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A valid MFA challenge and six-digit code are required.' } });
+  const parsed = z.object({ challengeToken: z.string().min(20).max(2048), code: secondStepSchema }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Enter the six-digit code, or one of your recovery codes.' } });
   let userId: string;
   try {
     const challenge = jwt.verify(parsed.data.challengeToken, getAccessTokenSecret()) as { sub?: string; purpose?: string };
@@ -328,15 +276,14 @@ router.post('/mfa/verify', authLimiter, requireCookieCsrf, async (req: Request, 
     return res.status(401).json({ success: false, error: { code: 'MFA_CHALLENGE_INVALID', message: 'The MFA challenge is invalid or expired.' } });
   }
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  let valid = false;
-  try { valid = Boolean(user?.active && user.mfaEnabled && user.mfaSecretEncrypted && verifyTotpCode(decryptMfaSecret(user.mfaSecretEncrypted), parsed.data.code)); } catch { valid = false; }
+  const valid = Boolean(user?.active && user.mfaEnabled && await passesSecondStep(user, parsed.data.code, req));
   if (!user || !valid) {
     await recordSecurityEvent(prisma, { type: 'MFA_FAILURE', userId: user?.id, success: false, req, metadata: { reason: 'CHALLENGE_CODE_INVALID' } });
     return res.status(401).json({ success: false, error: { code: 'MFA_INVALID', message: 'The multi-factor code is invalid or expired.' } });
   }
-  const accessToken = await issueSession(res, user);
+  await startSession(res, user);
   await recordSecurityEvent(prisma, { type: 'MFA_SUCCESS', userId: user.id, success: true, req });
-  return res.json({ success: true, data: { accessToken, user: { id: user.id, email: user.email, role: user.role } } });
+  return res.json({ success: true, data: signedIn(user) });
 });
 
 router.post('/password-recovery/request', recoveryLimiter, async (req: Request, res: Response) => {
@@ -346,19 +293,10 @@ router.post('/password-recovery/request', recoveryLimiter, async (req: Request, 
   let developmentToken: string | undefined;
   try {
     const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, email: true, active: true } });
-    if (user?.active && user.email) {
-      await prisma.$transaction(async (tx) => {
-        const issued = await issueAuthActionToken(tx, { userId: user.id, purpose: AuthTokenPurpose.PASSWORD_RESET, expiresInMs: 30 * 60 * 1000 });
-        developmentToken = issued.token;
-        await enqueueOutbox(tx, {
-          topic: 'auth.password-recovery.requested',
-          payload: { userId: user.id, email: user.email, token: issued.token, expiresInMinutes: 30 },
-          idempotencyKey: `password-recovery:${issued.record.id}`,
-        });
-      });
-    }
+    if (user?.active && user.email) developmentToken = await sendPasswordResetEmail(prisma, { id: user.id, email: user.email });
   } catch (error) {
     console.error('Password recovery request failed:', error);
+    return refuse(res, 503, 'EMAIL_NOT_QUEUED', 'The email did not send. Please try again.');
   }
 
   return res.status(202).json({
@@ -370,19 +308,42 @@ router.post('/password-recovery/request', recoveryLimiter, async (req: Request, 
   });
 });
 
+/** Lets the page say who the link is for, or that it no longer works, before anyone types a password. */
+router.post('/password-recovery/check', linkLimiter, async (req: Request, res: Response) => {
+  const parsed = z.object({ token: linkToken }).safeParse(req.body);
+  const { state, record } = parsed.success ? await inspectAuthActionToken(prisma, parsed.data.token, AuthTokenPurpose.PASSWORD_RESET) : { state: 'UNKNOWN', record: null };
+  return res.json({ success: true, data: { state, email: state === 'VALID' ? record!.user.email : null } });
+});
+
 router.post('/password-recovery/reset', recoveryLimiter, async (req: Request, res: Response) => {
   const parsed = z.object({ token: z.string().min(32).max(256), password: passwordSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'The token or new password is invalid', details: parsed.error.flatten().fieldErrors } });
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   const reset = await consumeAuthActionTokenWithDb(prisma, parsed.data.token, AuthTokenPurpose.PASSWORD_RESET, async (tx, userId) => {
-    await tx.user.update({ where: { id: userId }, data: { passwordHash } });
-    await tx.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    const { emailVerifiedAt } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerifiedAt: true } });
+    // Using the emailed link also proves the address.
+    await tx.user.update({ where: { id: userId }, data: { passwordHash, emailVerifiedAt: emailVerifiedAt ?? new Date() } });
+    await revokeAllSessions(userId, tx);
     return userId;
   });
   if (!reset) return res.status(400).json({ success: false, error: { code: 'INVALID_OR_EXPIRED_TOKEN', message: 'This password reset link is invalid or expired' } });
   void recordSecurityEvent(prisma, { type: 'PASSWORD_RESET', userId: reset, success: true, req }).catch(() => undefined);
   clearSessionCookies(res);
   return res.json({ success: true, data: { message: 'Password updated. Sign in again on every device.' } });
+});
+
+/** The role and area behind an invitation, so a mistake is caught before the account exists. */
+router.post('/invitations/check', linkLimiter, async (req: Request, res: Response) => {
+  const parsed = z.object({ token: linkToken }).safeParse(req.body);
+  const { state, record } = parsed.success ? await inspectAuthActionToken(prisma, parsed.data.token, AuthTokenPurpose.INVITATION) : { state: 'UNKNOWN', record: null };
+  const invitation = record && state !== 'USED' ? {
+    role: record.user.role,
+    email: state === 'VALID' ? record.user.email : null,
+    area: state === 'VALID' ? await officialArea(prisma, record.user) : null,
+    invitedBy: record.createdBy ? { role: record.createdBy.role, city: record.createdBy.city?.name ?? null } : null,
+    endsAt: record.revokedAt && record.revokedAt < record.expiresAt ? record.revokedAt : record.expiresAt,
+  } : null;
+  return res.json({ success: true, data: { state, invitation } });
 });
 
 router.post('/invitations/:token/accept', authLimiter, async (req: Request, res: Response) => {
@@ -392,19 +353,22 @@ router.post('/invitations/:token/accept', authLimiter, async (req: Request, res:
   const accepted = await consumeAuthActionTokenWithDb(prisma, req.params.token, AuthTokenPurpose.INVITATION, async (tx, userId) => {
     const user = await tx.user.findUnique({ where: { id: userId }, select: { active: true } });
     if (!user || user.active) throw new Error('INVITATION_ACCOUNT_NOT_PENDING');
-    return tx.user.update({ where: { id: userId }, data: { passwordHash, phoneNumber: parsed.data.phoneNumber, active: true }, select: { id: true, email: true, role: true } });
+    return tx.user.update({ where: { id: userId }, data: { passwordHash, phoneNumber: parsed.data.phoneNumber, active: true, emailVerifiedAt: new Date() } });
   }).catch((error: unknown) => {
     if (error instanceof Error && error.message === 'INVITATION_ACCOUNT_NOT_PENDING') return null;
     throw error;
   });
   if (!accepted) return res.status(400).json({ success: false, error: { code: 'INVALID_OR_EXPIRED_TOKEN', message: 'This invitation is invalid, expired, or already accepted' } });
-  return res.json({ success: true, data: { message: 'Account activated. You can now sign in.', user: accepted } });
+  await recordSecurityEvent(prisma, { type: 'INVITATION_ACCEPTED', userId: accepted.id, success: true, req });
+  // Signed in, but only far enough to set up two-step sign-in.
+  await startSession(res, accepted);
+  return res.json({ success: true, data: { message: 'Account created. Set up two-step sign-in to finish.', ...signedIn(accepted) } });
 });
 
-router.get('/me', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, phoneNumber: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true, active: true, mfaEnabled: true } });
+router.get('/me', authenticateBeforeTwoStep, async (req: AuthenticatedRequest, res: Response) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, phoneNumber: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true, active: true, mfaEnabled: true, displayName: true, emailVerifiedAt: true } });
   if (!user) return res.status(404).json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found' } });
-  res.json({ success: true, data: { user } });
+  res.json({ success: true, data: { user: { ...user, twoStepSetupRequired: needsTwoStepSetup(user) } } });
 });
 
 router.get('/sessions', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {

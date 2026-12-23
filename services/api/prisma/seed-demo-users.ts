@@ -23,7 +23,7 @@ async function main() {
     { role: UserRole.SUPER_ADMIN, email: 'demo.superadmin@civique.local' },
   ];
   for (const user of users) {
-    await prisma.user.upsert({ where: { email: user.email }, update: { passwordHash: hash, role: user.role, active: true, cityId: user.cityId, zoneId: user.zoneId, wardId: user.wardId, departmentId: user.departmentId }, create: { ...user, passwordHash: hash, active: true } });
+    await prisma.user.upsert({ where: { email: user.email }, update: { passwordHash: hash, role: user.role, active: true, emailVerifiedAt: new Date(), cityId: user.cityId, zoneId: user.zoneId, wardId: user.wardId, departmentId: user.departmentId }, create: { ...user, passwordHash: hash, active: true, emailVerifiedAt: new Date() } });
   }
   console.log(`Created/updated ${users.length} demo users. Password supplied via DEMO_USER_PASSWORD.`);
 }

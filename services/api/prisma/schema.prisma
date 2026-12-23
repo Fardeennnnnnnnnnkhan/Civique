@@ -55,6 +55,7 @@ enum JobStatus {
 enum AuthTokenPurpose {
   INVITATION
   PASSWORD_RESET
+  EMAIL_VERIFICATION
 }
 
 enum SecurityEventType {
@@ -68,6 +69,11 @@ enum SecurityEventType {
   LOGOUT
   PASSWORD_RESET
   ACCOUNT_SUSPENDED
+  ACCOUNT_REGISTERED
+  EMAIL_VERIFIED
+  INVITATION_ACCEPTED
+  RECOVERY_CODE_USED
+  GOOGLE_LINKED
 }
 
 enum MediaAssetKind {
@@ -102,6 +108,10 @@ model User {
   mfaSecretEncrypted String?  @map("mfa_secret_encrypted")
   mfaEnabled        Boolean  @default(false) @map("mfa_enabled")
   mfaEnrolledAt     DateTime? @map("mfa_enrolled_at")
+  displayName       String?   @map("display_name") @db.VarChar(120)
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  googleSubject     String?   @unique @map("google_subject")
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
   notificationInApp Boolean  @default(true) @map("notification_in_app")
   notificationEmail Boolean  @default(true) @map("notification_email")
   notificationSms   Boolean  @default(true) @map("notification_sms")
@@ -128,6 +138,7 @@ model User {
   triageAssignmentsMade   TriageAssignment[]      @relation("TriageAssigner")
   resolutionDecisions     ResolutionDecision[]
   authActionTokens        AuthActionToken[]         @relation("AuthTokenUser")
+  recoveryCodes           RecoveryCode[]
   issuedAuthActionTokens  AuthActionToken[]         @relation("AuthTokenIssuer")
   securityEvents           SecurityEvent[]
   roleAssignments          UserRoleAssignment[] @relation("RoleAssignmentUser")
@@ -173,6 +184,19 @@ model AuthActionToken {
   @@index([userId, purpose, expiresAt])
   @@index([createdById])
   @@map("auth_action_tokens")
+}
+
+/// One-time codes that replace the authenticator app when a phone is lost. Only keyed hashes are stored.
+model RecoveryCode {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
 }
 
 model UserSession {

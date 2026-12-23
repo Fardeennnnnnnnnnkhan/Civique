@@ -40,6 +40,12 @@ const env = {
   ML_SERVICE_URL: 'http://ml.invalid',
   GROQ_API_KEY: '',
   GEMINI_API_KEY: '',
+  ACCOUNT_EMAIL_TRANSPORT: '',
+  RESEND_API_KEY: '',
+  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_SECRET: '',
+  AUTH_COOKIE_DOMAIN: '',
+  DEMO_ACCOUNTS_SKIP_TWO_STEP: '',
 };
 
 function run(command, args, cwd) {

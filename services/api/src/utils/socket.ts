@@ -1,8 +1,8 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HttpServer } from 'http';
-import jwt from 'jsonwebtoken';
 import { getAllowedOrigins } from './env';
 import { prisma } from '../db';
+import { needsTwoStepSetup, readCookie, userForAccessToken } from '../services/accountAccess';
 import { toPublicIncidentSummary } from './publicIncident';
 import { Client } from 'pg';
 let io: SocketIOServer | null = null;
@@ -38,17 +38,13 @@ async function canJoinRoom(room: RealtimeRoom, user: { id: string; role?: string
 }
 
 export function initSocket(server: HttpServer): SocketIOServer {
-  io = new SocketIOServer(server, { cors: { origin: getAllowedOrigins(), methods: ['GET', 'POST'] }, maxHttpBufferSize: 256 * 1024, connectTimeout: 10000 });
+  io = new SocketIOServer(server, { cors: { origin: getAllowedOrigins(), methods: ['GET', 'POST'], credentials: true }, maxHttpBufferSize: 256 * 1024, connectTimeout: 10000 });
   io.use(async (socket, next) => {
     try {
-      const cookieToken = (socket.handshake.headers.cookie || '').match(/(?:^|;\s*)civique_access=([^;]+)/)?.[1];
+      const cookieToken = readCookie(socket.handshake.headers.cookie, 'civique_access');
       const token = socket.handshake.auth?.token || (socket.handshake.headers.authorization || '').replace(/^Bearer\s+/i, '') || cookieToken;
-      const secret = process.env.JWT_ACCESS_SECRET;
-      if (token && secret) {
-        const decoded = jwt.verify(token, secret) as { id: string };
-        const user = await prisma.user.findUnique({ where: { id: decoded.id } });
-        if (user?.active) socket.data.user = user;
-      }
+      const user = token ? await userForAccessToken(token) : null;
+      if (user && !needsTwoStepSetup(user)) socket.data.user = user;
       next();
     } catch {
       next();

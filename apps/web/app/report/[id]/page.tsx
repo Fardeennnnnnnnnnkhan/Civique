@@ -57,9 +57,6 @@ export default function CitizenCaseDetailPage() {
   const [socioBusy, setSocioBusy] = useState(false);
 
   const handleLogout = async () => {
-    try {
-      localStorage.removeItem('civique_user');
-    } catch {}
     await logout().catch(() => undefined);
     setUser(null);
     router.push('/signin');

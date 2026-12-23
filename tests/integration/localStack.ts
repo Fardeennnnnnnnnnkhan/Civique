@@ -1,6 +1,7 @@
 /**
  * Runs the web app, API and worker by hand against `civique_test`:  npm run dev:test
  * Photos stay in a local temporary folder and the AI is reported as unavailable. Other outside calls are blocked by ./support.
+ * Emails are not sent: read them at http://localhost:5101/mail.
  * Sign in as demo.<role>@civique.local with DEMO_USER_PASSWORD from .env.
  */
 const API_PORT = process.env.CIVIQUE_TEST_API_PORT || '5100';
@@ -25,7 +26,18 @@ Object.assign(process.env, {
   PORT: API_PORT,
   CORS_ORIGINS: `http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}`,
   SUPABASE_URL: `http://127.0.0.1:${MEDIA_PORT}`,
+  WEB_APP_URL: `http://localhost:${WEB_PORT}`,
+  DEMO_ACCOUNTS_SKIP_TWO_STEP: 'true',
+  LOCAL_MAIL_DIR: path.join(os.tmpdir(), 'civique-test-mail'),
 });
+
+/** Newest first. The messages are Civique's own, so their HTML is shown as it is. */
+function mailPage() {
+  const folder = process.env.LOCAL_MAIL_DIR!;
+  const messages = fs.existsSync(folder) ? fs.readdirSync(folder).sort().reverse().slice(0, 30).map((name) => JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))) : [];
+  const text = (value: string) => value.replace(/[&<>]/g, (character) => `&#${character.charCodeAt(0)};`);
+  return `<!doctype html><meta charset="utf-8"><title>Civique test mail</title><body style="font:16px/1.5 sans-serif;max-width:640px;margin:32px auto;padding:0 16px"><h1>Test mail</h1><p>Nothing here was sent. Reload to see new messages.</p>${messages.map((message) => `<article style="border:1px solid #dce2d6;border-radius:12px;padding:20px;margin:16px 0"><p><strong>${text(message.subject)}</strong><br>To ${text(message.to)}, ${text(message.at)}</p>${message.html}</article>`).join('') || '<p>No messages yet.</p>'}`;
+}
 
 /** The few Supabase Storage calls Civique makes, answered from a local folder. */
 function startMedia() {
@@ -36,6 +48,7 @@ function startMedia() {
     const json = (status: number, body: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     try {
       const pathname = decodeURIComponent(new URL(request.url || '/', 'http://media').pathname);
+      if (pathname === '/mail') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(mailPage());
       const signing = request.method === 'POST' && pathname.startsWith('/storage/v1/object/sign/');
       const key = pathname.replace(/^\/storage\/v1\/object\/(authenticated\/|sign\/)?report-images\/?/, '');
       if (signing) return json(200, { signedURL: `/object/sign/report-images/${key}?token=local` });
@@ -117,6 +130,6 @@ async function main() {
   const web = spawn('npx', ['next', 'dev', '-p', WEB_PORT], { cwd: path.join(root, 'apps/web'), stdio: 'inherit', env: { PATH, HOME, LANG, NODE_ENV: 'development', NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}/api/v1` } });
   web.once('exit', (code) => process.exit(code ?? 0));
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => web.kill(signal));
-  console.log(`Civique: http://localhost:${WEB_PORT} (API ${API_PORT}, database civique_test)`);
+  console.log(`Civique: http://localhost:${WEB_PORT} (API ${API_PORT}, test mail http://localhost:${MEDIA_PORT}/mail, database civique_test)`);
 }
 main().catch((error) => { console.error(error); process.exit(1); });

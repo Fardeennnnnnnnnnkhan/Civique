@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { hasPermission, Permission } from '../services/rbac';
+import { needsTwoStepSetup, readCookie, userForAccessToken } from '../services/accountAccess';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -12,43 +13,49 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
-export async function authenticateJWT(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
+const presentedToken = (req: Request) => {
+  const header = req.headers.authorization;
+  return header?.startsWith('Bearer ') ? header.slice(7) : readCookie(req.headers.cookie, 'civique_access');
+};
 
-  const cookieToken = (req.headers.cookie || '').match(/(?:^|;\s*)civique_access=([^;]+)/)?.[1];
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : cookieToken;
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: {
-        code: 'UNAUTHORIZED',
-        message: 'Access token required'
+const deny = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
+
+function authenticate({ beforeTwoStep }: { beforeTwoStep: boolean }) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const token = presentedToken(req);
+    if (!token) return deny(res, 401, 'UNAUTHORIZED', 'Access token required');
+    if (!process.env.JWT_ACCESS_SECRET) return deny(res, 500, 'AUTH_NOT_CONFIGURED', 'Authentication is not configured');
+    try {
+      const user = await userForAccessToken(token);
+      if (!user) return deny(res, 403, 'FORBIDDEN', 'User is suspended or does not exist');
+      if (!req.headers.authorization && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        const csrf = readCookie(req.headers.cookie, 'civique_csrf');
+        if (!csrf || csrf !== req.headers['x-csrf-token']) return deny(res, 403, 'CSRF_REQUIRED', 'CSRF token required');
       }
-    });
-  }
-
-  const secret = process.env.JWT_ACCESS_SECRET;
-  if (!secret) return res.status(500).json({ success: false, error: { code: 'AUTH_NOT_CONFIGURED', message: 'Authentication is not configured' } });
-
-  try {
-    const decoded = jwt.verify(token, secret) as { id: string; email: string | null; role: UserRole };
-    const user = await prisma.user.findUnique({ where: { id: decoded.id } });
-    if (!user || !user.active) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'User is suspended or does not exist' } });
-    req.user = { id: user.id, email: user.email, role: user.role };
-    if (!authHeader && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      const csrfCookie = (req.headers.cookie || '').match(/(?:^|;\s*)civique_csrf=([^;]+)/)?.[1];
-      if (!csrfCookie || csrfCookie !== req.headers['x-csrf-token']) return res.status(403).json({ success: false, error: { code: 'CSRF_REQUIRED', message: 'CSRF token required' } });
+      if (!beforeTwoStep && needsTwoStepSetup(user)) return deny(res, 403, 'TWO_STEP_SETUP_REQUIRED', 'Set up two-step sign-in before you continue.');
+      req.user = { id: user.id, email: user.email, role: user.role };
+    } catch (error) {
+      const expired = error instanceof jwt.TokenExpiredError;
+      if (!expired && !(error instanceof jwt.JsonWebTokenError)) return next(error);
+      return deny(res, expired ? 401 : 403, expired ? 'ACCESS_TOKEN_EXPIRED' : 'FORBIDDEN', expired ? 'Access token expired' : 'Invalid access token');
     }
     next();
-  } catch (err) {
-    const expired = err instanceof jwt.TokenExpiredError;
-    return res.status(expired ? 401 : 403).json({
-      success: false,
-      error: {
-        code: expired ? 'ACCESS_TOKEN_EXPIRED' : 'FORBIDDEN',
-        message: expired ? 'Access token expired' : 'Invalid access token'
-      }
-    });
+  };
+}
+
+export const authenticateJWT = authenticate({ beforeTwoStep: false });
+/** Only for the few account routes an official needs while setting up two-step sign-in. */
+export const authenticateBeforeTwoStep = authenticate({ beforeTwoStep: true });
+
+/** For public routes that show officials more. Anything short of full access is treated as a visitor. */
+export async function identifyUser(req: AuthenticatedRequest): Promise<void> {
+  const token = presentedToken(req);
+  if (!token) return;
+  try {
+    const user = await userForAccessToken(token);
+    if (user && !needsTwoStepSetup(user)) req.user = { id: user.id, email: user.email, role: user.role };
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError)) throw error;
   }
 }
 

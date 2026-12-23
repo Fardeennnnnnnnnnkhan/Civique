@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -13,7 +13,28 @@ import {
   FiArrowRight,
   FiKey,
 } from 'react-icons/fi';
-import { apiFetch, type ApiError } from '../../lib/api/client';
+import { API_BASE, apiFetch, type ApiError } from '../../lib/api/client';
+
+// Local development only. Production builds drop this block, so they never contain the password or the row of demo accounts.
+const DEMO = process.env.NODE_ENV === 'development' ? {
+  password: 'CiviqueDemo2026!',
+  accounts: [
+    { label: 'Citizen', mail: 'demo.citizen@civique.local', role: 'CITIZEN' as const },
+    { label: 'Ward Officer', mail: 'demo.wardofficer@civique.local', role: 'OFFICIAL' as const },
+    { label: 'Field Worker', mail: 'demo.fieldworker@civique.local', role: 'OFFICIAL' as const },
+    { label: 'Super Admin', mail: 'demo.superadmin@civique.local', role: 'OFFICIAL' as const },
+  ],
+} : null;
+
+const NOTICES: Record<string, string> = {
+  'google-unavailable': 'Google sign-in is not set up yet. Use your email and password.',
+  'google-cancelled': 'Google sign-in was cancelled. Try again, or use your email and password.',
+  'google-failed': 'Google sign-in did not finish. Try again, or use your email and password.',
+  'google-official': 'Officials sign in with their email and password.',
+  suspended: 'This account is suspended. Contact a Civique administrator.',
+};
+const noChanges = () => () => undefined;
+const readNotice = () => NOTICES[new URLSearchParams(window.location.search).get('notice') || ''] || '';
 
 export default function SignInPage() {
   const [roleType, setRoleType] = useState<'CITIZEN' | 'OFFICIAL'>('CITIZEN');
@@ -25,10 +46,14 @@ export default function SignInPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [mfaChallenge, setMfaChallenge] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [noticeSeen, setNoticeSeen] = useState(false);
+  const notice = useSyncExternalStore(noChanges, readNotice, () => '');
+  const shownError = errorMsg || (noticeSeen ? '' : notice);
   const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setNoticeSeen(true);
     setErrorMsg('');
     setSuccessMsg('');
 
@@ -48,12 +73,9 @@ export default function SignInPage() {
         ),
       });
       const loggedInUser = res?.user || res?.data?.user;
-      if (typeof window !== 'undefined' && loggedInUser) {
-        localStorage.setItem('civique_user', JSON.stringify(loggedInUser));
-      }
       setSuccessMsg('Authentication confirmed. Entering Civique...');
       const targetRoute =
-        loggedInUser?.role && loggedInUser.role !== 'CITIZEN' ? '/admin' : '/';
+        res?.nextStep === 'TWO_STEP_SETUP' ? '/two-step-setup' : loggedInUser?.role && loggedInUser.role !== 'CITIZEN' ? '/admin' : '/';
       setTimeout(() => router.push(targetRoute), 350);
     } catch (err) {
       const apiError = err as ApiError;
@@ -61,6 +83,7 @@ export default function SignInPage() {
         setMfaChallenge(apiError.challengeToken);
         setErrorMsg('Enter the six-digit code from your authenticator app to continue.');
       } else {
+        if (apiError.code === 'MFA_CHALLENGE_INVALID') setMfaChallenge(null);
         setErrorMsg(err instanceof Error ? err.message : 'Invalid credentials or server unavailable');
       }
     } finally {
@@ -69,10 +92,17 @@ export default function SignInPage() {
   };
 
   const handleQuickFill = (roleEmail: string, role: 'CITIZEN' | 'OFFICIAL' = 'CITIZEN') => {
+    if (!DEMO) return;
     setEmail(roleEmail);
-    setPassword('CiviqueDemo2026!');
+    setPassword(DEMO.password);
     setRoleType(role);
     setErrorMsg('');
+  };
+
+  const handleGoogle = () => {
+    setNoticeSeen(true);
+    if (roleType === 'OFFICIAL') return setErrorMsg(NOTICES['google-official']);
+    window.location.assign(`${API_BASE}/auth/google/start`);
   };
 
   return (
@@ -138,10 +168,10 @@ export default function SignInPage() {
           <form onSubmit={handleSubmit} className="space-y-3">
             
             {/* Feedback Alerts */}
-            {errorMsg && (
+            {shownError && (
               <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700 animate-in fade-in">
                 <FiAlertCircle className="size-4 shrink-0 text-rose-600" />
-                <span>{errorMsg}</span>
+                <span>{shownError}</span>
               </div>
             )}
 
@@ -234,12 +264,11 @@ export default function SignInPage() {
                   <input
                     id="signin-mfa"
                     type="text"
-                    inputMode="numeric"
                     autoComplete="one-time-code"
-                    maxLength={6}
+                    maxLength={9}
                     required
                     value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/[^0-9A-Za-z-]/g, '').toUpperCase())}
                     placeholder="123456"
                     className="w-full bg-transparent text-center font-mono text-base tracking-[0.35em] font-bold text-[#192b21] focus:outline-none"
                   />
@@ -275,14 +304,7 @@ export default function SignInPage() {
           {/* Sign In with Google Pill (Placed After Form Fields) */}
           <button
             type="button"
-            onClick={() =>
-              handleQuickFill(
-                roleType === 'CITIZEN'
-                  ? 'demo.citizen@civique.local'
-                  : 'demo.wardofficer@civique.local',
-                roleType
-              )
-            }
+            onClick={handleGoogle}
             className="w-full h-10 sm:h-11 rounded-full bg-white border border-[#dce2d6] hover:border-[#cbd5c4] hover:bg-[#fafbf8] shadow-2xs flex items-center justify-center gap-2.5 text-xs sm:text-sm font-bold text-[#192b21] transition-all cursor-pointer"
           >
             {/* Google Multicolor SVG */}
@@ -316,17 +338,12 @@ export default function SignInPage() {
           </div>
 
           {/* Quick Demo Credentials Footer Pills */}
-          <div className="mt-3.5 pt-2.5 border-t border-[#e8ece3] text-center">
+          {DEMO && <div className="mt-3.5 pt-2.5 border-t border-[#e8ece3] text-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#8d9e92] block mb-1.5">
-              Quick Demo Accounts (Password: <code className="font-mono text-black font-semibold">CiviqueDemo2026!</code>)
+              Quick Demo Accounts (Password: <code className="font-mono text-black font-semibold">{DEMO.password}</code>)
             </span>
             <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {[
-                { label: 'Citizen', mail: 'demo.citizen@civique.local', role: 'CITIZEN' as const },
-                { label: 'Ward Officer', mail: 'demo.wardofficer@civique.local', role: 'OFFICIAL' as const },
-                { label: 'Field Worker', mail: 'demo.fieldworker@civique.local', role: 'OFFICIAL' as const },
-                { label: 'Super Admin', mail: 'demo.superadmin@civique.local', role: 'OFFICIAL' as const },
-              ].map((c) => (
+              {DEMO.accounts.map((c) => (
                 <button
                   key={c.mail}
                   type="button"
@@ -337,7 +354,7 @@ export default function SignInPage() {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
         </div>
 

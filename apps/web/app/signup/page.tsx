@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FiEye, FiEyeOff, FiCheck, FiAlertCircle, FiArrowRight, FiUser, FiMail, FiLock } from 'react-icons/fi';
-import { apiFetch } from '../../lib/api/client';
+import { PENDING_EMAIL_KEY, apiFetch } from '../../lib/api/client';
 
 export default function SignUpPage() {
   const [fullName, setFullName] = useState('');
@@ -44,12 +44,13 @@ export default function SignUpPage() {
 
     setIsLoading(true);
     try {
-      await apiFetch<{ user: { id: string; email: string; role: string } }>('/auth/register', {
+      const { message } = await apiFetch<{ message: string }>('/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, name: fullName }),
       });
-      setSuccessMsg('Citizen profile confirmed! Entering Civique...');
-      setTimeout(() => router.push('/'), 400);
+      sessionStorage.setItem(PENDING_EMAIL_KEY, email.trim());
+      setSuccessMsg(message);
+      setTimeout(() => router.push('/verify-email'), 1500);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Registration failed or server unavailable');
     } finally {

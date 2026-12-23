@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
       "components/ui/**",
       "components/CiviqueLogo.tsx",
       "components/civique/*Modal.tsx",
-      "app/{signin,signup,login,forgot-password,reset-password,accept-invitation}/**",
+      "app/{signin,signup,login}/**",
       "app/{accountability,civic-health,map,profile,report,socio}/**",
       "app/admin/{analytics,assets,duplicates,geography,integrations,moderation,people,predictions,priority,reports,roles,tenants}/**",
       "app/admin/incidents/[[]id[]]/**",
