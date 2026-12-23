@@ -1,0 +1,54 @@
+// Builds the Civique design system.  node docs/design-system/build.mjs <output folder>
+// Writes <out>/project (files for the design-system artifact) and <out>/local (the same previews as plain pages).
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..'), out = path.resolve(process.argv[2] || '');
+if (!process.argv[2]) throw new Error('Pass an output folder.');
+const require = createRequire(path.join(root, 'apps/web/package.json'));
+const ts = require('typescript'), React = require('react'), { renderToStaticMarkup } = require('react-dom/server'), feather = require('react-icons/fi');
+const read = (name) => fs.readFileSync(path.join(here, 'src', name), 'utf8');
+const write = (name, text) => { const file = path.join(out, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const compile = (code) => {
+  const result = ts.transpileModule(code, { reportDiagnostics: true, fileName: 'source.jsx', compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None, allowJs: true } });
+  if (result.diagnostics.length) throw new Error(result.diagnostics.map((item) => ts.flattenDiagnosticMessageText(item.messageText, '\n')).join('\n'));
+  return result.outputText.replace(/^"use strict";\s*/, '').replace(/^export \{\};\s*$/m, '');
+};
+
+const source = ['components.jsx', 'skyline.jsx', 'templates.jsx', 'previews.jsx'].map(read).join('\n');
+const used = [...new Set([...source.matchAll(/'([a-z]+(?:-[a-z0-9]+)*)'|(?:icon|iconEnd|name)="([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]))];
+const icons = {};
+for (const name of used) {
+  const Glyph = feather[`Fi${name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`];
+  if (Glyph) icons[name] = renderToStaticMarkup(React.createElement(Glyph)).replace(/^<svg[^>]*>|<\/svg>$/g, '');
+}
+const wanted = [...source.matchAll(/\b(?:icon|iconEnd)(?:=|: ?)["']([a-z0-9-]+)["']/g)].map((match) => match[1]);
+const missing = wanted.filter((name) => !icons[name]);
+if (missing.length) throw new Error(`Unknown Feather icons: ${missing.join(', ')}`);
+
+const bundled = compile(`${source}\nwindow.Civique = { Viewport, Icon, Button, IconButton, DropdownMenu, FormField, Input, Textarea, Select, Combobox, Checkbox, RadioGroup, Switch, DatePicker, FileUpload, DataTable, Card, StatCard, Timeline, ChartCard, Badge, StatusBadge, PriorityBadge, SlaClock, Alert, Toast, Progress, Dialog, ConfirmDialog, Sheet, Popover, Tooltip, CommandMenu, Sidebar, TopBar, Breadcrumb, Tabs, Stepper, BottomBar, Skeleton, EmptyState, ErrorState, OfflineBanner, AppShell, Prototype, previews: PREVIEWS, mount: (name) => ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(PREVIEWS[name][3])) };`);
+const entries = [...read('previews.jsx').matchAll(/^  ([A-Z]\w+): \['([^']+)', (\d+), '([^']+)',.*?(?:, (\d+))?\],$/gm)].map(([, name, group, height, guide, width]) => ({ name, group, height, guide, width }));
+const bundle = `/* @ds-bundle: ${JSON.stringify({ format: 4, namespace: 'Civique', components: entries.map(({ name }) => ({ name })) })} */\n(() => {\nconst ICONS = ${JSON.stringify(icons)};\nconst WARDS = ${read('wards.json').trim()};\n${bundled}})();\n`;
+if (/<\/script|<!--/i.test(bundle)) throw new Error('The bundle contains markup that would end a script element.');
+
+const tokens = JSON.parse(read('tokens.json'));
+const value = (text) => text.replace(/^\{(.+)\}$/, 'var(--$1)');
+const css = `:root{${['color', 'spacing', 'radius', 'size', 'shadow'].flatMap((family) => tokens[family].tokens.map((token) => `--${token.name}:${value(token.value)}`)).join(';')};${Object.entries(tokens.type.families).map(([key, stack]) => `--font-${key}:${stack}`).join(';')}}`;
+
+write('project/tokens.json', JSON.stringify(tokens, null, 1));
+write('project/README.md', read('README.md'));
+write('project/components/index.d.ts', read('index.d.ts'));
+write('project/design-system.json', JSON.stringify({ v: 3, layout: 'files', createdOnFiles: { v: 1, at: new Date().toISOString() }, title: 'Civique', namespace: 'Civique', libraries: [{ name: 'react', version: '18' }, { name: 'react-dom', version: '18' }], sections: {}, groups: [], assetGroups: {}, blobs: {}, docs: { sections: [] }, lastChange: { by: 'Fardeen', at: new Date().toISOString(), via: 'Claude Code', note: 'Module 0 design system' } }));
+write('project/components/bundle.css', read('bundle.css'));
+write('project/components/bundle.js', bundle);
+write('project/components/Cover/preview.html', read('cover.html'));
+for (const { name, group, height, guide, width } of entries) {
+  const body = `<style>body{margin:0;background:var(--background)}</style><div id="root"></div><script>Civique.mount(${JSON.stringify(name)})</script>\n`;
+  write(`project/components/${name}/preview.html`, `<!-- @dsCard group="${group}" height=${height}${width ? ` width=${width}` : ''} -->\n${body}`);
+  write(`project/components/${name}/README.md`, `${guide}\n`);
+  write(`local/${name}.html`, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${name}</title><style>${css}</style><link rel="stylesheet" href="../project/components/bundle.css"><script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.development.js"></script><script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.development.js"></script><script src="../project/components/bundle.js"></script></head><body>${body}</body></html>`);
+}
+write('local/Cover.html', `<!DOCTYPE html><meta charset="utf-8"><style>@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500&family=Orbitron:wght@900&display=swap");${css}</style>${read('cover.html')}`);
+console.log(`${entries.length} previews, ${Object.keys(icons).length} icons, bundle ${Math.round(bundle.length / 1024)} KB`);
