@@ -65,6 +65,21 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | M0–M25 | `npm test`, `npm run typecheck`, `npm run build:web` | PASS |
 | Web lint | `npm run lint --workspace=apps/web` | FAIL on the older backlog only; rebuilt pages are clean |
 
+### Module 1 — Sign-in and accounts
+
+| Check | Result |
+| --- | --- |
+| Typecheck, `npm test`, `build:web` | PASS |
+| `test:integration:accounts` (sign-up, confirmation, reset, invitation, two-step, recovery codes, Google with a stubbed Google) | PASS |
+| `test:integration:access`, and API suites m5, workflow, m16, m17, realtime, worker queue | PASS |
+| Browser journey through every account page at 360, 768 and 1440px, English; two pages also in Hindi | PASS |
+| Sign-in and sign-up before and after, pixels and computed styles | Identical |
+| Setup QR code read back from screenshots | PASS |
+| Demo password and accounts in the production bundle | Absent |
+| `test:integration:golden` | FAIL at the 3 known defects only (Modules 2, 6, 8) |
+| Web lint | FAIL on the older backlog only: 169 errors, unchanged; no errors in the new pages |
+| Real Google sign-in and real email delivery | NOT TESTED: need the user's accounts |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

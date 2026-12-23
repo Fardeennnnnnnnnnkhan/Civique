@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 0 — Design system and app shell. Look approved and built in `apps/web`; design batch 1 (Modules 1 to 4) is approved; design batch 2 (Modules 5 to 8) is approved; design batch 3 (Modules 9 to 11) is waiting for the user's review.
+- **Current module:** Module 1 — Sign-in and accounts. Built and waiting for the user's test. All design batches (Modules 1 to 11) are approved; Module 2 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests will report with a tracking number and secret code; verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -57,7 +57,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Realtime sockets allow only validated, backend-authorized rooms; public clients reconcile event IDs and sequence gaps from the durable `/incidents/public/events` cursor API after reconnects.
 - API readiness treats database, schema, queue, and required storage failures as blocking; worker and AI outages are degraded so durable Report intake remains available.
 - Worker jobs use owner-bound leases, heartbeat renewal, bounded exponential retry, dead-letter state, and graceful drain.
-- Official accounts can enroll encrypted TOTP secrets; login uses a five-minute signed MFA challenge before issuing normal sessions.
+- Officials must set up two-step sign-in (encrypted TOTP secret, eight hashed recovery codes) before any protected route answers; login uses a five-minute signed challenge. Sessions are HttpOnly cookies only. See ADR-016.
 - Browser-cookie refresh/logout operations use a double-submit CSRF token; bearer-token API calls remain compatible.
 - Security events are append-only application records with request, user-agent, and bounded IP context; secrets and tokens are never stored in event metadata.
 
@@ -150,7 +150,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - M5 now provides an explicit idempotent lifecycle transition command backed by the guarded state machine, transactional audit log, and deterministic outbox idempotency key. Database-backed concurrency and cross-scope acceptance remain pending.
 - M6 public map DTOs now generalize coordinates to an approximately 100m grid, omit internal priority scores, optionally return privacy-grid clusters, and provide an accessible list alternative.
 - M8 People Directory now has scoped employee detail and audited suspension/reactivation; protected custom roles, permission assignments, delegations, and organization profiles remain pending.
-- Official invitation links are enforced as one-minute, single-use tokens; successful activation redirects to the `/login` alias route.
+- Official invitation links last 3 days and work once. Accepting one signs the official in only as far as two-step setup.
+- Account emails are `ACCOUNT_EMAIL` jobs. `ACCOUNT_EMAIL_TRANSPORT=resend` sends real email; otherwise development writes to `LOCAL_MAIL_DIR`. With `npm run dev:test`, read them at http://localhost:5101/mail.
+- Migration `20261223120000_accounts_and_access` is additive and required by readiness; apply it to any database before running this code.
 - M8 now includes a compatibility namespaced permission catalog and default-deny guards for workforce read, invitation, and status operations; persistent custom-role assignments remain the next RBAC slice.
 - M8 includes additive migration `0021_rbac_workforce` with persistent permission, role, assignment, scope, delegation, organization, and employment-profile tables. It must be applied to a disposable/approved database before custom-role APIs are exercised.
 - M9 routing precedence is deterministic and explainable: ward rule, city rule, priority, effective date, then stable rule ID; cross-city department and ward assignments are denied.

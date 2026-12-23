@@ -2,6 +2,34 @@
 
 ---
 
+## ADR-016: Accounts, Sessions and Account Emails
+
+### Date
+2026-12-23
+
+### Decision
+- Sign-up creates no session. The address must be confirmed first (link lasts 24 hours). Every answer from sign-up is the same whether or not the address has an account. Accounts with a password before this change count as confirmed.
+- Tokens exist only in HttpOnly cookies, never in a response body or `localStorage`. One function, `userForAccessToken`, checks them for routes, the public incident list and sockets. Resetting a password also ends access tokens already handed out (`users.sessions_revoked_at`).
+- Officials get `TWO_STEP_SETUP_REQUIRED` from every protected route until two-step sign-in is on. They receive eight single-use recovery codes, stored as keyed hashes.
+- Google sign-in is for citizens only, uses the authorization-code flow with PKCE, state and nonce on the server, and stays off until its three settings exist. Linking Google to an unconfirmed account removes that account's password.
+- Invitations last 3 days, as approved with design batch 3. This replaces the plan's 48 hours and the earlier one minute.
+- Account emails are `ACCOUNT_EMAIL` jobs sent by the worker. The link's secret is removed from the job once sent. Without a mail service, development writes messages to a local folder; production fails the job.
+
+### Reason
+The old pages left the access token readable by any script on the page, session refresh always failed because the browser never sent the CSRF header, no reset or invitation email was ever sent, and two-step sign-in was optional.
+
+### Alternatives Considered
+- Let unconfirmed citizens sign in: rejected, because someone could prepare an account on another person's address.
+- Sign people in from the confirmation link: rejected, because a forwarded link could put someone into another person's account.
+- A Google client library: not needed for one token exchange.
+
+### Consequences
+- The web app and API must share a parent domain in production (`AUTH_COOKIE_DOMAIN`), because the browser will not send these cookies between unrelated sites.
+- `DEMO_ACCOUNTS_SKIP_TWO_STEP=true` lets only the seeded `demo.*` officials skip the second step, only with `NODE_ENV=development`. The API refuses to start with it elsewhere.
+- Production needs a mail service before anyone can sign up or be invited.
+
+---
+
 ## ADR-015: Dedicated Commands for Guarded Incident Steps
 
 ### Date

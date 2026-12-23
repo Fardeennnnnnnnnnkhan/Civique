@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-first`)
+UI-first rebuild, Module 1 — Sign-in and accounts (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of design batch 3 (administration, Modules 9 to 11). Batches 1 and 2 are approved. None of the three is built yet.
+**Waiting for:** the user's test of Module 1. All three design batches are approved. Module 2 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -20,11 +20,20 @@ UI-first rebuild, Module 0 — Design system and app shell (branch `rebuild/ui-f
 - [x] Design batch 2 made: 12 screens for Modules 5 to 8, private artifact https://claude.ai/artifact/L27bSc1iZpVpdQJDCxBTia.
 - [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
 - [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
-- [ ] User approval of design batch 3.
+- [x] Design batch 3 approved on 2026-12-23, including 3-day invitations, fixed roles for the pilot, and late work staying with its field worker.
 - [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), `/admin/incidents/[id]` ("94% High Fidelity"), and possibly others.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
 - [ ] `/admin/geography` and `/admin/analytics` scroll sideways on phones. Fix in Modules 10 and 11.
+
+### Module 1 — Sign-in and accounts (built, waiting for review)
+
+- [x] Sign-in and sign-up look identical: 0 pixel and 0 style or position differences at 360, 768 and 1440px. The demo row is absent from production builds.
+- [x] Verify email, forgot and reset password, accept invitation, two-step setup with recovery codes, in English and Hindi.
+- [x] HttpOnly cookies only; refresh works and has its own limit; two-step sign-in enforced for officials; worker sends account emails; Google sign-in for citizens behind settings.
+- [x] `npm run test:integration:accounts` covers the whole lifecycle; an invited official can activate, enrol and sign in, also proven in a browser.
+
+Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and Module 9 people pages), Hindi account emails, and a fluent reader for the Hindi text.
 
 ### Known defects shown by the golden-flow test
 
@@ -37,8 +46,9 @@ With the AI unsure or unavailable, a report does reach `RESOLVED`; only the audi
 ### Needs the user
 
 - [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Both show as marked gaps in design batch 1.
-- [ ] Decide with design batch 3: invitation links work for 3 days (as designed; the API allows 1 minute today).
-- [ ] Decide with design batch 3: roles are fixed for the pilot (as designed), so custom roles stay switched off.
+- [ ] Google sign-in: create a free OAuth client in Google Cloud and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Not yet tried against the real Google.
+- [ ] Choose the mail service for account emails. Until then they are only written to a local folder.
+- [ ] Put the web app and API on one parent domain before a staging or pilot release.
 - [ ] Change any password from `Login_Credentials.txt` that is still in use. The file is no longer tracked but remains in git history.
 
 ## Previous Module
