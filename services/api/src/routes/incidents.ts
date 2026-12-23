@@ -14,7 +14,7 @@ import { incidentScope, scopeLabel } from '../utils/scope';
 import { recordRoutingDecision } from '../services/routing';
 import { enqueueJob } from '../jobs/queue';
 import { emitLifecycle } from '../services/workflowEvents';
-import { calculatePriority, priorityPolicyVersion } from '../services/priorityEngine';
+import { evaluateIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { PERMISSIONS } from '../services/rbac';
 import { ACCOUNTABILITY_VERSION, accountabilityWindow, averageMetric, percentageMetric, privacyMetric } from '../services/accountabilityPolicy';
 
@@ -584,8 +584,7 @@ router.get('/:id/priority-explanation', authenticateJWT, requireRole([UserRole.W
     const incident = actor && await prisma.incident.findFirst({ where: { id: req.params.id, ...incidentScope(actor) }, include: { reports: { orderBy: { createdAt: 'desc' }, take: 1 } } });
     if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Incident was not found in your scope.' } });
     const latest = incident.reports[0];
-    const slaHoursRemaining = incident.slaDeadline ? (incident.slaDeadline.getTime() - Date.now()) / 3600000 : null;
-    const evaluation = calculatePriority({ category: incident.category, severity: latest?.severity, reportCount: incident.reportCount, ageHours: (Date.now() - incident.createdAt.getTime()) / 3600000, slaHoursRemaining, corroboratedReports: Math.max(0, incident.reportCount - 1), hazard: latest?.description ? /danger|hazard|blocked|accident|injury/i.test(latest.description) : false });
+    const evaluation = evaluateIncidentPriority(incident, latest);
     const overrides = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>('SELECT id,previous_level "previousLevel",override_level "overrideLevel",reason,expires_at "expiresAt",created_at "createdAt" FROM priority_overrides WHERE incident_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY created_at DESC LIMIT 1', incident.id);
     return res.json({ success: true, data: { incidentId: incident.id, currentPriority: incident.priority, currentScore: incident.priorityScore, evaluation, activeOverride: overrides[0] || null } });
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_EXPLANATION_FAILED', message: error.message || 'Unable to calculate priority explanation.' } }); }

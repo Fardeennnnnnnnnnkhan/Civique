@@ -394,10 +394,10 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <span className="text-3xl lg:text-4xl font-bold tracking-tight text-[#0f172a] block">
-                98.4%
+                —
               </span>
               <p className="text-xs font-medium text-[#64748b] mt-2">
-                Multimodal verified authentic
+                Not yet measured (no AI review metrics API)
               </p>
             </div>
           </div>

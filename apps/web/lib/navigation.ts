@@ -39,7 +39,9 @@ const official: NavigationItem[] = [
 export function navigationFor(role: string): NavigationItem[] {
   if (role === 'CITIZEN') return citizen;
   if (role === 'FIELD_WORKER') return fieldWorker;
-  const items = [...official];
+  const adminOnly = ['/admin/integrations', '/admin/tenants'];
+  const seniorRoles = ['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'];
+  const items = official.filter((item) => seniorRoles.includes(role) || !adminOnly.includes(item.href));
   if (['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'].includes(role)) items.splice(5, 0, { name: 'Roles & permissions', href: '/admin/roles', icon: FiShield });
   return items;
 }

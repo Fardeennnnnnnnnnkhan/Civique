@@ -254,3 +254,28 @@ Report Form, AI Insights Modal & Platform Loading Screen redesign: replaced the 
 Civique Login Page Redesign: completely redesigned `/signin` and `/login` to match the Dribbble architectural reference with a warm linen canvas (`#f2f4ec`), rounded card shell, role switcher (`🔘 As a Citizen` | `⚪ As an Official`), rounded pill social/form inputs, orange quotation testimonial, and a bespoke SVG architectural building skyline with dashed window columns and geometric trees in Civique's palette. Monorepo typecheck and web build pass.
 
 Finish M25 acceptance with migration `0033_multi_city_control_plane`, full cross-city isolation suites, and browser scope evidence. Carry forward M1–M24 gates; do not enable multi-city operations until every tenant-sensitive surface passes isolation review.
+
+## Local Run Notes — 2026-12-03
+
+- Local database: `civique_demo` on the Docker `civique-postgres` container (35 migrations applied, base seed + demo users). The older `civique` database in the same container holds 5 legacy tables with no migration history and was deliberately left untouched.
+- Ports used locally because 3000/8000 were occupied by other projects: web `3100`, API `5000`, ML `8100`. `npm run dev` hard-codes ML on 8000 and the shared `PORT` env collides with Next, so services were started individually. `CORS_ORIGINS` and `ML_SERVICE_URL` were updated accordingly.
+- Photo storage uses Supabase Storage bucket `report-images`; API and worker both require `SUPABASE_SERVICE_ROLE_KEY` (worker fails classification with `SUPABASE_SERVICE_ROLE_KEY_NOT_CONFIGURED` without it). Database remains local.
+- Auth endpoints are rate limited to 20 attempts per 15 minutes per client (in-memory; resets on API restart).
+- Civic health requires an active policy per city; activated via `POST /civic-health/policies` + `/activate` as CITY_ADMIN.
+- Verified end to end through real APIs: report → AI classification → confirm → acknowledge → route → assign → start → resolve → AI verification (rejected identical photo, accepted real fix) → citizen confirmation → RESOLVED; audit chain valid; notifications reach correct recipients; object-level authorization on notifications; Socio publish/react/comment/corroborate/report/moderate.
+- Removed hard-coded placeholder UI: admin "AI Triage Pass Rate 98.4%", profile karma score/"On-Chain"/fake badges.
+
+### Findings fixed 2026-12-03
+
+- `assign-worker` no longer moves an incident into the worker's ward/department. Precedence is explicit override, then the incident's own geographic ward and routed department, then the worker's values as a fallback only (`services/api/src/routes/workflow.ts`). Verified live: incident in Devi Ahilyaabai assigned to a worker homed in Mundlaa Naayta stayed in Devi Ahilyaabai.
+- Incident `priority`/`priority_score` are now persisted at report intake via the shared `evaluateIncidentPriority`/`persistIncidentPriority` helpers (`services/priorityEngine.ts`), so stored values match `/priority-explanation`. An active manual override is never overwritten. Priority is not yet recalculated on later events (age, SLA proximity, duplicate links after intake, override expiry); that remains an M15 acceptance gap.
+
+### Open findings
+
+- Assets and Predictions admin pages have no navigation entry.
+- `npm test` (API + worker suites) passed with exit 0 on 2026-12-03, run before the priority/assignment edits; `priorityEngine.test.ts` was rerun separately after them. Re-run the full suite before commit.
+
+### Local start (2026-12-03)
+
+- `npm run dev` now honours `WEB_PORT` (default 3000) and `ML_PORT` (default 8000) from `.env`, starts Next directly in `apps/web` without inheriting the API's `PORT`, and prefers `services/ml/venv` for Python. `.env` on this machine sets 3100/8100 because 3000/8000 are used by other local projects. `npm run health:check` reads the same variables; the web check can time out on the first cold compile, so rerun it.
+- After a failed start, orphaned child processes can keep ports held; free them by PID from `ss -ltnp "sport = :<port>"`.

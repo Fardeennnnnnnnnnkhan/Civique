@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+
 export type PriorityLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type PrioritySignal = { key: string; points: number; explanation: string };
 export type PriorityEvaluation = { policyVersion: string; score: number; level: PriorityLevel; signals: PrioritySignal[] };
@@ -26,3 +28,34 @@ export function calculatePriority(input: { category: string; severity?: string |
 }
 
 export function priorityPolicyVersion() { return POLICY_VERSION; }
+
+type PriorityIncidentSource = { category: string; reportCount: number; createdAt: Date; slaDeadline: Date | null };
+type PriorityReportSource = { severity?: string | null; description?: string | null } | undefined;
+
+/** Single source of truth for turning an incident and its latest report into policy inputs. */
+export function evaluateIncidentPriority(incident: PriorityIncidentSource, latest: PriorityReportSource, now = Date.now()): PriorityEvaluation {
+  const slaHoursRemaining = incident.slaDeadline ? (incident.slaDeadline.getTime() - now) / 3600000 : null;
+  return calculatePriority({
+    category: incident.category,
+    severity: latest?.severity,
+    reportCount: incident.reportCount,
+    ageHours: (now - incident.createdAt.getTime()) / 3600000,
+    slaHoursRemaining,
+    corroboratedReports: Math.max(0, incident.reportCount - 1),
+    hazard: latest?.description ? /danger|hazard|blocked|accident|injury/i.test(latest.description) : false,
+  });
+}
+
+/**
+ * Persists the deterministic policy result on the incident. An active, unrevoked manual
+ * override always wins, so this never clobbers an official's decision.
+ */
+export async function persistIncidentPriority(tx: Prisma.TransactionClient, incidentId: string): Promise<PriorityEvaluation | null> {
+  const incident = await tx.incident.findUnique({ where: { id: incidentId }, include: { reports: { orderBy: { createdAt: 'desc' }, take: 1 } } });
+  if (!incident) return null;
+  const overrides = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM priority_overrides WHERE incident_id=${incidentId}::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) LIMIT 1`;
+  if (overrides.length) return null;
+  const evaluation = evaluateIncidentPriority(incident, incident.reports[0]);
+  await tx.incident.update({ where: { id: incidentId }, data: { priority: evaluation.level, priorityScore: evaluation.score } });
+  return evaluation;
+}

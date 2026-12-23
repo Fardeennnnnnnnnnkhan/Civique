@@ -22,6 +22,7 @@ import { assignLeastLoadedWardOfficer } from '../services/triageAssignment';
 import { emitLifecycle } from '../services/workflowEvents';
 import { isWorkflowSchemaCompatible } from '../services/schemaCompatibility';
 import { CIVIQUE_TAXONOMY, ensureTaxonomyCategory } from '../services/taxonomy';
+import { persistIncidentPriority } from '../services/priorityEngine';
 
 const router = Router();
 
@@ -288,6 +289,8 @@ router.post(
         await tx.$executeRaw`INSERT INTO media_assets (report_id,storage_path,sha256,mime_type,byte_size,width,height,kind,source_asset_id,normalized_at,is_private,retention_until) VALUES (${report.id}::uuid,${uploadedPath},${validatedImage.sha256},${validatedImage.mimeType},${validatedImage.buffer.length},${validatedImage.width ?? null},${validatedImage.height ?? null},'NORMALIZED'::"MediaAssetKind",${originalAsset.id}::uuid,NOW(),true,${new Date(Date.now() + 365 * 86400000)})`;
         await enqueueJob(tx, { type: 'REPORT_CLASSIFICATION', payload: { reportId: report.id }, idempotencyKey: `report-classification:${report.id}`, maxAttempts: 6 });
         await emitLifecycle(tx, { incidentId, reportId: report.id, eventType: 'REPORT_RECEIVED', state: IncidentStatus.AI_REVIEW, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen', metadata: { trackingId, wardId: resolvedGeo.wardId }, correlationId: `report-received:${report.id}` });
+
+        await persistIncidentPriority(tx, incidentId);
 
         return { report, trackingId, matched: !!matchedIncident, triageAssignment };
       }, {

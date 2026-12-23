@@ -306,15 +306,6 @@ export default function CitizenProfilePage() {
                   </span>
                 </div>
 
-                {/* Citizen Civic Karma Meter */}
-                <div className="pt-2 flex items-center gap-3">
-                  <div className="w-48 sm:w-60 h-2 rounded-full bg-[#f1f5f9] overflow-hidden border border-[#eef1ea]">
-                    <div className="h-full bg-gradient-to-r from-[#143527] to-[#2563eb] rounded-full" style={{ width: '92%' }} />
-                  </div>
-                  <span className="text-xs font-black text-[#0f172a]">
-                    Score 980 <span className="text-[10.5px] font-bold text-[#143527]">(Tier: Steward)</span>
-                  </span>
-                </div>
               </div>
             </div>
 
@@ -327,7 +318,7 @@ export default function CitizenProfilePage() {
                 <span className="text-2xl sm:text-3xl font-black text-[#0f172a] mt-0.5 block">
                   {reports.length}
                 </span>
-                <span className="text-[10px] text-[#94a3b8] font-bold">100% On-Chain</span>
+                <span className="text-[10px] text-[#94a3b8] font-bold">Reports you submitted</span>
               </div>
 
               <div className="text-center p-3 rounded-2xl bg-white border border-[#eef1ea] shadow-2xs">
@@ -623,48 +614,12 @@ export default function CitizenProfilePage() {
 
           {/* TAB 3: CIVIC BADGES & IMPACT */}
           {activeTab === 'BADGES' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              <div className="rounded-3xl border border-[#143527]/20 bg-[#143527]/5 p-6 space-y-3">
-                <div className="flex size-12 items-center justify-center rounded-2xl bg-[#143527] text-white shadow-xs font-black">
-                  <FiAward className="size-6" />
-                </div>
-                <h4 className="text-base font-black text-[#143527]">Road Safety Watcher</h4>
-                <p className="text-xs text-[#475569] leading-relaxed">
-                  Recognition is calculated only from verified report outcomes.
-                </p>
-                <div className="pt-2 flex items-center justify-between text-xs font-extrabold text-[#143527]">
-                  <span>Tier: Gold</span>
-                  <span>5 Grievances Verified</span>
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-[#eef1ea] bg-white p-6 space-y-3 shadow-xs">
-                <div className="flex size-12 items-center justify-center rounded-2xl bg-[#f1f5f9] text-[#0f172a] font-black">
-                  <FiSun className="size-6 text-amber-500" />
-                </div>
-                <h4 className="text-base font-black text-[#0f172a]">Nighttime Sentinel</h4>
-                <p className="text-xs text-[#64748b] leading-relaxed">
-                  Lodge reports on dark luminaire poles to help municipal teams keep community streets safe after dusk.
-                </p>
-                <div className="pt-2 flex items-center justify-between text-xs font-extrabold text-[#64748b]">
-                  <span>Tier: Silver</span>
-                  <span>2 Fixtures Repaired</span>
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-[#eef1ea] bg-white p-6 space-y-3 shadow-xs">
-                <div className="flex size-12 items-center justify-center rounded-2xl bg-[#f1f5f9] text-[#0f172a] font-black">
-                  <FiShield className="size-6 text-[#143527]" />
-                </div>
-                <h4 className="text-base font-black text-[#0f172a]">Indore Smart Citizen</h4>
-                <p className="text-xs text-[#64748b] leading-relaxed">
-                  High karma score for rapid resolution verification and accurate location geofencing.
-                </p>
-                <div className="pt-2 flex items-center justify-between text-xs font-extrabold text-[#143527]">
-                  <span>Score: 980 / 1000</span>
-                  <span>Top 5% Contributor</span>
-                </div>
-              </div>
+            <div className="rounded-3xl border border-[#eef1ea] bg-white p-8 text-center shadow-xs">
+              <FiAward className="mx-auto size-8 text-[#143527]" />
+              <h4 className="mt-3 text-base font-black text-[#0f172a]">No badges yet</h4>
+              <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#64748b]">
+                Recognition is not awarded yet. When it is introduced it will be calculated only from verified report outcomes.
+              </p>
             </div>
           )}
 

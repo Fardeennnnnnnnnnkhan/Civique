@@ -96,8 +96,9 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
       if (!worker?.active || worker.role !== UserRole.FIELD_WORKER) throw Object.assign(new Error('Selected user is not an active field worker'), { code: 'FORBIDDEN' });
       if (worker.cityId && incident.cityId && worker.cityId !== incident.cityId) throw Object.assign(new Error('Worker must belong to the same municipal city jurisdiction'), { code: 'FORBIDDEN' });
 
-      const finalWardId = targetWardId || worker.wardId || incident.wardId;
-      const finalDeptId = targetDeptId || worker.departmentId || incident.departmentId;
+      // Jurisdiction comes from the incident location and routing decision; the worker's home ward/department is only a fallback.
+      const finalWardId = targetWardId || incident.wardId || worker.wardId;
+      const finalDeptId = targetDeptId || incident.departmentId || worker.departmentId;
 
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { assignedTo: worker.id, workerRef: worker.id, assignedBy: actor.id, assignedAt: new Date(), wardId: finalWardId, departmentId: finalDeptId, status: IncidentStatus.ASSIGNED } });
       await tx.workOrder.upsert({ where: { incidentId: incident.id }, update: { workerId: worker.id, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { incidentId: incident.id, workerId: worker.id } });

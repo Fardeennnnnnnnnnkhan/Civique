@@ -10,6 +10,11 @@ if (!existsSync('.env')) {
 
 dotenv.config({ path: '.env' });
 
+const WEB_PORT = process.env.WEB_PORT || '3000';
+const ML_PORT = process.env.ML_PORT || '8000';
+// The ML service prefers its project virtualenv when one exists.
+const venvPython = 'services/ml/venv/bin/python';
+const PYTHON = process.env.PYTHON_BIN || (existsSync(venvPython) ? `${process.cwd()}/${venvPython}` : 'python3');
 const children = [];
 let stopping = false;
 
@@ -22,12 +27,14 @@ if (process.env.SKIP_DOCKER !== 'true') {
 }
 
 start('api', 'npm', ['run', 'dev:api']);
-start('web', 'npm', ['run', 'dev:web']);
+// PORT in .env belongs to the API; Next must not inherit it.
+const { PORT: _apiPort, ...webEnv } = process.env;
+start('web', 'npx', ['next', 'dev', '-p', WEB_PORT], 'apps/web', webEnv);
 start('worker', 'npm', ['run', 'dev:worker']);
-start('ml', process.env.PYTHON_BIN || 'python3', ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--reload'], 'services/ml');
+start('ml', PYTHON, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', ML_PORT, '--reload'], 'services/ml');
 
-function start(name, command, args, cwd = process.cwd()) {
-  const child = spawn(command, args, { cwd, env: process.env, stdio: 'inherit' });
+function start(name, command, args, cwd = process.cwd(), env = process.env) {
+  const child = spawn(command, args, { cwd, env, stdio: 'inherit' });
   children.push({ name, child });
   child.once('error', (error) => {
     console.error(`${name} failed to start: ${error.message}`);
