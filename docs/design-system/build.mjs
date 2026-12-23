@@ -18,7 +18,8 @@ const compile = (code) => {
 };
 
 const source = ['components.jsx', 'skyline.jsx', 'templates.jsx', 'previews.jsx'].map(read).join('\n');
-const batch = ['citizen-accounts.jsx', 'citizen-report.jsx', 'citizen-public.jsx'].map((name) => read(`batches/${name}`)).join('\n');
+const part = (names) => names.map((name) => read(`batches/${name}`)).join('\n');
+const citizenPart = part(['review.jsx', 'citizen-accounts.jsx', 'citizen-report.jsx', 'citizen-public.jsx']), operationsPart = part(['operations-officials.jsx', 'operations-field.jsx']), batch = `${citizenPart}\n${operationsPart}`;
 const used = [...new Set([...`${source}\n${batch}`.matchAll(/'([a-z]+(?:-[a-z0-9]+)*)'|(?:icon|iconEnd|name)="([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]))];
 const icons = {};
 for (const name of used) {
@@ -52,21 +53,23 @@ for (const { name, group, height, guide, width } of entries) {
   write(`local/${name}.html`, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${name}</title><style>${css}</style><link rel="stylesheet" href="../project/components/bundle.css"><script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.development.js"></script><script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.development.js"></script><script src="../project/components/bundle.js"></script></head><body>${body}</body></html>`);
 }
 write('local/Cover.html', `<!DOCTYPE html><meta charset="utf-8"><style>@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500&family=Orbitron:wght@900&display=swap");${css}</style>${read('cover.html')}`);
-// Design batch 1 is one self-contained page: the same components, plus its own screens.
+// Each design batch is one self-contained page: the same components, plus its own screens.
 const inline = (code) => { if (/<\/script|<!--/i.test(code)) throw new Error('The page script contains markup that would end a script element.'); return code; };
 const [fonts, styles] = [read('bundle.css').match(/^@import url\("([^"]+)"\);/)[1], read('bundle.css').replace(/^@import[^\n]+\n/, '')];
-write('citizen/index.html', `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Civique citizen pages</title>
-<meta name="claude:search" content="Clickable design prototype of the citizen and public screens of Civique, a civic problem reporting app. Pick a screen and a situation from the bar at the top, then click through reporting a problem, following it, the public map and the account pages. White and forest green, with a line-drawn skyline.">
+const page = (folder, title, about, code, sheets, root) => write(`${folder}/index.html`, `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<meta name="claude:search" content="${about} Pick a screen and a situation from the bar at the top, then click through. White and forest green, with a line-drawn skyline.">
 <link rel="stylesheet" href="${fonts.replace(/&/g, '&amp;')}">
 <style>${css}
 html,body{height:100%;margin:0;color-scheme:light;background:var(--background)}#root,.cq-review{height:100%}.cq-review{display:flex;flex-direction:column}.cq-reviewbar{flex:none;z-index:1}
 ${styles}
-${read('batches/citizen.css')}</style></head><body><div id="root"><p style="font:600 16px/24px Manrope,sans-serif;padding:24px">Opening the Civique design.</p></div>
+${sheets.map((name) => read(`batches/${name}`)).join('\n')}</style></head><body><div id="root"><p style="font:600 16px/24px Manrope,sans-serif;padding:24px">Opening the Civique design.</p></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script>(() => {
 const ICONS = ${JSON.stringify(icons)};
 const WARDS = ${read('wards.json').trim()};
-${inline(compile(`${source}\n${batch}\nReactDOM.createRoot(document.getElementById('root')).render(<CitizenBatch />);`))}})();</script></body></html>
+${inline(compile(`${source}\n${code}\nReactDOM.createRoot(document.getElementById('root')).render(<${root} />);`))}})();</script></body></html>
 `);
+page('citizen', 'Civique citizen pages', 'Clickable design prototype of the citizen and public screens of Civique, a civic problem reporting app: reporting a problem, following it, the public map and the account pages.', citizenPart, ['citizen.css'], 'CitizenBatch');
+page('operations', 'Civique operations', 'Clickable design prototype of the working screens of Civique, a civic problem reporting app: the officials’ queue and incident record, the field worker’s phone app, and checking that a repair is done.', batch, ['citizen.css', 'operations.css'], 'OperationsBatch');
 console.log(`${entries.length} previews, ${Object.keys(icons).length} icons, bundle ${Math.round(bundle.length / 1024)} KB`);

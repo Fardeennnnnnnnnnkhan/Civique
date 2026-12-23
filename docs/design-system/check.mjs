@@ -1,5 +1,5 @@
-// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder] [citizen]
-// With "citizen" it checks design batch 1 instead of the component previews.
+// Checks the built design system in headless Chrome.  node docs/design-system/check.mjs <output folder> [screenshot folder] [citizen|operations]
+// With a batch name it checks that design batch instead of the component previews.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -127,14 +127,20 @@ async function batch(folder, width, part, parts) {
   for (const item of new Set(page.errors)) problems.push(`${width} console: ${item}`);
   await page.close();
 }
-/** Clicks through reporting, following, an invitation and the map, the way a person would. */
-async function citizenFlow(width) {
-  const page = await tab('../citizen/index.html', width, width < 700 ? 780 : 900), scope = '.cq-frame', wait = (ms) => page.evaluate(`new Promise((done) => setTimeout(done, ${ms}))`);
+/** Clicks through a batch the way a person would. */
+async function flow(folder, width, steps) {
+  const page = await tab(`../${folder}/index.html`, width, width < 700 ? 780 : 900), scope = '.cq-frame', wait = (ms) => page.evaluate(`new Promise((done) => setTimeout(done, ${ms}))`);
   const press = async (text, inside = scope) => { await page.evaluate(settle); await page.evaluate(click(text, inside)); await page.evaluate(settle); };
   const type = (selector, text) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const expect = async (text, step) => { await page.evaluate(settle); if (!(await page.evaluate(`document.querySelector('${scope}').innerText`)).includes(text)) throw new Error(`${step}: expected "${text}"`); };
-  const look = async (name) => { await page.evaluate(settle); note(`${width} flow ${name}`, await page.evaluate(inspect)); await page.shot(`citizen-${width}-flow-${name}`); };
-  try {
+  const look = async (name) => { await page.evaluate(settle); note(`${width} flow ${name}`, await page.evaluate(inspect)); await page.shot(`${folder}-${width}-flow-${name}`); };
+  try { await steps({ page, press, type, expect, look, wait, width, open: (id) => page.evaluate(`CiviqueBatch.open('${id}')`) }); }
+  catch (error) { problems.push(`${width} flow stopped: ${error.message.split('\n')[0]}`); await page.shot(`${folder}-${width}-flow-stopped`); }
+  for (const item of new Set(page.errors)) problems.push(`${width} flow console: ${item}`);
+  await page.close();
+}
+const FLOWS = {
+  citizen: async ({ page, press, type, expect, look, wait, width }) => {
     await page.evaluate(`CiviqueBatch.open('landing')`); await press('Report a problem'); await press('Continue'); await expect('Add a photo so', 'photo'); await look('photo-missing');
     await press('Use the sample photo'); await wait(1100); await expect('This looks like a road pothole', 'suggestion'); await look('photo'); await press('Continue');
     await press('Continue'); await expect('Choose where the problem is', 'location'); await press('Use my location'); await expect('Tilak Nagar.', 'ward');
@@ -149,16 +155,31 @@ async function citizenFlow(width) {
     await page.evaluate(`CiviqueBatch.open('map')`); await press('Road pothole'); await expect('I see this too', 'problem'); await press('All problems');
     await page.evaluate(`CiviqueBatch.open('my-profile--data')`); await press('Delete account'); await look('delete'); if (!(await page.evaluate(`document.querySelector('.cq-dialog .cq-btn[data-variant=destructive]').disabled`))) throw new Error('delete is not guarded');
     await press('Keep account'); if (width < 1024) { await press('Open menu'); await look('menu'); await press('Close', '.cq-sheet'); } await press('हिन्दी'); await look('hindi');
-  } catch (error) { problems.push(`${width} flow stopped: ${error.message.split('\n')[0]}`); await page.shot(`citizen-${width}-flow-stopped`); }
-  for (const item of new Set(page.errors)) problems.push(`${width} flow console: ${item}`);
-  await page.close();
-}
-const citizen = process.argv[4] === 'citizen';
-if (citizen) await Promise.all([360, 768, 1440].flatMap((width) => [batch('citizen', width, 0, 2), batch('citizen', width, 1, 2), citizenFlow(width)]));
-const names = citizen ? [] : fs.readdirSync(path.join(out, 'local')).map((name) => name.replace('.html', '')).filter((name) => !/Prototype|Template|Shell|Cover/.test(name));
+  },
+  operations: async ({ page, press, type, expect, look, open, width }) => {
+    const words = (text) => type('.cq-frame [aria-modal] textarea, .cq-frame textarea', text), choose = async (selector) => { await page.evaluate(settle); await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`); await page.evaluate(settle); };
+    const pick = async (name) => { await choose('.cq-sheet [role=combobox]'); await page.evaluate(`[...document.querySelectorAll('.cq-floating [role=option]')].find((item) => item.textContent.includes('${name}')).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`); await page.evaluate(settle); };
+    // From the type to a job, by the one next action each state offers.
+    await open('incident--review'); await press('Confirm the type'); await press('Confirm type', '.cq-sheet footer'); await expect('Write a short reason', 'type needs a reason'); await words('The photo agrees'); await press('Confirm type', '.cq-sheet footer'); await expect('should have been accepted', 'open'); await press('Accept'); await expect('Nobody is on it yet', 'accepted');
+    await press('Assign field worker'); await press('Assign', '.cq-sheet footer'); await expect('Choose who will do this job', 'job needs a person'); await look('assign-errors'); if (await page.evaluate(`[...document.querySelectorAll('.cq-toast')].some((item) => item.checkVisibility({ visibilityProperty: true }))`)) throw new Error('a confirmation covers a form'); await pick('Ravi'); await words('Use the side gate'); await press('Assign', '.cq-sheet footer'); await expect('Waiting for Ravi S. to start', 'assigned'); for (const name of ['Evidence', 'Work', 'History']) { await press(name, '.cq-tabs'); await look(`record-${name.toLowerCase()}`); }
+    await open('incident--open'); await press('More actions'); await look('menu'); await press('Reject', '.cq-menu'); await press('Reject', '.cq-dialog .cq-actions'); await expect('Write a short reason', 'reject needs a reason'); await look('reject'); if (await page.evaluate(`document.querySelectorAll('[aria-modal=true]').length`) !== 1) throw new Error('popup on a popup');
+    await open('incident--no-answer'); await press('Close without'); await words('Repair was checked'); await press('Close problem'); await expect('A citizen confirmed', 'closed');
+    await open('incident--sheet-priority'); await page.evaluate(`document.querySelectorAll('.cq-sheet input[type=radio]')[2].click()`); await look('priority-change'); await press('Change priority'); await expect('Write a short reason', 'priority needs a reason');
+    // Joining a report, and undoing it.
+    await open('reviews'); await press('Is this the same'); await press('Same problem, join'); await expect('Write a short reason', 'join needs a reason'); await words('Same hole'); await press('Same problem, join'); await expect('Joined to', 'joined'); await press('Undo'); await expect('Is this the same problem?', 'undone');
+    // The field worker's job, start to finish.
+    await open('job--ready'); await press('Start job'); await press('I cannot finish'); await press('Put on hold', '.cq-sheet footer'); await expect('Choose a reason', 'hold needs a reason'); await choose('.cq-sheet input[type=radio]'); await words('Two bags of asphalt'); await press('Put on hold', '.cq-sheet footer'); await expect('Your officer has been told', 'held'); await press('Carry on'); await press('Add repair photo'); await press('Send repair'); await expect('Add a photo of', 'photo needed'); await press('Take the photo'); await words('Filled and rolled'); await choose('.cq-check input'); await look('repair-ready'); await press('Send repair'); await page.evaluate('new Promise((done) => setTimeout(done, 1700))'); await expect('Today', 'sent');
+    // The official and the citizen decide.
+    await open('check-repair'); await press('Accept the repair'); await expect('Write a short reason', 'accept needs a reason'); await words('Level, sealed'); await press('Accept the repair'); await expect('Review tasks', 'accepted repair'); await open('check-repair--far'); await press('Accept the repair'); await expect('Write a short reason', 'a far photo needs a reason');
+    await open('citizen-answer'); await press('No, not fixed'); await press('Send answer'); await expect('Choose one', 'answer needs a choice'); await choose('.cq-option input'); await words('It came out again'); await press('Send answer'); await expect('It is open again', 'disputed');
+  },
+};
+const chosen = process.argv[4];
+if (chosen) await Promise.all([360, 768, 1440].flatMap((width) => [batch(chosen, width, 0, 2), batch(chosen, width, 1, 2), flow(chosen, width, FLOWS[chosen])]));
+const names = chosen ? [] : fs.readdirSync(path.join(out, 'local')).map((name) => name.replace('.html', '')).filter((name) => !/Prototype|Template|Shell|Cover/.test(name));
 const half = Math.ceil(names.length / 2);
-if (!citizen) await Promise.all([360, 768, 1440].map(prototype).concat([360, 768].flatMap((width) => [previews(names.slice(0, half), width), previews(names.slice(half), width)])));
-if (!citizen) await tab('Cover.html', 960, 300).then((page) => page.shot('preview-Cover'));
+if (!chosen) await Promise.all([360, 768, 1440].map(prototype).concat([360, 768].flatMap((width) => [previews(names.slice(0, half), width), previews(names.slice(half), width)])));
+if (!chosen) await tab('Cover.html', 960, 300).then((page) => page.shot('preview-Cover'));
 chrome.kill();
 await new Promise((resolve) => chrome.once('exit', resolve));
 fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });

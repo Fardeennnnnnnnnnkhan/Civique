@@ -195,4 +195,6 @@ button.cq-stat{border:1px solid var(--border);padding:18px 20px;transition:borde
 .cq-settingspick{display:none}@container cq (max-width:1023px){.cq-settings>nav{display:none}.cq-settingspick{display:block}}
 .cq-dl .cq-link{display:inline-block;min-height:24px}
 .cq-viewport:has(.cq-sticky) .cq-toasts{bottom:160px}
+/* A confirmation never covers a form, and phones show only the latest one. */
+.cq-viewport:has([aria-modal=true]) .cq-toasts{visibility:hidden}@container cq (max-width:719px){.cq-toast:not(:last-child){display:none}}
 @container cq (max-width:719px){.cq-viewport:has(.cq-sticky) .cq-toasts{bottom:160px}.cq-card-head{padding:16px 16px 0}.cq-proto>span{width:100%}.cq-proto label{flex:1}}
