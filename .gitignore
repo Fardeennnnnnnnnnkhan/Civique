@@ -12,6 +12,7 @@ build/
 *.gemini/
 
 # Environment Variables and Credentials
+Login_Credentials.txt
 .env
 .env.local
 .env.development.local
