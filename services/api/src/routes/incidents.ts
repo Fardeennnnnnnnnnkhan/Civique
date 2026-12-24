@@ -8,7 +8,7 @@ import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
 import { createSignedMediaUrl, supabase } from '../utils/supabase';
 import { clusterPublicIncidents, publicWindow, toPublicEventPayload } from '../utils/publicIncident';
-import { PUBLIC_INCIDENTS, listIncidents, oneIncident, publicIds, publicSummary } from '../services/publicIncidents';
+import { PUBLIC_INCIDENTS, listIncidents, oneIncident, publicIds } from '../services/publicIncidents';
 import { incidentScope, scopeLabel } from '../utils/scope';
 import { enqueueJob } from '../jobs/queue';
 import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
@@ -24,7 +24,8 @@ import { APPEAL_WINDOW_DAYS } from '../services/resolutionVerificationPolicy';
 import { PERMISSIONS } from '../services/rbac';
 import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
 import { countReviewTasks } from '../services/reviews';
-import { ACCOUNTABILITY_VERSION, accountabilityWindow, averageMetric, percentageMetric, privacyMetric } from '../services/accountabilityPolicy';
+import { figuresCsv, publicFigures, publicSummary, staffFigures, toPeriod } from '../services/figures';
+import type { FigureSet } from '../services/figures';
 
 const router = Router();
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -288,179 +289,18 @@ router.get('/overview', authenticateJWT, requireRole(officialRoles), async (req:
   }
 });
 
-/**
- * GET /api/v1/incidents/analytics
- * Computes scoped civic intelligence, category distributions, ward performance, and SLA metrics.
- */
-router.get('/analytics', authenticateJWT, requireRole([
-  UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: req.user!.id },
-      select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true },
-    });
-    if (!dbUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-
-    const where: Prisma.IncidentWhereInput = incidentScope(dbUser);
-
-    const incidents = await prisma.incident.findMany({
-      where,
-      select: {
-        id: true,
-        publicTrackingId: true,
-        category: true,
-        status: true,
-        priority: true,
-        priorityScore: true,
-        slaBreached: true,
-        slaDeadline: true,
-        createdAt: true,
-        resolvedAt: true,
-        wardId: true,
-        ward: { select: { id: true, name: true } },
-        departmentId: true,
-        reportCount: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const now = new Date();
-    const totalIncidents = incidents.length;
-    let resolvedCount = 0;
-    let openCount = 0;
-    let inProgressCount = 0;
-    let breachedCount = 0;
-    let totalResolutionTimeMs = 0;
-    let resolvedWithDurationCount = 0;
-    let totalReports = 0;
-
-    const categoryMap: Record<string, { count: number; resolved: number; highPriority: number }> = {};
-    const priorityMap: Record<string, number> = { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 };
-    const statusMap: Record<string, number> = {};
-    const wardMap: Record<string, { name: string; total: number; resolved: number; breached: number }> = {};
-
-    const dailyMap: Record<string, { date: string; created: number; resolved: number }> = {};
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().split('T')[0];
-      dailyMap[key] = { date: key, created: 0, resolved: 0 };
-    }
-
-    incidents.forEach((inc) => {
-      totalReports += (inc.reportCount || 1);
-
-      const isResolved = inc.status === 'RESOLVED';
-      const isBreached = inc.slaBreached || Boolean(inc.slaDeadline && new Date(inc.slaDeadline) < now && !isResolved && inc.status !== 'REJECTED');
-
-      if (isResolved) {
-        resolvedCount++;
-        if (inc.resolvedAt) {
-          const diff = new Date(inc.resolvedAt).getTime() - new Date(inc.createdAt).getTime();
-          if (diff > 0) {
-            totalResolutionTimeMs += diff;
-            resolvedWithDurationCount++;
-          }
-        }
-      } else if (inc.status !== 'REJECTED') {
-        openCount++;
-        if (inc.status === 'IN_PROGRESS' || inc.status === 'ASSIGNED') {
-          inProgressCount++;
-        }
-      }
-
-      if (isBreached) {
-        breachedCount++;
-      }
-
-      if (priorityMap[inc.priority] !== undefined) {
-        priorityMap[inc.priority]++;
-      }
-
-      statusMap[inc.status] = (statusMap[inc.status] || 0) + 1;
-
-      const cat = inc.category || 'OTHER';
-      if (!categoryMap[cat]) {
-        categoryMap[cat] = { count: 0, resolved: 0, highPriority: 0 };
-      }
-      categoryMap[cat].count++;
-      if (isResolved) categoryMap[cat].resolved++;
-      if (inc.priority === 'HIGH' || inc.priority === 'CRITICAL') categoryMap[cat].highPriority++;
-
-      const wardName = inc.ward?.name || 'General Municipal Area';
-      const wardKey = inc.wardId || 'general';
-      if (!wardMap[wardKey]) {
-        wardMap[wardKey] = { name: wardName, total: 0, resolved: 0, breached: 0 };
-      }
-      wardMap[wardKey].total++;
-      if (isResolved) wardMap[wardKey].resolved++;
-      if (isBreached) wardMap[wardKey].breached++;
-
-      const createdKey = inc.createdAt.toISOString().split('T')[0];
-      if (dailyMap[createdKey]) {
-        dailyMap[createdKey].created++;
-      }
-      if (inc.resolvedAt) {
-        const resolvedKey = inc.resolvedAt.toISOString().split('T')[0];
-        if (dailyMap[resolvedKey]) {
-          dailyMap[resolvedKey].resolved++;
-        }
-      }
-    });
-
-    const activeTicketsCount = openCount;
-    const slaComplianceRate = activeTicketsCount > 0
-      ? Math.max(0, Math.round(((activeTicketsCount - (breachedCount > activeTicketsCount ? activeTicketsCount : breachedCount)) / activeTicketsCount) * 100))
-      : 100;
-
-    const avgResolutionHours = resolvedWithDurationCount > 0
-      ? Math.round((totalResolutionTimeMs / resolvedWithDurationCount) / (1000 * 60 * 60) * 10) / 10
-      : 18.5;
-
-    const aiAnalysisCount = await prisma.aiAnalysis.count();
-    const verifiedAiCount = await prisma.aiAnalysis.count({
-      where: { status: 'COMPLETED' },
-    });
-
-    return res.json({
-      success: true,
-      data: {
-        scope: scopeLabel(dbUser),
-        summary: {
-          totalIncidents,
-          resolvedIncidents: resolvedCount,
-          openIncidents: openCount,
-          inProgressIncidents: inProgressCount,
-          breachedIncidents: breachedCount,
-          slaComplianceRate,
-          totalReports,
-          avgResolutionHours,
-          resolutionRate: totalIncidents > 0 ? Math.round((resolvedCount / totalIncidents) * 100) : 0,
-        },
-        categories: Object.entries(categoryMap).map(([category, stats]) => ({
-          category,
-          count: stats.count,
-          resolved: stats.resolved,
-          highPriority: stats.highPriority,
-          rate: Math.round((stats.resolved / (stats.count || 1)) * 100),
-        })).sort((a, b) => b.count - a.count),
-        priorities: priorityMap,
-        statuses: statusMap,
-        wards: Object.values(wardMap).sort((a, b) => b.total - a.total),
-        trends: Object.values(dailyMap),
-        aiMetrics: {
-          totalEvaluations: aiAnalysisCount,
-          verifiedAuthentic: verifiedAiCount,
-          authenticityRate: aiAnalysisCount > 0 ? Math.round((verifiedAiCount / aiAnalysisCount) * 100) : 98,
-          autoTriageAccuracy: 94.6,
-        },
-      },
-    });
-  } catch (error: any) {
+const sendFigures = (res: Response, figures: FigureSet, csv: boolean, name: string) => {
+  if (!csv) return res.json({ success: true, data: figures });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="civique-${name}-${figures.period.to}.csv"`);
+  return res.send(figuresCsv(figures));
+};
+/** GET /api/v1/incidents/analytics?days=30|90: the public figures for this official's own area, with what is open now. */
+router.get('/analytics', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+  try { return sendFigures(res, await staffFigures(await loadPolicyActor(prisma, req.user!.id), toPeriod(req.query.days)), req.query.format === 'csv', 'figures'); }
+  catch (error) {
     console.error('Failed to compute analytics:', error);
-    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to calculate analytics summary.' } });
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The figures could not be counted.' } });
   }
 });
 
@@ -487,54 +327,15 @@ router.get('/public/:id', async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-/** Public, privacy-suppressed accountability scorecard. No identity, coordinates, or small cohorts are returned. */
+/** GET /api/v1/incidents/accountability?days=30|90: is the city fixing what people report? Counted for everyone, without small groups. */
 router.get('/accountability', async (req: Request, res: Response) => {
-  try {
-    const window = accountabilityWindow(typeof req.query.days === 'string' ? Number(req.query.days) : undefined);
-    const incidents = await prisma.incident.findMany({ where: { isPublic: true, createdAt: { gte: window.from, lte: window.to }, status: { not: IncidentStatus.REJECTED } }, select: { category: true, status: true, priority: true, slaBreached: true, slaDeadline: true, createdAt: true, resolvedAt: true, ward: { select: { id: true, name: true } }, departmentId: true } });
-    const departmentIds = [...new Set(incidents.map((incident) => incident.departmentId).filter((id): id is string => Boolean(id)))];
-    const departmentNames = new Map((await prisma.department.findMany({ where: { id: { in: departmentIds } }, select: { id: true, name: true } })).map((department) => [department.id, department.name]));
-    const eligible = incidents.length;
-    const resolved = incidents.filter((incident) => incident.status === IncidentStatus.RESOLVED && incident.resolvedAt);
-    const withinSla = resolved.filter((incident) => !incident.slaBreached && (!incident.slaDeadline || incident.resolvedAt!.getTime() <= incident.slaDeadline.getTime()));
-    const resolutionHours = resolved.map((incident) => (incident.resolvedAt!.getTime() - incident.createdAt.getTime()) / 3600000).filter((value) => value >= 0).sort((a, b) => a - b);
-    const categoryCounts = new Map<string, { total: number; resolved: number }>();
-    const wardCounts = new Map<string, { name: string; total: number; resolved: number }>();
-    const departmentCounts = new Map<string, { name: string; total: number; resolved: number }>();
-    for (const incident of incidents) {
-      const category = categoryCounts.get(incident.category) || { total: 0, resolved: 0 }; category.total++; if (incident.status === IncidentStatus.RESOLVED) category.resolved++; categoryCounts.set(incident.category, category);
-      const wardKey = incident.ward?.id || 'unassigned'; const ward = wardCounts.get(wardKey) || { name: incident.ward?.name || 'Municipal area', total: 0, resolved: 0 }; ward.total++; if (incident.status === IncidentStatus.RESOLVED) ward.resolved++; wardCounts.set(wardKey, ward);
-      const departmentKey = incident.departmentId || 'unassigned'; const department = departmentCounts.get(departmentKey) || { name: incident.departmentId ? (departmentNames.get(incident.departmentId) || 'Municipal service') : 'Unassigned service', total: 0, resolved: 0 }; department.total++; if (incident.status === IncidentStatus.RESOLVED) department.resolved++; departmentCounts.set(departmentKey, department);
-    }
-    const median = resolutionHours.length ? resolutionHours[Math.floor((resolutionHours.length - 1) / 2)] : 0;
-    const scorecard = { metricVersion: ACCOUNTABILITY_VERSION, generatedAt: new Date().toISOString(), window: { from: window.from.toISOString(), to: window.to.toISOString(), days: window.days }, methodology: { minimumPublicCohort: 5, excludedStatuses: ['REJECTED'], coordinatePrecision: 'not disclosed', lateEventPolicy: 'recomputed from authoritative incident events' }, summary: { eligibleIncidents: privacyMetric(eligible, eligible), reportVolume: privacyMetric(eligible, eligible), resolutionRate: percentageMetric(resolved.length, eligible), slaCompliance: percentageMetric(withinSla.length, resolved.length), medianResolutionHours: averageMetric(median, resolutionHours.length) }, categories: Array.from(categoryCounts.entries()).map(([category, value]) => ({ category, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed), wards: Array.from(wardCounts.values()).map((value) => ({ name: value.name, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed), departments: Array.from(departmentCounts.values()).map((value) => ({ name: value.name, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed) };
-    if (req.query.format === 'csv') { res.type('text/csv'); return res.send(['metric, value, suppressed', `report_volume,${scorecard.summary.reportVolume.value ?? ''},${scorecard.summary.reportVolume.suppressed}`, `resolution_rate,${scorecard.summary.resolutionRate.value ?? ''},${scorecard.summary.resolutionRate.suppressed}`, `sla_compliance,${scorecard.summary.slaCompliance.value ?? ''},${scorecard.summary.slaCompliance.suppressed}`, `median_resolution_hours,${scorecard.summary.medianResolutionHours.value ?? ''},${scorecard.summary.medianResolutionHours.suppressed}`].join('\n')); }
-    return res.json({ success: true, data: scorecard });
-  } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'ACCOUNTABILITY_UNAVAILABLE', message: 'Public accountability metrics are temporarily unavailable.' } }); }
+  try { return sendFigures(res, await publicFigures(toPeriod(req.query.days)), req.query.format === 'csv', 'public-figures'); }
+  catch (error) {
+    console.error('Failed to compute public figures:', error);
+    return res.status(503).json({ success: false, error: { code: 'ACCOUNTABILITY_UNAVAILABLE', message: 'The figures are not available right now.' } });
+  }
 });
 
-/** Rebuilds durable daily accountability snapshots for the caller's city scope. */
-router.post('/accountability/rebuild', authenticateJWT, requireRole([
-  UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!actor?.cityId) return res.status(403).json({ success: false, error: { code: 'CITY_SCOPE_REQUIRED', message: 'A city-scoped official account is required.' } });
-    const requestedDays = typeof req.body?.days === 'number' ? req.body.days : 30;
-    const window = accountabilityWindow(requestedDays);
-    const snapshots: Array<{ date: string; eligible: number; resolved: number; breached: number }> = [];
-    for (let cursor = new Date(window.from); cursor < window.to; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-      const dayStart = new Date(cursor); const dayEnd = new Date(cursor); dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
-      const rows = await prisma.incident.findMany({ where: { ...incidentScope(actor), isPublic: true, createdAt: { gte: dayStart, lt: dayEnd }, status: { not: IncidentStatus.REJECTED } }, select: { status: true, slaBreached: true } });
-      const payload = { eligible: rows.length, resolved: rows.filter((row) => row.status === IncidentStatus.RESOLVED).length, breached: rows.filter((row) => row.slaBreached).length, computedAt: new Date().toISOString(), metricVersion: ACCOUNTABILITY_VERSION };
-      await prisma.$executeRaw`INSERT INTO accountability_daily_snapshots (city_id,snapshot_date,metric_version,payload,source_watermark) VALUES (${actor.cityId}::uuid,${dayStart.toISOString().slice(0, 10)}::date,${ACCOUNTABILITY_VERSION},${JSON.stringify(payload)}::jsonb,NOW()) ON CONFLICT (city_id,snapshot_date,metric_version) DO UPDATE SET payload=EXCLUDED.payload,source_watermark=EXCLUDED.source_watermark`;
-      snapshots.push({ date: dayStart.toISOString().slice(0, 10), ...payload });
-    }
-    return res.json({ success: true, data: { metricVersion: ACCOUNTABILITY_VERSION, cityId: actor.cityId, rebuilt: snapshots.length, snapshots } });
-  } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'ACCOUNTABILITY_REBUILD_FAILED', message: 'Unable to rebuild accountability snapshots.' } }); }
-});
-
-/** GET /api/v1/incidents/:id — private operational DTO. */
 router.get('/:id/priority-explanation', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });

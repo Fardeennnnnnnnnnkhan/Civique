@@ -18,6 +18,7 @@ import socioRouter from './routes/socio';
 import integrationsRouter from './routes/integrations';
 import tenantsRouter from './routes/tenants';
 import settingsRouter from './routes/settings';
+import historyRouter from './routes/history';
 import workflowRouter from './routes/workflow';
 import workOrdersRouter from './routes/workOrders';
 import reviewsRouter from './routes/reviews';
@@ -69,6 +70,7 @@ app.use('/api/v1/forecasts', forecastsRouter);
 app.use('/api/v1/socio', socioRouter);
 app.use('/api/v1/integrations', integrationsRouter);
 app.use('/api/v1/tenants', tenantsRouter);
+app.use('/api/v1/history', historyRouter);
 
 function liveness(_req: Request, res: Response) {
   res.status(200).json({ success: true, status: 'HEALTHY', timestamp: new Date().toISOString(), services: { api: 'RUNNING' } });

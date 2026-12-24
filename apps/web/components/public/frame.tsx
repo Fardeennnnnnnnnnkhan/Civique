@@ -21,5 +21,5 @@ export function PublicFrame({ hadSession, children }: { hadSession: boolean; chi
 export function PublicFooter() {
   const t = useTranslations('footer');
   return <footer className="cq-footer"><p className="cq-muted">{t('pilot')}</p>
-    <Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
+    <Link href="/accountability">{t('figures')}</Link><Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
 }

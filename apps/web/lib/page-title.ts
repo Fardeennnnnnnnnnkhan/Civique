@@ -4,7 +4,7 @@ import en from '../messages/en.json';
 import hi from '../messages/hi.json';
 import { LOCALE_COOKIE, toLocale } from './locale';
 
-type Titled = 'map' | 'help' | 'privacy' | 'accessibility';
+type Titled = 'map' | 'publicFigures' | 'help' | 'privacy' | 'accessibility';
 /** The browser tab says which page is open, in the person's language. */
 export async function pageTitle(page: Titled): Promise<Metadata> {
   const text = toLocale((await cookies()).get(LOCALE_COOKIE)?.value) === 'hi' ? hi : en;

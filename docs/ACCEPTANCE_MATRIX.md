@@ -203,6 +203,18 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Real email, real mail service, screen reader | NOT TESTED |
 
+## Rebuild Module 11 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:figures` | PASS: too few, counting rules, today counts tomorrow, public equals staff, small groups, rights, AI share, files, one history without citizens, before and after, changed, removed and cut-off entries |
+| All other integration suites, golden flow included | PASS |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 92 errors in pages that are not rebuilt, none in the new pages |
+| Browser at 360, 768 and 1440px: public figures, analytics, audit history, entry, check good and bad, Hindi | PASS, no console errors |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Screen reader, real phone, a very long history | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

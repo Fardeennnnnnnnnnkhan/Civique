@@ -30,6 +30,7 @@ export const REQUIRED_TABLES = [
   'outbox_events',
   'audit_chain_heads',
   'admin_events',
+  'admin_event_head',
   'recovery_codes',
   'report_access',
 ] as const;

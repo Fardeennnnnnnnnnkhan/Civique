@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { forgetFigures } from '../../services/api/src/services/figures';
 import { UserRole } from '@prisma/client';
 import { io } from 'socket.io-client';
 
@@ -145,18 +146,15 @@ async function main() {
       assert.equal((await one('not-an-id')).status, 404);
     });
     await check('landing figures are counted, and hidden when there are too few', async () => {
-      const read = async () => ok(await api.call(null, 'GET', '/incidents/public/summary')).data;
-      const before = await read();
+      const read = async () => { forgetFigures(); return ok(await api.call(null, 'GET', '/incidents/public/summary')).data; };
+      const before = await read(), figures = async () => ok(await api.call(null, 'GET', '/incidents/accountability?days=30')).data.total;
       assert.equal(before.open, (await list()).filter((row) => row.stage !== 'fixed').length);
+      if ((await figures()).medianHours === null) assert.equal(before.recent, null);
       const base = await api.prisma.incident.findUniqueOrThrow({ where: { id: mine.incidentId } });
-      const make = async (count: number) => { for (let index = 0; index < count; index += 1) incidentIds.push((await api.prisma.incident.create({ data: { publicTrackingId: `CIV-T-${crypto.randomUUID().slice(0, 8)}`, category: 'POTHOLE', status: 'RESOLVED', latitude: base.latitude, longitude: base.longitude, cityId: base.cityId, wardId: base.wardId, createdAt: new Date(Date.now() - 72 * 3_600_000), resolvedAt: new Date(Date.now() - 24 * 3_600_000) } })).id); };
-      const recent = () => api.prisma.incident.count({ where: { status: 'RESOLVED', resolvedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
-      const already = await recent();
-      if (already < 4) { await make(4 - already); assert.equal((await read()).recent, null); }
-      await make(5);
+      for (let index = 0; index < 5; index += 1) incidentIds.push((await api.prisma.incident.create({ data: { publicTrackingId: `CIV-T-${crypto.randomUUID().slice(0, 8)}`, category: 'POTHOLE', status: 'RESOLVED', priority: 'LOW', latitude: base.latitude, longitude: base.longitude, wardId: base.wardId, zoneId: base.zoneId, cityId: base.cityId, createdAt: new Date(Date.now() - 5 * 86_400_000), resolvedAt: new Date(Date.now() - 3 * 86_400_000) } })).id);
       const after = await read();
-      assert.equal(after.recent.fixed, await recent());
-      assert.ok(after.recent.reported >= 5 && after.recent.medianHours >= 1);
+      assert.equal(after.recent.fixed, (await figures()).fixed);
+      assert.ok(after.recent.fixed >= 5 && after.recent.reported >= 5 && after.recent.medianHours >= 1);
       assert.equal(after.open, before.open);
     });
   } finally {

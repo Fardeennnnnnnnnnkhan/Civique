@@ -2,6 +2,34 @@
 
 ---
 
+## ADR-027: One Set of Figures for Officials and the Public, and One History
+
+### Date
+2026-12-24
+
+### Decision
+- Analytics, the public page, the landing page and the downloads all come from `services/figures.ts`. They count problems, not reports, and only problems that are public. The last 30 or 90 whole days up to midnight in India count, so everyone reads the same all day.
+- "Fixed" means confirmed by a citizen or closed after 48 hours without an answer. "On time" means that no deadline of the problem ever passed, also when a repair had to be done again. "Typical time" is the middle value from the first report to the repair, without the hours in which citizens are asked.
+- Groups with fewer than five problems are not shown, and shares of fewer than five fixed problems neither. The server leaves the numbers out; the page does not hide them.
+- What is open now, by priority, and how often the AI agreed with officials is shown to officials only.
+- `/admin/audit` reads the entries of problems and of people and settings as one list. Commissioner and city admin read it for their city. No route changes an entry. It never tells which citizen reported or answered, nor their words.
+- "Check the record" follows every chain again: a changed entry, a missing one, and a cut-off end are found. `admin_event_head` holds the newest entry of people and settings, as `audit_chain_heads` does for problems.
+
+### Reason
+The old analytics page showed made-up figures when loading failed, some of them random, and the server filled gaps with fixed values (18.5 hours, 98%, 94.6%). The public page counted guest reports that nobody had checked.
+
+### Alternatives Considered
+- Nightly snapshots in `accountability_daily_snapshots`: not needed. Counting up to midnight gives the same steadiness, and a later correction shows at once.
+- Comparing single field workers: rejected in the design.
+
+### Consequences
+- Migration `20261230090000_figures_and_history` must be applied; it only adds.
+- `POST /incidents/accountability/rebuild` is gone. It filled a table that nothing read. The table stays.
+- `GET /incidents/analytics` and `/incidents/accountability` answer in a new form and take `days=30` or `90`, and `format=csv`.
+- Someone who can write to the database and knows the code could seal a whole chain anew. Keeping a copy of the newest seals elsewhere would show that; it belongs to the pilot preparation.
+
+---
+
 ## ADR-026: Fixed Roles, Work That Never Stays Behind, and Settings That Are the Only Source
 
 ### Date

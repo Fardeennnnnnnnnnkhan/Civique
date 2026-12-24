@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { FiCamera, FiCheckCircle, FiEye, FiMap, FiTool } from 'react-icons/fi';
@@ -46,7 +47,7 @@ export function Landing() {
           <div><dt>{t('reported')}</dt><dd>{recent.reported}</dd></div>
           <div><dt>{t('fixed')}</dt><dd>{recent.fixed}</dd></div>
           <div><dt>{t('time')}</dt><dd>{recent.medianHours < 48 ? t('hours', { count: recent.medianHours }) : t('days', { count: Math.round(recent.medianHours / 24) })}</dd></div>
-        </dl><p className="cq-small cq-muted">{t('counted')}</p></section>}
+        </dl><p className="cq-small cq-muted">{t('counted')} <Link href="/accountability" className="cq-link">{t('allFigures')}</Link></p></section>}
       <div className="cq-landingart"><Skyline /></div>
     </div>
     <PublicFooter />

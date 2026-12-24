@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiList, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
 import type en from '../messages/en.json';
 
 export type NavKey = keyof typeof en.nav;
@@ -9,14 +9,14 @@ export type ShellKind = 'official' | 'citizen' | 'worker';
 
 /*
  * Socio, predictions, integrations, city tenants, assets and civic health are switched off for the pilot,
- * so nothing links to them. Audit history joins Insights when Module 11 builds the page.
+ * so nothing links to them.
  */
 const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
   citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/my-reports', icon: FiFileText }, { key: 'help', href: '/help', icon: FiHelpCircle }] }],
   worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
   official: [
     { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/reviews', icon: FiCheckSquare }, { key: 'deadlines', href: '/admin/deadlines', icon: FiClock }, { key: 'map', href: '/map', icon: FiMap }] },
-    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }] },
+    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }, { key: 'audit', href: '/admin/audit', icon: FiList }] },
     { key: 'administration', items: [{ key: 'people', href: '/admin/people', icon: FiUsers }, { key: 'settings', href: '/admin/settings', icon: FiSettings }] },
   ],
 };
@@ -26,6 +26,7 @@ const SETTINGS: NavigationItem[] = [
   { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
 ];
 export const maySetUp = (role: string) => role === 'CITY_ADMIN' || role === 'SUPER_ADMIN';
+export const mayReadHistory = (role: string) => maySetUp(role) || role === 'COMMISSIONER';
 /** The sections of Settings, for the people who may change them. */
 export const settingsPages = (role: string): NavigationItem[] => (maySetUp(role) ? SETTINGS : []);
 /** Found by search, not in the menu. */
@@ -34,7 +35,7 @@ export const morePages = (role: string): NavigationItem[] => [{ key: 'roles', hr
 export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
 const GUEST: NavigationGroup[] = [{ items: [...NAVIGATION.citizen[0].items.slice(0, 2), { key: 'track', href: '/track', icon: FiSearch }, NAVIGATION.citizen[0].items[3]] }];
 export const navigationFor = (role: string, guest = false): NavigationGroup[] => (guest ? GUEST : shellKind(role) !== 'official' || maySetUp(role) ? NAVIGATION[shellKind(role)]
-  : NAVIGATION.official.map((group) => ({ ...group, items: group.items.filter((item) => item.key !== 'settings') })));
+  : NAVIGATION.official.map((group) => ({ ...group, items: group.items.filter((item) => item.key !== 'settings' && (item.key !== 'audit' || mayReadHistory(role))) })));
 
 /** The most specific menu item that contains this page. */
 export function activeHref(pathname: string, groups: NavigationGroup[]): string | undefined {

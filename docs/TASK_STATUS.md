@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 10 — People, roles and settings (branch `rebuild/ui-first`)
+UI-first rebuild, Module 11 — Figures and history (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 10. All three design batches are approved.
+**Waiting for:** the user's review of Modules 3 to 11. All three design batches are approved.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -21,10 +21,9 @@ UI-first rebuild, Module 10 — People, roles and settings (branch `rebuild/ui-f
 - [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
 - [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
 - [x] Design batch 3 approved on 2026-12-23, including 3-day invitations, fixed roles for the pilot, and late work staying with its field worker.
-- [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), and possibly others.
+- [ ] All other pages have the new shell and shared components but keep their old content until their module. The pages with invented figures that were known (`/admin/analytics`) are replaced.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
-- [ ] `/admin/analytics` scrolls sideways on phones. Fix in Module 11.
 
 ### Module 1 — Sign-in and accounts (built, waiting for review)
 
@@ -156,6 +155,16 @@ Follow-ups: real email needs a mail service (`ACCOUNT_EMAIL_TRANSPORT`); guests 
 
 Follow-ups: one ward per person (the design showed several); maps already open in a browser may show old borders for up to an hour; error texts from the server are English only; the page that shows the history of changes is Module 11.
 
+### Module 11 — Figures and history (built, waiting for review)
+
+- [x] `/admin/analytics`: reported, fixed, on time and typical time for the official's own area, by type, department and ward, with a download. Also what is open now and how often the AI agreed with officials.
+- [x] `/accountability`: the same figures for everyone, linked from the landing page and the footer.
+- [x] `/admin/audit`: who changed what, when and why, with search, a download and a check that finds changed, removed and cut-off entries.
+- [x] No invented figure is left in these pages or their server code. When there is too little, they say so.
+- [x] `npm run test:integration:figures`. See ADR-027.
+
+Follow-ups: the check reads every entry, so it will take longer as the history grows; a copy of the newest seals outside the database (Module 12).
+
 ### Found while building Module 4
 
 - [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
@@ -164,7 +173,7 @@ Follow-ups: one ward per person (the design showed several); maps already open i
 ### Found while restoring the report page
 
 - [x] Words such as "danger" or "accident" in the description added 20 priority points, also when the text came from the AI. Fixed in Module 6.
-- [ ] `routes/incidents.ts` falls back to 98 for `authenticityRate`, an invented figure (Module 11).
+- [x] `routes/incidents.ts` fell back to 98 for `authenticityRate`, an invented figure. Fixed in Module 11.
 
 ### Known defects shown by the golden-flow test
 

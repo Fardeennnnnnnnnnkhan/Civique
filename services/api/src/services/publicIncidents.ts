@@ -1,7 +1,6 @@
 import { IncidentStatus, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { PUBLIC_STATUSES, toPublicIncidentDetail, toPublicIncidentSummary } from '../utils/publicIncident';
-import { MIN_PUBLIC_COHORT } from './accountabilityPolicy';
 import { BY_OFFICIAL, stageOf, stepsOf } from './citizenReport';
 
 /** Only an official or a field worker brings an incident to these states. */
@@ -62,16 +61,5 @@ export async function oneIncident(where: Prisma.IncidentWhereInput) {
   };
 }
 
-const DAYS = 30;
-/** Counts for the landing page. `recent` is null until there are enough problems for the figures to be fair. */
-export async function publicSummary(now = new Date()) {
-  const from = new Date(now.getTime() - DAYS * 86_400_000);
-  const [open, reported, fixed] = await Promise.all([
-    prisma.incident.count({ where: { AND: [PUBLIC_INCIDENTS, { status: { not: 'RESOLVED' } }] } }),
-    prisma.incident.count({ where: { AND: [PUBLIC_INCIDENTS, { createdAt: { gte: from } }] } }),
-    prisma.incident.findMany({ where: { AND: [PUBLIC_INCIDENTS, { status: 'RESOLVED', resolvedAt: { gte: from } }] }, select: { createdAt: true, resolvedAt: true } }),
-  ]);
-  const hours = fixed.map((row) => (row.resolvedAt!.getTime() - row.createdAt.getTime()) / 3_600_000).sort((a, b) => a - b);
-  const enough = reported >= MIN_PUBLIC_COHORT && fixed.length >= MIN_PUBLIC_COHORT;
-  return { open, recent: enough ? { days: DAYS, reported, fixed: fixed.length, medianHours: Math.max(1, Math.round(hours[Math.floor((hours.length - 1) / 2)])) } : null };
-}
+/** What is open now, for the landing page. The figures of the last 30 days come from `publicFigures`. */
+export const openPublicProblems = () => prisma.incident.count({ where: { AND: [PUBLIC_INCIDENTS, { status: { not: 'RESOLVED' } }] } });

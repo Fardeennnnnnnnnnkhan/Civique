@@ -803,6 +803,7 @@ model AuditLog {
   // Relations
   incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
 
+  @@index([timestamp(sort: Desc), id], map: "audit_logs_time_idx")
   @@map("audit_logs")
 }
 
@@ -844,7 +845,18 @@ model AdminEvent {
 
   @@index([targetId, sequence(sort: Desc)], map: "admin_events_target_idx")
   @@index([cityId, area, sequence(sort: Desc)], map: "admin_events_area_idx")
+  @@index([createdAt(sort: Desc), id], map: "admin_events_time_idx")
   @@map("admin_events")
+}
+
+/// The newest entry of admin_events. Without it, removing the last line would leave a chain that still fits.
+model AdminEventHead {
+  id           Int      @id @default(1)
+  headHash     String   @map("head_hash")
+  headSequence BigInt   @map("head_sequence")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("admin_event_head")
 }
 
 model CitySettings {

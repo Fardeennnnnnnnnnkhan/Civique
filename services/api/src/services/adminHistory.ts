@@ -13,17 +13,22 @@ export async function recordAdminEvent(tx: Prisma.TransactionClient, event: Admi
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('civique-admin-events'))`;
   const last = await tx.adminEvent.findFirst({ orderBy: { sequence: 'desc' }, select: { currentHash: true } });
   const previousHash = last?.currentHash ?? GENESIS, details = JSON.parse(JSON.stringify(event.details ?? {})) as Prisma.InputJsonObject;
-  return tx.adminEvent.create({ data: { ...event, targetId: event.targetId ?? null, reason: event.reason ?? null, details, previousHash, currentHash: adminEventHash({ ...event, details }, previousHash) } });
+  const created = await tx.adminEvent.create({ data: { ...event, targetId: event.targetId ?? null, reason: event.reason ?? null, details, previousHash, currentHash: adminEventHash({ ...event, details }, previousHash) } });
+  const head = { headHash: created.currentHash, headSequence: created.sequence };
+  await tx.adminEventHead.upsert({ where: { id: 1 }, update: head, create: head });
+  return created;
 }
-/** True when no entry was changed or removed. */
-export async function adminHistoryIsWhole(db: Pick<Prisma.TransactionClient, 'adminEvent'>): Promise<{ valid: boolean; checked: number }> {
-  let previous = GENESIS, checked = 0, after: bigint | undefined;
+/** Valid when no entry was changed or removed. `firstFailure` is the first entry that does not fit, or null when the end is missing. */
+export async function adminHistoryIsWhole(db: Pick<Prisma.TransactionClient, 'adminEvent' | 'adminEventHead'>): Promise<{ valid: boolean; checked: number; firstFailure?: string | null }> {
+  // Read first: entries that are written while this runs come after it.
+  const head = await db.adminEventHead.findUnique({ where: { id: 1 } });
+  let previous = GENESIS, checked = 0, headFound = !head, after: bigint | undefined;
   for (;;) {
     const page = await db.adminEvent.findMany({ where: after === undefined ? {} : { sequence: { gt: after } }, orderBy: { sequence: 'asc' }, take: 500 });
     for (const event of page) {
-      if (event.previousHash !== previous || adminEventHash({ ...event, area: event.area as 'people' }, previous) !== event.currentHash) return { valid: false, checked };
-      previous = event.currentHash; checked += 1; after = event.sequence;
+      if (event.previousHash !== previous || adminEventHash({ ...event, area: event.area as 'people' }, previous) !== event.currentHash) return { valid: false, checked, firstFailure: event.id };
+      previous = event.currentHash; checked += 1; headFound ||= event.sequence === head!.headSequence && event.currentHash === head!.headHash; after = event.sequence;
     }
-    if (page.length < 500) return { valid: true, checked };
+    if (page.length < 500) return headFound && (head || !checked) ? { valid: true, checked } : { valid: false, checked, firstFailure: null };
   }
 }
