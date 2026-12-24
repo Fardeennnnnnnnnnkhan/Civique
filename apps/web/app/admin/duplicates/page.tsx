@@ -1,180 +1,156 @@
 'use client';
 
-import { useState } from 'react';
-import { FiGitMerge, FiSearch, FiShield, FiCheckCircle, FiXCircle } from 'react-icons/fi';
-import { apiFetch } from '../../../lib/api/client';
-import { Button, Card } from '../../../components/ui';
+import { Suspense, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { FiCheck, FiCheckCircle, FiSearch } from 'react-icons/fi';
+import { Alert, Button, ButtonLink, Card, EmptyState, ErrorState, FormField, Icon, Input, PageHeader, SkeletonList, StatusBadge, Tabs, Textarea, showToast } from '@/components/ui';
+import { CitizenPhoto } from '@/components/civique/incident-parts';
+import { PairMap } from '@/components/civique/pair-map';
+import { ReasonDialog, isReason } from '@/components/civique/reason-dialog';
+import { apiFetch } from '@/lib/api/client';
+import { incidentTitle, useCategoryLabel, useLoaded, workChanged } from '@/lib/incidents';
+import { shortDateTime } from '@/lib/locale';
 
-type Candidate = {
-  incidentId: string;
-  trackingId: string;
-  category: string;
-  status: string;
-  distanceMeters: number;
-  score: number;
-  band: string;
-  signals: Array<{ key: string; explanation: string; value: number }>;
-};
+type Problem = { id: string; trackingId: string; title: string | null; category: string; status: string; ward: string | null; description: string | null; landmark: string | null; reportCount: number; createdAt: string; latitude: number; longitude: number; photoUrl: string | null };
+type Match = Problem & { distanceMeters: number; samePhoto: boolean; days: number; veryLikely: boolean; ruledOut: boolean };
+type Review = { source: Problem; canDecide: boolean; open: boolean; joined: { id: string; trackingId: string; reportCount: number; reason: string; at: string } | null; matches: Match[] };
 
-export default function DuplicateReviewPage() {
-  const [reportId, setReportId] = useState('');
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+export default function DuplicatesPage() {
+  return <Suspense fallback={<SkeletonList />}><Duplicates /></Suspense>;
+}
 
-  const search = async () => {
-    if (!reportId.trim()) return setError('Enter a report ID to review.');
-    setLoading(true);
-    setError('');
-    setMessage('');
-    try {
-      const response = await apiFetch<{ candidates?: Candidate[] }>(
-        `/reports/duplicate-candidates/${reportId.trim()}`
-      );
-      setCandidates(response.candidates || []);
-      if (!response.candidates?.length) {
-        setMessage('No candidate incidents met the review threshold.');
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to load duplicate candidates.');
-    } finally {
-      setLoading(false);
-    }
+function Duplicates() {
+  const id = useSearchParams().get('id')?.trim();
+  return id ? <Comparison key={id} id={id} /> : <Lookup />;
+}
+
+/** For two reports that only a person would connect: start from a tracking number or a report ID. */
+function Lookup({ missing }: { missing?: string }) {
+  const t = useTranslations('duplicates');
+  const reviews = useTranslations('reviews');
+  const router = useRouter();
+  const [value, setValue] = useState(missing ?? '');
+  const [error, setError] = useState(missing ? t('missing', { id: missing }) : '');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!value.trim()) return setError(t('numberError'));
+    if (value.trim() !== missing) router.push(`/admin/duplicates?id=${encodeURIComponent(value.trim())}`);
   };
-
-  const decide = async (candidateId: string, decision: 'LINK' | 'NOT_DUPLICATE') => {
-    const reason = window.prompt(
-      decision === 'LINK'
-        ? 'Explain why this Report supports the existing Incident:'
-        : 'Explain why this is not a duplicate:'
-    );
-    if (!reason?.trim()) return;
-    setLoading(true);
-    setError('');
-    try {
-      await apiFetch(`/reports/duplicate-candidates/${candidateId}/decision`, {
-        method: 'POST',
-        body: JSON.stringify({ decision, reason }),
-      });
-      setCandidates((current) => current.filter((candidate) => candidate.incidentId !== candidateId));
-      setMessage(
-        decision === 'LINK'
-          ? 'Report linked to the existing Incident and preserved in its history.'
-          : 'Candidate marked as not a duplicate.'
-      );
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to record duplicate decision.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <main className="w-full min-h-screen bg-white px-4 py-6 sm:px-6 lg:px-10 space-y-6 font-sans text-left">
-      <section className="rounded-3xl bg-[#143527] p-6 sm:p-8 text-white shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-300">
-              <FiGitMerge /> Duplicate intelligence
-            </p>
-            <h1 className="mt-3 text-3xl font-black tracking-tight text-white">Review corroborating reports</h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-300 font-medium">
-              Compare explainable spatial, category, and time signals before linking a Report to an existing municipal Incident.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-            <FiShield /> Backend-scoped review
-          </div>
-        </div>
-      </section>
+    <div className="cq-content" data-narrow>
+      <PageHeader crumbs={[{ label: reviews('title'), href: '/admin/reviews' }, { label: t('lookup') }]} title={t('lookup')} note={t('lookupNote')} />
+      <Card className="cq-card-body"><form className="cq-stack" noValidate onSubmit={submit}>
+        <FormField label={t('number')} hint={t('numberHint')} error={error}><Input value={value} maxLength={60} autoComplete="off" onChange={(event) => { setValue(event.target.value); setError(''); }} /></FormField>
+        <div><Button type="submit" icon={FiSearch}>{t('find')}</Button></div>
+      </form></Card>
+    </div>
+  );
+}
 
-      <Card className="p-5 sm:p-6 border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-col md:flex-row gap-3">
-          <input
-            value={reportId}
-            onChange={(event) => setReportId(event.target.value)}
-            placeholder="Paste report UUID"
-            className="h-11 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#143527] focus:ring-2 focus:ring-[#143527]/20 text-slate-900"
-          />
-          <Button
-            onClick={() => void search()}
-            isLoading={loading}
-            className="bg-[#143527] hover:bg-[#0e271c] text-white font-black cursor-pointer"
-          >
-            <FiSearch /> Find candidates
-          </Button>
-        </div>
-        <p className="mt-2 text-[11px] text-slate-500 font-medium">
-          Only authorized municipal operators can retrieve candidates. Citizens and out-of-scope incidents are denied by the API.
-        </p>
-      </Card>
+function Comparison({ id }: { id: string }) {
+  const t = useTranslations('duplicates');
+  const reviews = useTranslations('reviews');
+  const incidents = useTranslations('incidents');
+  const router = useRouter();
+  const { data, state, missing, reload, refresh } = useLoaded<Review>(`/reviews/duplicates/${encodeURIComponent(id)}`);
+  const [picked, setPicked] = useState('');
+  const [undoing, setUndoing] = useState(false);
+  if (missing) return <Lookup missing={id} />;
+  if (state !== 'ready' || !data) return <div className="cq-content"><Card>{state === 'loading' ? <SkeletonList /> : <ErrorState kind={state === 'denied' ? 'denied' : 'error'} onRetry={reload} />}</Card></div>;
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div role="status" className="rounded-xl border border-[#143527]/20 bg-[#143527]/5 px-4 py-3 text-sm font-semibold text-[#143527]">
-          {message}
-        </div>
-      )}
+  const { source, joined, matches } = data;
+  const crumbs = [{ label: reviews('title'), href: '/admin/reviews' }, { label: source.trackingId }];
+  const inbox = <ButtonLink href="/admin/reviews">{t('nextTask')}</ButtonLink>;
+  const record = <ButtonLink href={`/admin/incidents/${source.id}`} variant="secondary">{incidents('openRecord')}</ButtonLink>;
+  if (!data.open || !matches.length) return (
+    <div className="cq-content" data-narrow>
+      <PageHeader crumbs={crumbs} title={t('title')} />
+      <Card>{joined
+        ? <EmptyState icon={FiCheckCircle} title={t('joinedTitle', { id: joined.trackingId })} action={<>{inbox}{data.canDecide && <Button type="button" variant="secondary" onClick={() => setUndoing(true)}>{t('undo')}</Button>}</>}>{t('joinedText', { count: joined.reportCount })} {t('joinedReason', { reason: joined.reason })}</EmptyState>
+        : <EmptyState title={t(data.open ? 'noneTitle' : 'closedTitle')} action={<>{inbox}{record}</>}>{t(data.open ? 'noneText' : 'closedText')}</EmptyState>}</Card>
+      {undoing && <ReasonDialog title={t('undoTitle')} description={t('undoText')} label={t('undoLabel')} hint={incidents('keptHint')} confirm={t('undoConfirm')} onClose={() => setUndoing(false)}
+        onConfirm={async (reason) => { await apiFetch(`/reviews/duplicates/${source.id}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }); setUndoing(false); showToast(t('separated')); workChanged(); await reload(); }} />}
+    </div>
+  );
 
-      <section className="space-y-3">
-        {candidates.map((candidate) => (
-          <Card key={candidate.incidentId} className="p-5 border-slate-200 bg-white shadow-xs">
-            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-black text-slate-900">{candidate.trackingId}</span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                      candidate.band === 'LINK'
-                        ? 'bg-[#143527]/10 text-[#143527] border border-[#143527]/20'
-                        : 'bg-amber-100 text-amber-800 border border-amber-200'
-                    }`}
-                  >
-                    {candidate.band} · {Math.round(candidate.score * 100)}%
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500 font-medium">
-                  {candidate.category} · {candidate.status} · {candidate.distanceMeters}m away
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {candidate.signals.map((signal) => (
-                    <span
-                      key={signal.key}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-600"
-                    >
-                      {signal.key}: {signal.explanation}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <Button
-                  size="sm"
-                  onClick={() => void decide(candidate.incidentId, 'LINK')}
-                  disabled={loading}
-                  className="bg-[#143527] hover:bg-[#0e271c] text-white font-black cursor-pointer"
-                >
-                  <FiCheckCircle /> Link
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void decide(candidate.incidentId, 'NOT_DUPLICATE')}
-                  disabled={loading}
-                  className="cursor-pointer"
-                >
-                  <FiXCircle /> Not duplicate
-                </Button>
-              </div>
-            </div>
-          </Card>
-        ))}
-      </section>
-    </main>
+  const match = matches.find((item) => item.id === picked) ?? matches[0];
+  const decided = async (same: boolean) => {
+    workChanged();
+    if (same) return reload();
+    const next = matches.find((item) => item.id !== match.id && !item.ruledOut);
+    showToast(t(next ? 'markedDifferent' : 'keptApart'));
+    if (!next) return router.push('/admin/reviews');
+    setPicked(next.id);
+    return refresh();
+  };
+  return (
+    <div className="cq-content">
+      <PageHeader crumbs={crumbs} title={t('title')} note={t('note')} actions={record} />
+      {!data.canDecide && <Alert tone="warning">{t('notYours')}</Alert>}
+      <Tabs label={t('matches')} value={match.id} onChange={setPicked} items={matches.map((item) => ({ id: item.id, label: t(item.ruledOut ? 'tabDifferent' : item.veryLikely ? 'tabLikely' : 'tabPossible', { meters: item.distanceMeters }) }))} />
+      <div className="cq-pair"><Side heading={t('newReport')} problem={source} /><Side heading={t('openProblem')} problem={match} /></div>
+      <div className="cq-two">
+        <Card title={t('close')}><div className="cq-stack">
+          <PairMap first={source} second={match} label={t('mapLabel', { meters: match.distanceMeters })} />
+          <div className="cq-row cq-small" style={{ gap: 18 }}><span className="cq-key"><i data-new />{t('newReport')}</span><span className="cq-key"><i />{t('openProblem')}</span></div>
+          <ul className="cq-stack" data-gap="2">{[t('apart', { meters: match.distanceMeters }), t('days', { count: match.days }), t('sameType'), ...(match.samePhoto ? [t('samePhoto')] : [])].map((line) => <li key={line} className="cq-checkrow"><Icon as={FiCheck} small />{line}</li>)}</ul>
+        </div></Card>
+        <Decision key={match.id} sourceId={source.id} targetId={match.id} disabled={!data.canDecide} onDone={decided} />
+      </div>
+    </div>
+  );
+}
+
+function Side({ heading, problem }: { heading: string; problem: Problem }) {
+  const t = useTranslations('duplicates');
+  const incidents = useTranslations('incidents');
+  const locale = useLocale();
+  const category = useCategoryLabel();
+  return (
+    <Card title={heading}><div className="cq-stack">
+      <CitizenPhoto key={problem.id} url={problem.photoUrl} />
+      <p className="cq-cardtitle">{incidentTitle(problem, category)}</p>
+      <dl className="cq-dl">
+        <div><dt>{t('number')}</dt><dd>{problem.trackingId}</dd></div>
+        <div><dt>{incidents('status')}</dt><dd><StatusBadge status={problem.status} /></dd></div>
+        <div><dt>{t('firstSent')}</dt><dd>{shortDateTime(problem.createdAt, locale)}</dd></div>
+        <div><dt>{incidents('category')}</dt><dd>{category(problem.category)}</dd></div>
+        <div><dt>{t('place')}</dt><dd>{[problem.ward ?? incidents('noWard'), problem.landmark].filter(Boolean).join(', ')}</dd></div>
+        <div><dt>{incidents('reports')}</dt><dd>{problem.reportCount}</dd></div>
+        {problem.description && <div data-wide><dt>{t('words')}</dt><dd>{problem.description}</dd></div>}
+      </dl>
+    </div></Card>
+  );
+}
+
+function Decision({ sourceId, targetId, disabled, onDone }: { sourceId: string; targetId: string; disabled: boolean; onDone: (same: boolean) => unknown }) {
+  const t = useTranslations('duplicates');
+  const reviews = useTranslations('reviews');
+  const incidents = useTranslations('incidents');
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState<'JOIN' | 'DIFFERENT' | ''>('');
+  const [problem, setProblem] = useState('');
+  const decide = async (decision: 'JOIN' | 'DIFFERENT') => {
+    setTried(true);
+    if (!isReason(reason)) return;
+    setSaving(decision);
+    setProblem('');
+    try {
+      await apiFetch(`/reviews/duplicates/${sourceId}/decision`, { method: 'POST', body: JSON.stringify({ targetId, decision, reason: reason.trim() }) });
+      await onDone(decision === 'JOIN');
+    } catch (error) { setProblem((error as Error).message); }
+    setSaving('');
+  };
+  return (
+    <Card title={t('decision')}><div className="cq-stack">
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <FormField label={t('reason')} hint={incidents('keptHint')} error={tried && !isReason(reason) ? reviews('reasonShort') : ''}><Textarea rows={3} maxLength={500} disabled={disabled} value={reason} placeholder={t('reasonExample')} onChange={(event) => setReason(event.target.value)} /></FormField>
+      <Button type="button" block disabled={disabled || Boolean(saving)} isLoading={saving === 'JOIN'} onClick={() => decide('JOIN')}>{t('join')}</Button>
+      <Button type="button" block variant="secondary" disabled={disabled || Boolean(saving)} isLoading={saving === 'DIFFERENT'} onClick={() => decide('DIFFERENT')}>{t('different')}</Button>
+      <p className="cq-small cq-muted">{t('undoLater')}</p>
+    </div></Card>
   );
 }

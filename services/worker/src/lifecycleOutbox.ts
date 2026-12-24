@@ -23,6 +23,8 @@ const REPORTER_NEWS: Record<string, string> = {
   CITIZEN_CONFIRMED: 'The problem you reported is fixed and closed.',
   CITIZEN_DISPUTED: 'The repair was not good enough. The problem you reported is open again.',
   INCIDENT_REOPENED: 'The problem you reported is open again.',
+  REPORT_JOINED: 'Someone reported the same problem before you. An official added your report to theirs, so both move together.',
+  REPORT_SEPARATED: 'An official looked again. Your report is now followed on its own.',
   REPORT_CLOSED: 'An official closed your report without a repair. Open it to see why.',
 };
 
@@ -47,7 +49,7 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
     if (!incidentResult.rowCount) throw new Error('OUTBOX_INCIDENT_NOT_FOUND');
     const incident = incidentResult.rows[0];
     // Only the reporter hears that a report arrived. Later steps concern everyone who reported this problem.
-    const onlyReport = eventType === 'REPORT_RECEIVED' ? String(event.payload.reportId || '') || null : null;
+    const onlyReport = ['REPORT_RECEIVED', 'REPORT_JOINED', 'REPORT_SEPARATED'].includes(eventType) ? String(event.payload.reportId || '') || null : null;
     const citizens = await client.query<{ id: string; number: string }>(`SELECT DISTINCT ON (r.submitter_ref) r.submitter_ref id,COALESCE(a.tracking_number,$2::text) number FROM reports r LEFT JOIN report_access a ON a.report_id=r.id
       WHERE r.incident_id=$1::uuid AND r.submitter_ref IS NOT NULL AND ($3::uuid IS NULL OR r.id=$3::uuid) ORDER BY r.submitter_ref,r.created_at`, [incidentId, incident.public_tracking_id, onlyReport]);
     const heads = incident.department_id ? await client.query<{ id: string }>(`SELECT id FROM users WHERE role='DEPARTMENT_HEAD' AND active=true AND department_id=$1::uuid`, [incident.department_id]) : { rows: [] as { id: string }[] };

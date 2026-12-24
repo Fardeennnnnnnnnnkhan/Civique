@@ -15,7 +15,7 @@ const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
   citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/my-reports', icon: FiFileText }, { key: 'help', href: '/help', icon: FiHelpCircle }] }],
   worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
   official: [
-    { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/duplicates', icon: FiCheckSquare }, { key: 'map', href: '/map', icon: FiMap }] },
+    { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/reviews', icon: FiCheckSquare }, { key: 'map', href: '/map', icon: FiMap }] },
     { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }] },
     { key: 'administration', items: [{ key: 'people', href: '/admin/people', icon: FiUsers }, { key: 'settings', href: '/admin/settings', icon: FiSettings }] },
   ],
@@ -34,7 +34,7 @@ export const navigationFor = (role: string, guest = false) => (guest ? GUEST : N
 /** The most specific menu item that contains this page. */
 export function activeHref(pathname: string, groups: NavigationGroup[]): string | undefined {
   const settings = ['/admin/geography', '/admin/priority', '/admin/roles'].some((href) => pathname.startsWith(href));
-  const path = settings ? '/admin/settings' : pathname.startsWith('/admin/reports') ? '/admin/incidents' : /^\/report\/(?!sent$)/.test(pathname) ? '/my-reports' : pathname;
+  const path = settings ? '/admin/settings' : pathname.startsWith('/admin/duplicates') ? '/admin/reviews' : /^\/report\/(?!sent$)/.test(pathname) ? '/my-reports' : pathname;
   return groups.flatMap((group) => group.items).map((item) => item.href)
     .filter((href) => path === href || (href !== '/' && href !== '/admin' && path.startsWith(`${href}/`)))
     .sort((a, b) => b.length - a.length)[0];

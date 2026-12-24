@@ -15,6 +15,8 @@ import { emitLifecycle } from '../services/workflowEvents';
 import { evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { loadPolicyActor } from '../services/policies';
 import { PERMISSIONS } from '../services/rbac';
+import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
+import { countReviewTasks } from '../services/reviews';
 import { ACCOUNTABILITY_VERSION, accountabilityWindow, averageMetric, percentageMetric, privacyMetric } from '../services/accountabilityPolicy';
 
 const router = Router();
@@ -226,38 +228,56 @@ router.get('/admin-metrics', authenticateJWT, async (req: AuthenticatedRequest, 
   }
 });
 
+const officialRoles = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
+
 /**
  * GET /api/v1/incidents/admin-queue
- * Scope-correct operational queue. This is intentionally separate from the
- * privacy-safe public map endpoint above.
+ * The incidents of the caller's own area, filtered, sorted and paged by the server.
+ * This is intentionally separate from the privacy-safe public map endpoint above.
  */
-router.get('/admin-queue', authenticateJWT, requireRole([
-  UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/admin-queue', authenticateJWT, requireRole([UserRole.FIELD_WORKER, ...officialRoles]), async (req: AuthenticatedRequest, res: Response) => {
+  const query = parseQueueQuery(req.query);
+  if ('invalid' in query) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid ${query.invalid} filter.` } });
   try {
-    const dbUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!dbUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-    const where: Prisma.IncidentWhereInput = incidentScope(dbUser);
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    const category = typeof req.query.category === 'string' ? req.query.category.trim() : undefined;
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
-    if (status) {
-      if (!Object.values(IncidentStatus).includes(status as IncidentStatus)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: 'Invalid status filter.' } });
-      where.status = status as IncidentStatus;
-    }
-    if (category) where.category = category;
-    if (search) where.OR = [{ publicTrackingId: { contains: search, mode: 'insensitive' } }, { category: { contains: search, mode: 'insensitive' } }];
-    const requestedLimit = Number(req.query.limit);
-    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100) : 25;
-    const cursor = typeof req.query.cursor === 'string' && req.query.cursor.length > 0 ? req.query.cursor : undefined;
-    const incidents = await prisma.incident.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, slaBreached: true, createdAt: true, ward: { select: { id: true, name: true } }, departmentId: true, assignedTo: true, assignee: { select: { email: true } }, reports: { select: { title: true }, orderBy: { createdAt: 'asc' }, take: 1 } } });
-    const hasMore = incidents.length > limit;
-    const page = incidents.slice(0, limit).map(({ reports, assignee, ...incident }) => ({ ...incident, title: reports[0]?.title ?? null, assigneeEmail: assignee?.email ?? null }));
-    return res.json({ success: true, data: { incidents: page, pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null }, scope: scopeLabel(dbUser) } });
+    const actor = await loadPolicyActor(prisma, req.user!.id);
+    const where = queueFilter(actor, query);
+    // The counts beside views and filters are for the list. Search in the top bar does not need them.
+    const [incidents, total, views, facts] = await Promise.all([
+      queueRows(where, query), prisma.incident.count({ where }),
+      query.view ? viewCounts(actor) : undefined, query.view ? viewFacts(actor, query.view) : undefined,
+    ]);
+    return res.json({ success: true, data: { incidents, pagination: { page: query.page, limit: query.limit, total, hasMore: query.page * query.limit < total }, views, ...facts, scope: scopeLabel(actor) } });
   } catch (error) {
     console.error('Failed to query admin incident queue:', error);
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the operational queue.' } });
+  }
+});
+
+/** GET /api/v1/incidents/admin-queue/export: the same list as a spreadsheet, without anything about the people who reported. */
+router.get('/admin-queue/export', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+  const query = parseQueueQuery(req.query);
+  if ('invalid' in query) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid ${query.invalid} filter.` } });
+  try {
+    const where = queueFilter(await loadPolicyActor(prisma, req.user!.id), query);
+    if (await prisma.incident.count({ where }) > EXPORT_LIMIT) return res.status(422).json({ success: false, error: { code: 'EXPORT_TOO_LARGE', message: `An export holds up to ${EXPORT_LIMIT} incidents. Narrow the list first.` } });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="civique-incidents-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send(await queueCsv(where, query));
+  } catch (error) {
+    console.error('Failed to export the incident queue:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to export the incidents.' } });
+  }
+});
+
+/** GET /api/v1/incidents/overview: what needs this official now. */
+router.get('/overview', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const actor = await loadPolicyActor(prisma, req.user!.id);
+    const [overview, reviews] = await Promise.all([officialOverview(actor), countReviewTasks(actor)]);
+    return res.json({ success: true, data: { ...overview, reviews } });
+  } catch (error) {
+    console.error('Failed to load the official overview:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the overview.' } });
   }
 });
 
@@ -587,6 +607,13 @@ router.get('/:id/audit/export', authenticateJWT, requirePermission(PERMISSIONS.A
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'AUDIT_EXPORT_FAILED', message: error.message || 'Unable to export audit history.' } }); }
 });
 
+/** What the AI said about a photo, in the few words an official needs. `photo` is "none" when it gave no verdict. */
+const toAnalysis = (analysis: { category: string | null; confidence: Prisma.Decimal | null; status: string; result: Prisma.JsonValue }) => {
+  const result = analysis.result as { category_rationale?: unknown; visual_observations?: unknown } | null;
+  const words = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return { category: analysis.category, confidence: analysis.confidence === null ? null : Number(analysis.confidence), status: analysis.status, photo: photoCheckOf(analysis.result), rationale: words(result?.category_rationale), observations: Array.isArray(result?.visual_observations) ? result.visual_observations.filter((item): item is string => typeof item === 'string') : [] };
+};
+
 router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
@@ -600,7 +627,10 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
           orderBy: {
             createdAt: 'desc',
           },
+          include: { aiAnalyses: { orderBy: { createdAt: 'desc' }, take: 1, select: { category: true, confidence: true, status: true, result: true } } },
         },
+        assignee: { select: { id: true, email: true, role: true } },
+        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true } },
       },
     });
 
@@ -614,13 +644,14 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
       });
     }
 
-    const reports = await Promise.all(incident.reports.map(async (report) => ({ ...report, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
+    const reports = await Promise.all(incident.reports.map(async ({ aiAnalyses: [analysis], ...report }) => ({ ...report, analysis: analysis ? toAnalysis(analysis) : null, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
     const afterPhotoUrls = await Promise.all(incident.afterPhotoUrls.map((path) => path.startsWith('http') ? path : createSignedMediaUrl(path).catch(() => null)));
     const [workflow] = await prisma.$queryRaw<Array<{ triageOwnerId: string | null; triageOwnerEmail: string | null; unassignedReason: string | null; citizenConfirmationDeadline: Date | null }>>`SELECT i.triage_owner_id "triageOwnerId",u.email "triageOwnerEmail",i.unassigned_reason "unassignedReason",i.citizen_confirmation_deadline "citizenConfirmationDeadline" FROM incidents i LEFT JOIN users u ON u.id=i.triage_owner_id WHERE i.id=${incident.id}::uuid`;
     const timeline = await prisma.$queryRaw<Array<{ sequence: bigint; eventType: string; lifecycleState: string | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>`SELECT sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=${incident.id}::uuid ORDER BY sequence`;
+    const department = incident.departmentId ? await prisma.department.findUnique({ where: { id: incident.departmentId }, select: { id: true, name: true } }) : null;
     return res.json({
       success: true,
-      data: { incident: { ...incident, ...workflow, triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString() })) } },
+      data: { incident: { ...incident, ...workflow, department, triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString() })) } },
     });
   } catch (error: any) {
     console.error('Failed to query incident details:', error);

@@ -5,6 +5,7 @@ import { prisma } from '../db';
 import { needsTwoStepSetup, readCookie, userForAccessToken } from '../services/accountAccess';
 import { toPublicEventPayload, toPublicIncidentSummary } from './publicIncident';
 import { publicIds } from '../services/publicIncidents';
+import { areaRoom, incidentScope } from './scope';
 import { Client } from 'pg';
 let io: SocketIOServer | null = null;
 
@@ -19,23 +20,18 @@ export function isValidRealtimeRoom(value: unknown): value is RealtimeRoom {
   return typeof value === 'string' && (value === 'public' || /^(user|city|zone|ward|department|incident):[0-9a-f-]{8,}$/i.test(value));
 }
 
-async function canJoinRoom(room: RealtimeRoom, user: { id: string; role?: string } | undefined): Promise<boolean> {
+/** Read from the database each time: the role or area may have changed since this person connected. */
+export async function canJoinRoom(room: RealtimeRoom, user: { id: string } | undefined): Promise<boolean> {
   if (room === 'public') return true;
   if (!user) return false;
-  if (room === `user:${user.id}`) return true;
-  if (/^(city|zone|ward|department):/.test(room)) {
-    const [kind, id] = room.split(':');
-    const column = `${kind}Id` as 'cityId' | 'zoneId' | 'wardId' | 'departmentId';
-    const member = await prisma.user.findFirst({ where: { id: user.id, [column]: id, active: true }, select: { id: true } });
-    return Boolean(member);
-  }
+  const actor = await prisma.user.findFirst({ where: { id: user.id, active: true }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
+  if (!actor) return false;
+  if (room.startsWith('user:')) return room === `user:${actor.id}`;
   if (room.startsWith('incident:')) {
-    const incidentId = room.slice('incident:'.length);
-    const owned = await prisma.report.findFirst({ where: { incidentId, submitterRef: user.id }, select: { id: true } });
-    if (owned) return true;
-    return user.role !== 'CITIZEN';
+    const mine = actor.role === 'CITIZEN' ? { reports: { some: { submitterRef: actor.id } } } : incidentScope(actor);
+    return Boolean(await prisma.incident.findFirst({ where: { AND: [{ id: room.slice('incident:'.length) }, mine] }, select: { id: true } }));
   }
-  return false;
+  return actor.role === 'SUPER_ADMIN' || room === areaRoom(actor);
 }
 
 export function initSocket(server: HttpServer): SocketIOServer {
@@ -56,10 +52,8 @@ export function initSocket(server: HttpServer): SocketIOServer {
     const user = socket.data.user;
     if (user) {
       socket.join(`user:${user.id}`);
-      if (user.cityId) socket.join(`city:${user.cityId}`);
-      if (user.zoneId) socket.join(`zone:${user.zoneId}`);
-      if (user.wardId) socket.join(`ward:${user.wardId}`);
-      if (user.departmentId) socket.join(`department:${user.departmentId}`);
+      const area = areaRoom(user);
+      if (area) socket.join(area);
     }
     socket.on('realtime:resume', async (lastSequence: unknown, callback?: (result: { events: unknown[]; latestSequence: string | null; error?: string }) => void) => {
       try {

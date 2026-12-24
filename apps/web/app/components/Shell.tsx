@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { FiInbox, FiLogOut, FiMenu, FiSearch, FiUser } from 'react-icons/fi';
 import { BottomBar, Button, ButtonLink, CommandMenu, DropdownMenu, Icon, IconButton, NavLink, OfflineBanner, Sheet, Sidebar, Wordmark } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
-import { incidentTitle, useCategoryLabel } from '@/lib/incidents';
+import { incidentTitle, useCategoryLabel, useOverview } from '@/lib/incidents';
 import type { QueueIncident } from '@/lib/incidents';
 import { saveLocale } from '@/lib/locale';
 import { useOnline } from '@/lib/online';
@@ -35,7 +35,9 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
   const kind = shellKind(role);
   const source = navigationFor(role, guest);
   const active = activeHref(pathname, source);
-  const groups = source.map((group) => ({ label: group.key && nav(group.key), items: group.items.map((item) => ({ label: nav(item.key), href: item.href, icon: item.icon, active: item.href === active })) }));
+  const work = useOverview(kind === 'official').data;
+  const counts: Partial<Record<string, number>> = { incidents: work?.views.all, reviews: work?.reviews };
+  const groups = source.map((group) => ({ label: group.key && nav(group.key), items: group.items.map((item) => ({ label: nav(item.key), href: item.href, icon: item.icon, active: item.href === active, count: counts[item.key] })) }));
   const items = groups.flatMap((group) => group.items);
   const name = guest ? '' : user.email.split('@')[0];
 

@@ -52,9 +52,11 @@ export function stepsOf(stage: Stage, receivedAt: Date, events: Event[]): Step[]
 }
 
 /** Internal steps, such as who owns the ward, are left out. */
-const SHOWN = ['REPORT_RECEIVED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_STARTED', 'RESOLUTION_SUBMITTED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED'];
+const SHOWN = ['REPORT_RECEIVED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_STARTED', 'RESOLUTION_SUBMITTED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED', 'REPORT_JOINED', 'REPORT_SEPARATED'];
+/** These concern one report, not everyone who reported the problem. */
+const OWN = ['REPORT_RECEIVED', 'REPORT_JOINED', 'REPORT_SEPARATED'];
 function updatesOf(reportId: string, events: Event[]) {
-  return events.filter((event) => SHOWN.includes(event.eventType) && (event.eventType !== 'REPORT_RECEIVED' || event.reportId === reportId) && (event.eventType !== 'CLASSIFICATION_ACCEPTED' || byOfficial(event)))
+  return events.filter((event) => SHOWN.includes(event.eventType) && (!OWN.includes(event.eventType) || event.reportId === reportId) && (event.eventType !== 'CLASSIFICATION_ACCEPTED' || byOfficial(event)))
     .map((event) => ({ type: event.eventType === 'CITIZEN_CONFIRMED' && event.actorRole !== UserRole.CITIZEN ? 'CLOSED_BY_OFFICIAL' : event.eventType, at: event.createdAt })).reverse();
 }
 

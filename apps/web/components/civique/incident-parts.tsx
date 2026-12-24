@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
-import { Alert, Button, ButtonLink, Combobox, EmptyState, FormField, PriorityBadge, Sheet, Skeleton, SlaClock, StatusBadge, Textarea, showToast } from '@/components/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { Alert, Button, ButtonLink, Combobox, EmptyState, ErrorState, FormField, PriorityBadge, Sheet, Skeleton, SlaClock, StatusBadge, Textarea, showToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
-import { canAssign, incidentTitle, minutesLeft, personName, useCategoryLabel } from '@/lib/incidents';
-import type { QueueIncident } from '@/lib/incidents';
+import { canAssign, incidentTitle, minutesLeft, personName, useCategoryLabel, useLoaded, workChanged } from '@/lib/incidents';
+import type { PhotoCheck, QueueIncident } from '@/lib/incidents';
+import { shortDateTime } from '@/lib/locale';
 
 export function Deadline({ row, now }: { row: Pick<QueueIncident, 'status' | 'slaDeadline'>; now: number }) {
   const t = useTranslations('sla');
@@ -37,21 +38,54 @@ export function IncidentFacts({ row, now }: { row: QueueIncident; now: number })
   );
 }
 
-export function IncidentPreview({ row, now, onClose, onAssign }: { row: QueueIncident; now: number; onClose: () => void; onAssign: () => void }) {
+type Analysis = { category: string | null; confidence: number | null; status: string; photo: PhotoCheck; rationale: string | null; observations: string[] };
+type SentReport = { id: string; title: string | null; description: string | null; landmark: string | null; photoUrl: string | null; latitude: number; longitude: number; createdAt: string; analysis: Analysis | null };
+
+/** What the AI said about a photo. Advice only, and nothing is claimed when it gave no answer. */
+export function PhotoAdvice({ analysis }: { analysis: Analysis | null }) {
   const t = useTranslations('incidents');
   const category = useCategoryLabel();
-  const [photo, setPhoto] = useState<string | null>();
-  useEffect(() => {
-    let live = true;
-    apiFetch<{ incident: { reports?: Array<{ photoUrl?: string | null }> } }>(`/incidents/${row.id}`)
-      .then(({ incident }) => { if (live) setPhoto(incident.reports?.at(-1)?.photoUrl ?? null); })
-      .catch(() => { if (live) setPhoto(null); });
-    return () => { live = false; };
-  }, [row.id]);
+  if (!analysis || (analysis.photo === 'none' && !analysis.rationale && analysis.confidence === null)) return <Alert tone="neutral" title={t('aiNoneTitle')}>{t(analysis?.status === 'PENDING' ? 'aiWaiting' : 'aiNone')}</Alert>;
+  const sure = analysis.confidence === null ? null : Math.round(analysis.confidence * 100);
+  return (
+    <Alert tone={analysis.photo === 'doubt' ? 'warning' : 'neutral'} title={!analysis.category ? t('aiTitle') : sure === null ? t('aiType', { type: category(analysis.category) }) : t('aiTypeSure', { type: category(analysis.category), sure })}>
+      <span className="cq-stack" data-gap="2">
+        <span>{t(`photoSays.${analysis.photo}`)}</span>
+        {analysis.rationale && <span>{analysis.rationale}</span>}
+        {analysis.observations.length > 0 && <span className="cq-small cq-muted">{analysis.observations.join(' · ')}</span>}
+        <span className="cq-small cq-muted">{t('aiAdvice')}</span>
+      </span>
+    </Alert>
+  );
+}
+
+export function IncidentPreview({ row, now, onClose, onAssign }: { row: QueueIncident; now: number; onClose: () => void; onAssign: () => void }) {
+  const t = useTranslations('incidents');
+  const locale = useLocale();
+  const category = useCategoryLabel();
+  // Newest first. The first person to report it describes it.
+  const { data, state, reload } = useLoaded<{ incident: { reports: SentReport[] } }>(`/incidents/${row.id}`);
+  const reports = [...(data?.incident.reports ?? [])].reverse();
+  const first = reports[0];
   return (
     <Sheet open title={incidentTitle(row, category)} description={<span className="cq-row mt-1.5"><StatusBadge status={row.status} />{row.publicTrackingId}</span>} onClose={onClose}
       footer={<><ButtonLink href={`/admin/incidents/${row.id}`} variant="secondary">{t('openRecord')}</ButtonLink>{canAssign(row) && <Button type="button" onClick={onAssign}>{t('assign')}</Button>}</>}>
-      <div className="cq-stack"><CitizenPhoto url={photo} loading={photo === undefined} /><IncidentFacts row={row} now={now} /></div>
+      <div className="cq-stack" data-gap="6">
+        {state !== 'ready' && state !== 'loading' ? <ErrorState kind={state} onRetry={reload} /> : <CitizenPhoto url={first?.photoUrl} loading={state === 'loading'} />}
+        <IncidentFacts row={row} now={now} />
+        {first && <section className="cq-stack" data-gap="3">
+          <h3 className="cq-cardtitle">{t('reported')}</h3>
+          <p>{first.description || t('noWords')}</p>
+          <dl className="cq-dl">
+            {first.landmark && <div><dt>{t('landmark')}</dt><dd>{first.landmark}</dd></div>}
+            <div><dt>{t('sent')}</dt><dd>{shortDateTime(first.createdAt, locale)}</dd></div>
+            <div><dt>{t('spot')}</dt><dd>{first.latitude.toFixed(5)}, {first.longitude.toFixed(5)}</dd></div>
+            <div><dt>{t('reportId')}</dt><dd className="break-all">{first.id}</dd></div>
+          </dl>
+          <PhotoAdvice analysis={first.analysis} />
+        </section>}
+        {reports.length > 1 && <section className="cq-stack" data-gap="3"><h3 className="cq-cardtitle">{t('alsoReported')}</h3><ul className="cq-stack" data-gap="3">{reports.slice(1).map((report) => <li key={report.id}><span className="cq-strong block">{report.title}</span><span className="cq-small cq-muted">{[shortDateTime(report.createdAt, locale), report.landmark].filter(Boolean).join(', ')}</span></li>)}</ul></section>}
+      </div>
     </Sheet>
   );
 }
@@ -83,6 +117,7 @@ export function AssignSheet({ row, onClose, onDone }: { row: QueueIncident; onCl
     try {
       await apiFetch(`/incidents/${row.id}/assign-worker`, { method: 'POST', body: JSON.stringify({ workerId, reason: reason.trim(), idempotencyKey }) });
       showToast(t('done', { name: personName(workers?.find((worker) => worker.id === workerId)?.email) }));
+      workChanged();
       onDone();
     } catch (error) {
       setProblem((error as Error).message);

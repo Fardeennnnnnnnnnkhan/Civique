@@ -220,6 +220,8 @@ router.post('/:id/transition', authenticateJWT, requireRole([
   const idempotencyKey = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
   if (!Object.values(IncidentStatus).includes(target as IncidentStatus) || !idempotencyKey || idempotencyKey.length > 160) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A valid target state and idempotency key are required.' } });
+  // The people who reported it read this reason.
+  if (target === IncidentStatus.REJECTED && reason.length < 5) return res.status(400).json({ success: false, error: { code: 'REASON_REQUIRED', message: 'Write a reason of at least 5 characters. The person who reported it will read it.' } });
   try {
     const result = await prisma.$transaction(async (tx) => {
       const [actor, incident] = await Promise.all([loadPolicyActor(tx, req.user!.id), scopedIncident(tx, req.params.id)]);

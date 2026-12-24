@@ -1,96 +1,18 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
 import reportIntake from './reportIntake';
-import { IncidentStatus, Prisma, UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { createSignedMediaUrl } from '../utils/supabase';
 import { AuthenticatedRequest, authenticateJWT } from '../middleware/auth';
-import { logIncidentChange } from '../utils/audit';
-import { CLOSED_STATUSES, OFFICIAL_LINK_METERS, canLinkTo } from '../utils/duplicate';
 import { evaluateModelCanary, getActiveAiModel } from '../services/aiIntakePolicy';
 import { incidentScope } from '../utils/scope';
-import { assertTriageAccess, loadPolicyActor } from '../services/policies';
 import { citizenReport, citizenReports } from '../services/citizenReport';
-import { duplicateDistanceMeters, scoreDuplicateCandidate } from '../services/duplicateIntelligence';
 
 const router = Router();
 router.use(reportIntake);
 
 // GET /api/v1/reports
 // Fetches reports (Scoped to CITIZEN to view their own, and official roles to view all)
-router.get('/duplicate-candidates/:reportId', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const actor = await loadPolicyActor(prisma, req.user!.id);
-    if (actor.role === UserRole.CITIZEN) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Duplicate review is restricted to municipal operators.' } });
-    const report = await prisma.report.findFirst({ where: { id: req.params.reportId, incident: { is: incidentScope(actor) } }, include: { incident: true } });
-    if (!report?.incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found in your operational scope.' } });
-    const candidates = await prisma.incident.findMany({ where: { id: { not: report.incident.id }, cityId: report.incident.cityId, category: report.incident.category, status: { notIn: CLOSED_STATUSES } }, take: 100, orderBy: { createdAt: 'desc' } });
-    const scored = candidates.filter((candidate) => canLinkTo(candidate, report.incident!, OFFICIAL_LINK_METERS)).map((candidate) => {
-      const distanceMeters = duplicateDistanceMeters(report.incident!, candidate);
-      return { candidate, ...scoreDuplicateCandidate({ categoryMatch: report.incident!.category === candidate.category, distanceMeters, temporalDays: Math.abs(candidate.createdAt.getTime() - report.createdAt.getTime()) / 86400000 }) };
-    }).filter((candidate) => candidate.score >= 0.35).sort((a, b) => b.score - a.score).slice(0, 25);
-    await prisma.$transaction(async (tx) => {
-      for (const item of scored) {
-        await tx.$executeRaw`INSERT INTO duplicate_candidates (report_id,incident_id,score,band,signals,status) VALUES (${report.id}::uuid,${item.candidate.id}::uuid,${item.score}::decimal,${item.band},${JSON.stringify(item.signals)}::jsonb,'PENDING') ON CONFLICT (report_id,incident_id) DO UPDATE SET score=EXCLUDED.score,band=EXCLUDED.band,signals=EXCLUDED.signals`;
-      }
-    });
-    return res.json({ success: true, data: { reportId: report.id, candidates: scored.map(({ candidate, score, band, signals }) => ({ incidentId: candidate.id, trackingId: candidate.publicTrackingId, category: candidate.category, status: candidate.status, distanceMeters: Math.round(duplicateDistanceMeters(report.incident!, candidate)), score, band, signals })) } });
-  } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'DUPLICATE_REVIEW_UNAVAILABLE', message: error.message || 'Unable to retrieve duplicate candidates.' } }); }
-});
-
-router.post('/duplicate-candidates/:candidateId/decision', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const decision = typeof req.body.decision === 'string' ? req.body.decision.toUpperCase() : '';
-  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
-  if (!['LINK', 'NOT_DUPLICATE'].includes(decision) || reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Decision and an audit reason of at least five characters are required.' } });
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const actor = await loadPolicyActor(tx, req.user!.id);
-      const rows = await tx.$queryRaw<Array<{ id: string; report_id: string; incident_id: string; status: string }>>`SELECT id,report_id,incident_id,status FROM duplicate_candidates WHERE id=${req.params.candidateId}::uuid FOR UPDATE`;
-      const candidate = rows[0];
-      if (!candidate) throw Object.assign(new Error('Duplicate candidate not found'), { code: 'NOT_FOUND' });
-      const report = await tx.report.findUnique({ where: { id: candidate.report_id }, include: { incident: true } });
-      const target = await tx.incident.findUnique({ where: { id: candidate.incident_id } });
-      if (!report?.incident || !target) throw Object.assign(new Error('Duplicate candidate resources are unavailable'), { code: 'NOT_FOUND' });
-      assertTriageAccess(actor, report.incident);
-      if (candidate.status !== 'PENDING') throw Object.assign(new Error('Duplicate candidate has already been decided'), { code: 'INVALID_STATE' });
-      if (decision === 'LINK' && !canLinkTo(target, report.incident, OFFICIAL_LINK_METERS)) throw Object.assign(new Error('The two reports must have the same type and city, be within 250 metres, and the other problem must still be open.'), { code: 'INVALID_STATE' });
-      if (decision === 'LINK') {
-        await tx.report.update({ where: { id: report.id }, data: { incidentId: target.id } });
-        await tx.incident.update({ where: { id: target.id }, data: { reportCount: { increment: 1 } } });
-        await tx.incident.update({ where: { id: report.incident.id }, data: { reportCount: { decrement: 1 } } });
-      }
-      await tx.$executeRaw`UPDATE duplicate_candidates SET status=${decision === 'LINK' ? 'ACCEPTED' : 'REJECTED'},reviewed_by=${actor.id}::uuid,review_reason=${reason},reviewed_at=NOW() WHERE id=${candidate.id}::uuid`;
-      await tx.$executeRaw`INSERT INTO duplicate_decisions (report_id,source_incident_id,incident_id,decision,reason,actor_id) VALUES (${report.id}::uuid,${report.incident.id}::uuid,${target.id}::uuid,${decision},${reason},${actor.id}::uuid)`;
-      await logIncidentChange(tx, report.incident.id, decision === 'LINK' ? 'REPORT_LINKED_AS_DUPLICATE' : 'DUPLICATE_REJECTED', actor.id, { reportId: report.id, targetIncidentId: target.id, reason });
-      return { decision, reportId: report.id, incidentId: target.id };
-    });
-    return res.json({ success: true, data: result });
-  } catch (error: any) { return res.status(error.code === 'FORBIDDEN' ? 403 : error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID_STATE' ? 409 : 500).json({ success: false, error: { code: error.code || 'DUPLICATE_DECISION_FAILED', message: error.message } }); }
-});
-
-router.post('/duplicate-decisions/:decisionId/unlink', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
-  if (reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'An audit reason of at least five characters is required.' } });
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const actor = await loadPolicyActor(tx, req.user!.id);
-      const rows = await tx.$queryRaw<Array<{ id: string; report_id: string; source_incident_id: string; incident_id: string; decision: string }>>`SELECT id,report_id,source_incident_id,incident_id,decision FROM duplicate_decisions WHERE id=${req.params.decisionId}::uuid FOR UPDATE`;
-      const decision = rows[0];
-      if (!decision || decision.decision !== 'LINK') throw Object.assign(new Error('Only a linked duplicate can be unlinked'), { code: 'INVALID_STATE' });
-      const source = await tx.incident.findUnique({ where: { id: decision.source_incident_id } });
-      const target = await tx.incident.findUnique({ where: { id: decision.incident_id } });
-      if (!source || !target) throw Object.assign(new Error('Duplicate incidents are unavailable'), { code: 'NOT_FOUND' });
-      assertTriageAccess(actor, source);
-      await tx.report.update({ where: { id: decision.report_id }, data: { incidentId: source.id } });
-      await tx.incident.update({ where: { id: source.id }, data: { reportCount: { increment: 1 } } });
-      await tx.incident.update({ where: { id: target.id }, data: { reportCount: { decrement: 1 } } });
-      await tx.$executeRaw`UPDATE duplicate_decisions SET decision='UNLINK',reason=${reason} WHERE id=${decision.id}::uuid`;
-      await logIncidentChange(tx, source.id, 'REPORT_DUPLICATE_UNLINKED', actor.id, { reportId: decision.report_id, targetIncidentId: target.id, reason });
-      return { reportId: decision.report_id, incidentId: source.id, unlinkedFrom: target.id };
-    });
-    return res.json({ success: true, data: result });
-  } catch (error: any) { return res.status(error.code === 'FORBIDDEN' ? 403 : error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID_STATE' ? 409 : 500).json({ success: false, error: { code: error.code || 'DUPLICATE_UNLINK_FAILED', message: error.message } }); }
-});
-
 router.get('/ai-status', authenticateJWT, async (_req: AuthenticatedRequest, res: Response) => {
   const model = getActiveAiModel();
   return res.json({ success: true, data: { model, canary: evaluateModelCanary(model), guarantees: ['advisory_only', 'human_override_required_for_uncertain_results', 'submission_never_blocked_by_ai'] } });
@@ -221,6 +143,12 @@ router.post('/:id/retry-analysis', authenticateJWT, async (req: AuthenticatedReq
   }
 });
 
+/** An official can join a report to another problem, or undo that. Links sent before then still name the old problem. */
+async function movedReport(incidentId: string, userId: string) {
+  const [moved] = await prisma.$queryRaw<Array<{ id: string }>>`SELECT r.id FROM duplicate_decisions d JOIN reports r ON r.id=d.report_id WHERE ${incidentId}::uuid IN (d.source_incident_id,d.incident_id) AND d.decision<>'NOT_DUPLICATE' AND r.submitter_ref=${userId}::uuid ORDER BY d.created_at DESC LIMIT 1`;
+  return moved ? citizenReport({ id: moved.id, submitterRef: userId }, userId) : null;
+}
+
 // GET /api/v1/reports/:id
 // Fetches a single report by ID
 router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
@@ -232,7 +160,7 @@ router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Respo
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found.' } });
     // Notifications link to the problem, not to the report, so either id works.
     if (user.role === UserRole.CITIZEN) {
-      const own = await citizenReport({ submitterRef: user.id, OR: [{ id }, { incidentId: id }] }, user.id);
+      const own = await citizenReport({ submitterRef: user.id, OR: [{ id }, { incidentId: id }] }, user.id) ?? await movedReport(id, user.id);
       return own ? res.json({ success: true, report: own }) : res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found.' } });
     }
     const accessWhere: Prisma.ReportWhereInput = { incident: { is: incidentScope(actor) } };

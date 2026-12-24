@@ -134,7 +134,7 @@ async function main() {
       assert.ok(before.some((job) => /closed your report/.test((job.payload as any).line)));
       ok(await api.call(citizen, 'PATCH', '/account', { emailProgress: false }));
       const quiet = await send(citizen, third);
-      ok(await api.call(officer, 'POST', `/incidents/${quiet.incidentId}/transition`, { to: 'REJECTED', reason: 'Test', idempotencyKey: crypto.randomUUID() }));
+      ok(await api.call(officer, 'POST', `/incidents/${quiet.incidentId}/transition`, { to: 'REJECTED', reason: 'Sent as a test.', idempotencyKey: crypto.randomUUID() }));
       await drain();
       assert.equal((await jobs()).length, before.length);
       assert.ok(await api.prisma.notification.findFirst({ where: { userId: citizen.id, incidentId: quiet.incidentId } }), 'the notice inside Civique still arrives');

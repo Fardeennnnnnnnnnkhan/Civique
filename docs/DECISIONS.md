@@ -2,6 +2,31 @@
 
 ---
 
+## ADR-021: Review Tasks Are Worked Out, and Joining Moves the Whole Incident
+
+### Date
+2026-12-24
+
+### Decision
+- The inbox is worked out from incidents on each request: type to confirm, possible same problem, repair to check, not fixed, and no answer. It does not use the `review_tasks` table. A repair is not listed while its AI check is still running.
+- Joining works on incidents, not single reports. All reports and photos move to the open incident, and the empty one becomes `DUPLICATE` with no reports. Both sides are locked, audited and written to the timeline.
+- Undo returns them, restores the earlier status, and asks the question again. It is refused when the open incident was itself joined later.
+- Both incidents must be in the official's own area. The inbox asks about problems within 150 m; the comparison page looks up to 250 m.
+- The queue uses pages instead of a cursor, because officials need totals, sorting by any column, and a jump back.
+
+### Reason
+A stored task list can disagree with the incident it is about. Linking one report used to leave an empty incident open, which then counted as work.
+
+### Alternatives Considered
+- Writing tasks when events happen: rejected for now, because every path that changes an incident would have to keep them right.
+- Joining automatically: rejected. A person decides, always with a reason.
+
+### Consequences
+- With 20,000 synthetic incidents, the task list took about 0.45 s for a whole city. If an area grows well past that, store the possible pairs.
+- `review_tasks` is unused and can be dropped in a later migration.
+
+---
+
 ## ADR-020: When a Problem Is Public, and What a Place Reveals
 
 ### Date

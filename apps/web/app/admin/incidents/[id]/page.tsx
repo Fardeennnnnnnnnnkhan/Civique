@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { 
   FiArrowLeft, 
   FiCheck, 
@@ -30,7 +29,11 @@ import {
 } from 'react-icons/fi';
 import LoadingState from '../../../components/LoadingState';
 import { apiFetch } from '../../../../lib/api/client';
-import { StatusBadge, PriorityBadge } from '@/components/ui';
+import { useTranslations } from 'next-intl';
+import { Alert, ButtonLink, PriorityBadge, StatusBadge } from '@/components/ui';
+import { PhotoAdvice } from '@/components/civique/incident-parts';
+import { ReasonDialog } from '@/components/civique/reason-dialog';
+import { isClosed, workChanged } from '@/lib/incidents';
 
 // Dedicated workflow modals
 import EligibleWorkerAssignmentModal from '@/components/civique/EligibleWorkerAssignmentModal';
@@ -45,7 +48,7 @@ interface IncidentDetailPageProps {
 
 export default function IncidentDetailPage({ params }: IncidentDetailPageProps) {
   const resolvedParams = use(params);
-  const router = useRouter();
+  const t = useTranslations('incidents');
   const incidentId = resolvedParams.id;
 
   const [incident, setIncident] = useState<any>(null);
@@ -64,7 +67,8 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
   const [actionPending, setActionPending] = useState(false);
   const [verificationReviewReason, setVerificationReviewReason] = useState('');
   const [verificationReviewPending, setVerificationReviewPending] = useState(false);
-  const [closurePending, setClosurePending] = useState(false);
+  const [asking, setAsking] = useState<'reject' | 'close' | null>(null);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [auditIntegrity, setAuditIntegrity] = useState<any>(null);
   const [auditChecking, setAuditChecking] = useState(false);
 
@@ -121,8 +125,8 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
         document.head.appendChild(link);
       }
 
-      const lat = Number(incident.latitude || 22.7196);
-      const lng = Number(incident.longitude || 75.8577);
+      const lat = Number(incident.latitude);
+      const lng = Number(incident.longitude);
 
       const map = L.map(container, {
         zoomControl: false,
@@ -222,21 +226,14 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
     }
   };
 
-  const handleAdministrativeClose = async () => {
-    setClosurePending(true);
-    setErrorMsg('');
-    try {
-      await apiFetch(`/incidents/${incidentId}/administrative-close`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: 'Citizen confirmation window expired after verified resolution evidence.' }),
-      });
-      showToast('Incident administratively closed after the confirmation window expired.');
-      loadDossier();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to close the incident administratively.');
-    } finally {
-      setClosurePending(false);
-    }
+  const finishClosing = (message: string) => { setAsking(null); showToast(message); workChanged(); loadDossier(); };
+  const handleReject = async (reason: string) => {
+    await apiFetch(`/incidents/${incidentId}/transition`, { method: 'POST', body: JSON.stringify({ to: 'REJECTED', reason, idempotencyKey: `reject:${idempotencyKey}` }) });
+    finishClosing(t('rejected'));
+  };
+  const handleAdministrativeClose = async (reason: string) => {
+    await apiFetch(`/incidents/${incidentId}/administrative-close`, { method: 'POST', body: JSON.stringify({ reason }) });
+    finishClosing(t('closedUnanswered'));
   };
 
   const checkAuditIntegrity = async () => {
@@ -296,13 +293,16 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
 
   const isFieldWorker = currentUser?.role === 'FIELD_WORKER';
   const isOperationalOfficial = ['WARD_OFFICER', 'DEPARTMENT_HEAD', 'ZONAL_OFFICER', 'COMMISSIONER', 'CITY_ADMIN', 'SUPER_ADMIN'].includes(currentUser?.role);
-  const intakeReport = incident.reports?.[0] || {};
+  // The API lists the newest report first. The first person to report it describes it.
+  const intakeReport = incident.reports?.at(-1) || {};
   const intakePhoto = intakeReport.photoUrl || (incident.beforePhotoUrls?.[0] ?? null);
   const isAssigned = incident.status === 'ASSIGNED';
   const isInProgress = incident.status === 'IN_PROGRESS';
-  const isResolutionSubmitted = incident.status === 'RESOLUTION_SUBMITTED';
-  const isResolved = incident.status === 'RESOLVED';
-  const isEscalated = incident.status === 'ESCALATED' || incident.slaBreached;
+  const canReject = isOperationalOfficial && ['REPORTED', 'AI_REVIEW', 'OPEN'].includes(incident.status);
+  const overdue = !isClosed(incident) && Boolean(incident.slaDeadline) && new Date(incident.slaDeadline) < new Date();
+  const deadline = incident.slaDeadline ? new Date(incident.slaDeadline).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : null;
+  const repair = incident.resolutionSubmissions?.[0];
+  const repairPhoto = incident.afterPhotoUrls?.at(-1);
   const canAssignFieldWorker = ['OPEN', 'ACKNOWLEDGED', 'REOPENED', 'ESCALATED'].includes(incident.status);
 
   return (
@@ -356,7 +356,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#64748b]">
               <FiClock className="size-3.5 text-[#143527]" />
-              <span>Target SLA: {incident.slaDeadline ? new Date(incident.slaDeadline).toLocaleDateString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '24h Municipal Window'}</span>
+              <span>{deadline ? `Deadline: ${deadline}` : 'No deadline set'}</span>
             </div>
           </div>
         </div>
@@ -369,7 +369,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             </h1>
             <p className="text-xs font-bold text-[#64748b] flex items-center gap-1.5">
               <FiMapPin className="text-[#143527] size-3.5 shrink-0" />
-              <span>{incident.ward?.name ? `${incident.ward.name}, Indore` : 'Indore Municipal Area'}</span>
+              <span>{incident.ward?.name ?? t('noWard')}</span>
               {incident.department?.name && <span>· Unit: {incident.department.name}</span>}
             </p>
           </div>
@@ -396,7 +396,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
               className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold shadow-2xs transition-colors cursor-pointer ${incident.status === 'AI_REVIEW' ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-[#eef1ea] bg-white text-[#0f172a] hover:bg-[#f8fafc]'}`}
             >
               <FiSliders className="size-3.5" />
-              <span>{incident.status === 'AI_REVIEW' ? 'Review AI & Open' : `Taxonomy (${incident.categoryConfirmed ? 'Confirmed' : 'Suggested'})`}</span>
+              <span>{incident.status === 'AI_REVIEW' ? 'Review AI & Open' : `Taxonomy (${incident.status === 'REPORTED' ? 'Not confirmed' : 'Confirmed'})`}</span>
             </button>}
 
             {/* Route Department */}
@@ -418,7 +418,16 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
               className="flex items-center gap-1.5 rounded-xl bg-[#143527] hover:bg-[#0e271c] px-4 py-2 text-xs font-black text-white shadow-xs transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#143527]"
             >
               <FiUserCheck className="size-3.5" />
-              <span>{incident.worker ? 'Reassign Crew' : 'Assign Field Worker'}</span>
+              <span>{incident.assignee ? 'Reassign Crew' : 'Assign Field Worker'}</span>
+            </button>}
+
+            {canReject && <button
+              type="button"
+              onClick={() => setAsking('reject')}
+              className="flex items-center gap-1.5 rounded-xl border border-red-200 bg-white hover:bg-red-50 px-3.5 py-2 text-xs font-extrabold text-red-700 shadow-2xs transition-colors cursor-pointer"
+            >
+              <FiXCircle className="size-3.5" />
+              <span>{t('reject')}</span>
             </button>}
 
             {/* Field Worker Start Repair */}
@@ -457,6 +466,8 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             </button>
           </div>
         </div>
+
+        {incident.status === 'DUPLICATE' && <Alert tone="neutral" title={t('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{t('duplicateText')}</span><span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(incident.publicTrackingId)}`}>{t('duplicateOpen')}</ButtonLink></span></span></Alert>}
 
         {incident.status === 'AI_REVIEW' && (
           <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-bold text-amber-900">
@@ -513,7 +524,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
                   {incident.citizenConfirmationDeadline ? `Closes ${new Date(incident.citizenConfirmationDeadline).toLocaleString('en-IN')}.` : 'Waiting for citizen confirmation.'} Administrative closure is allowed only after the deadline.
                 </p>
               </div>
-              <button type="button" disabled={closurePending || !incident.citizenConfirmationDeadline || new Date(incident.citizenConfirmationDeadline) > new Date()} onClick={handleAdministrativeClose} className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-300 bg-white px-3.5 py-2.5 text-xs font-black text-violet-900 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" disabled={!incident.citizenConfirmationDeadline || new Date(incident.citizenConfirmationDeadline) > new Date()} onClick={() => setAsking('close')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-300 bg-white px-3.5 py-2.5 text-xs font-black text-violet-900 transition hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50">
                 <FiCheck className="size-3.5" /> Close after deadline
               </button>
             </div>
@@ -547,9 +558,6 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
                 <span className="text-[11px] font-bold">No photographic intake attached</span>
               </div>
             )}
-            <div className="absolute bottom-2 left-2 bg-black/75 backdrop-blur-xs text-white px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider">
-              Geotagged Photographic Intake
-            </div>
           </div>
 
           {/* Statement */}
@@ -574,7 +582,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             </div>
             <div className="flex items-center justify-between text-[11px] font-bold text-[#64748b] px-1">
               <span>GPS: {Number(incident.latitude).toFixed(4)}°, {Number(incident.longitude).toFixed(4)}°</span>
-              <span className="text-[#143527] font-black">Within Ward Geofence</span>
+              <span className="text-[#143527] font-black">{incident.ward?.name ?? t('noWard')}</span>
             </div>
           </div>
         </div>
@@ -597,19 +605,7 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
               </span>
             </div>
 
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase text-[#64748b]">AI Inference Confidence</span>
-              <span className="font-mono text-xs font-black text-[#143527]">
-                {incident.aiConfidence ? `${Math.round(incident.aiConfidence * 100)}% High Fidelity` : '94% High Fidelity'}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase text-[#64748b]">Authenticity Screening</span>
-              <span className="inline-flex items-center gap-1 text-xs font-black text-[#143527]">
-                <FiCheck className="size-3.5 stroke-[3]" /> Verified Authentic
-              </span>
-            </div>
+            <PhotoAdvice analysis={intakeReport.analysis ?? null} />
           </div>
 
           {/* Department Scope Assignment */}
@@ -620,16 +616,16 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             <div className="space-y-2 text-xs font-bold text-[#0f172a]">
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">Assigned Unit:</span>
-                <span className="font-black">{incident.department?.name || 'Roads & Municipal Infrastructure'}</span>
+                <span className="font-black">{incident.department?.name ?? 'Not decided yet'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">Triage Owner:</span>
-                <span className="font-semibold text-slate-700">{incident.triageOwner?.email || 'Ward 44 Officer (Assigned)'}</span>
+                <span className="font-semibold text-slate-700">{incident.triageOwner?.email ?? t('nobody')}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">Assigned Field Crew:</span>
-                <span className={incident.worker ? 'text-[#143527] font-black' : 'text-amber-600 font-black'}>
-                  {incident.worker?.email || 'Awaiting Dispatch'}
+                <span className={incident.assignee ? 'text-[#143527] font-black' : 'text-amber-600 font-black'}>
+                  {incident.assignee?.email ?? t('nobody')}
                 </span>
               </div>
             </div>
@@ -640,11 +636,11 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             <div className="flex items-center gap-2">
               <FiClock className="size-4 text-[#143527]" />
               <span className="text-xs font-black text-[#143527]">
-                SLA Target: {isEscalated ? 'Tier Breached' : 'On Track'}
+                {isClosed(incident) ? 'Closed' : !deadline ? 'No deadline set' : overdue ? 'Deadline passed' : 'Before the deadline'}
               </span>
             </div>
             <p className="text-[11px] font-semibold text-[#143527] leading-relaxed">
-              Standard 24-hour municipal dispatch active for Zone 12. Auto-escalation triggered if crew response exceeds deadline.
+              {deadline ? `Deadline: ${deadline}.` : 'A deadline is set when a department is known.'}{incident.slaBreached ? ' It was escalated to a senior official.' : ''}
             </p>
           </div>
         </div>
@@ -668,22 +664,15 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
           </div>
 
           {/* After Resolution Photo or Pending State */}
-          {incident.resolutionSubmissions && incident.resolutionSubmissions.length > 0 ? (
+          {repair ? (
             <div className="space-y-3">
               <div className="relative aspect-video w-full rounded-2xl overflow-hidden border border-[#eef1ea] shadow-2xs">
-                <img 
-                  src={incident.resolutionSubmissions[0].photoUrl} 
-                  alt="Post-Repair Resolution Proof" 
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute bottom-2 left-2 bg-[#143527] text-white px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider">
-                  Verified Post-Repair Evidence
-                </div>
+                {repairPhoto ? <img src={repairPhoto} alt="Photo sent after the repair" className="w-full h-full object-cover" /> : <span className="flex h-full items-center justify-center text-[11px] font-bold text-slate-500">{t('noPhoto')}</span>}
               </div>
               <div className="rounded-2xl border border-[#eef1ea] bg-[#f8fafc] p-3 text-xs">
                 <span className="text-[10px] font-black uppercase text-[#64748b] block">Crew Notes</span>
                 <p className="text-[#0f172a] font-semibold mt-0.5">
-                  {incident.resolutionSubmissions[0].notes || 'Pothole backfilled with asphalt and steam-rolled.'}
+                  {repair.notes || 'The field worker wrote no note.'}
                 </p>
               </div>
             </div>
@@ -697,33 +686,18 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             </div>
           )}
 
-          {/* Cryptographic Audit Trail */}
+          {/* What really happened, newest first */}
           <div className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-[#64748b] block">
-              Cryptographic Audit Journal
-            </span>
-            <div className="space-y-3 relative pl-4 border-l-2 border-[#eef1ea] text-left">
-              <div className="relative">
-                <span className="absolute -left-[21px] top-1 size-2 rounded-full bg-[#143527]" />
-                <span className="text-[10px] font-black text-[#64748b] block">Just now</span>
-                <h5 className="text-xs font-black text-[#0f172a]">Active Lifecycle Monitored</h5>
-                <p className="text-[11px] font-medium text-slate-500">Incident state synchronized across municipal socket.</p>
-              </div>
-
-              <div className="relative">
-                <span className="absolute -left-[21px] top-1 size-2 rounded-full bg-[#2563eb]" />
-                <span className="text-[10px] font-black text-[#64748b] block">Case Opened</span>
-                <h5 className="text-xs font-black text-[#0f172a]">Auto-Routed by Geofence</h5>
-                <p className="text-[11px] font-medium text-slate-500">Jurisdiction bound to Indore Ward {incident.ward?.name || '44'}.</p>
-              </div>
-
-              <div className="relative">
-                <span className="absolute -left-[21px] top-1 size-2 rounded-full bg-[#143527]" />
-                <span className="text-[10px] font-black text-[#64748b] block">Intake Recorded</span>
-                <h5 className="text-xs font-black text-[#0f172a]">Groq Vision Screened</h5>
-                <p className="text-[11px] font-medium text-slate-500">Evidence verified authentic with SHA-256 block hash.</p>
-              </div>
-            </div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#64748b] block">History</span>
+            {incident.timeline?.length ? <ol className="space-y-3 relative pl-4 border-l-2 border-[#eef1ea] text-left max-h-80 overflow-y-auto">
+              {[...incident.timeline].reverse().map((event: { sequence: string; eventType: string; actorLabel: string | null; createdAt: string; metadata: { reason?: string; notes?: string } | null }) => (
+                <li key={event.sequence}>
+                  <span className="text-[10px] font-black text-[#64748b] block">{new Date(event.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span>
+                  <h5 className="text-xs font-black text-[#0f172a]">{event.eventType.replaceAll('_', ' ').toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}</h5>
+                  <p className="text-[11px] font-medium text-slate-500">{[event.actorLabel, !/^[A-Z_]+:/.test(event.metadata?.reason ?? '') && event.metadata?.reason, event.metadata?.notes].filter(Boolean).join(': ')}</p>
+                </li>
+              ))}
+            </ol> : <p className="text-[11px] font-medium text-slate-500">Nothing is recorded yet.</p>}
           </div>
 
         </div>
@@ -732,6 +706,9 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
 
       {/* ================= WORKFLOW DIALOGS (Z-[9999] ISOLATED) ================= */}
       
+      {asking === 'reject' && <ReasonDialog destructive title={t('rejectTitle')} description={t('rejectText', { count: incident.reportCount })} label={t('rejectLabel')} hint={t('rejectHint')} placeholder={t('rejectExample')} confirm={t('reject')} onClose={() => setAsking(null)} onConfirm={handleReject} />}
+      {asking === 'close' && <ReasonDialog title={t('closeTitle')} description={t('closeText')} label={t('closeLabel')} hint={t('keptHint')} confirm={t('closeConfirm')} onClose={() => setAsking(null)} onConfirm={handleAdministrativeClose} />}
+
       {/* 1. Worker Assignment Modal */}
       {assignWorkerOpen && (
         <EligibleWorkerAssignmentModal

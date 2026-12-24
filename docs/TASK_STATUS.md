@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 4 — Public site and live map (branch `rebuild/ui-first`)
+UI-first rebuild, Module 5 — Official workspace (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 and 4. All three design batches are approved. Module 5 has not started.
+**Waiting for:** the user's review of Modules 3, 4 and 5. All three design batches are approved. Module 6 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -21,7 +21,7 @@ UI-first rebuild, Module 4 — Public site and live map (branch `rebuild/ui-firs
 - [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
 - [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
 - [x] Design batch 3 approved on 2026-12-23, including 3-day invitations, fixed roles for the pilot, and late work staying with its field worker.
-- [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), `/admin/incidents/[id]` ("94% High Fidelity"), and possibly others.
+- [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), and possibly others.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
 - [ ] `/admin/geography` and `/admin/analytics` scroll sideways on phones. Fix in Modules 10 and 11.
@@ -77,10 +77,24 @@ Removed from the old map because it was not true: "24h Municipal Dispatch", clai
 
 Follow-ups: the design of `/accountability` (Module 11, it only got the menu); acknowledging, assigning and worker changes are not sent live, so the map reads again every minute; `/assets/:id` lists linked incident ids (switched off for now).
 
+### Module 5 — Official workspace (built, waiting for review)
+
+- [x] Dashboard, one incident queue, review-task inbox (`/admin/reviews`) and duplicate review (`/admin/duplicates`), in English and Hindi, with real data.
+- [x] The queue does search, filters, sorting, paging and export on the server. The old `/admin/reports` page is part of it and forwards to it.
+- [x] Each role sees only its own area: lists, counts, export, one record, duplicate matches and live update rooms. An official without an area sees nothing.
+- [x] Joining two reports of one problem moves everything to the open incident and closes the empty one as a duplicate. It can be undone. See ADR-021.
+- [x] Closing without a repair asks for a reason, which the citizen reads. The API refuses fewer than 5 characters.
+- [x] `/admin/incidents/[id]` keeps its buttons and sections and shows only real data. Its full redesign is Module 6.
+- [x] `npm run test:integration:workspace`. The older reporting suite expected an exact distance where Module 4 gives one from the public place; its expectation is corrected.
+
+Shown differently from the old pages: the queue lists incidents, and the reports of each are in its preview; a duplicate match says "very likely" or "possible" instead of a score in percent.
+
+Follow-ups: `GET /reports` still returns officials an unlimited list with citizen names and phone numbers, and no page uses it now; the top-bar search reads only 100 incidents; `/admin/incidents/[id]` is English only until Module 6; a burst of live notices can cover a dialog's buttons on a phone (Module 8).
+
 ### Found while building Module 4
 
 - [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
-- [ ] `/admin/incidents/[id]` shows an invented "Ward 44 Officer (Assigned)" when nobody owns the incident (Module 5).
+- [x] `/admin/incidents/[id]` showed an invented "Ward 44 Officer (Assigned)" when nobody owns the incident. Fixed in Module 5.
 
 ### Found while restoring the report page
 

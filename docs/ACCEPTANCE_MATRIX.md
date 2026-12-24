@@ -125,6 +125,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Screen reader, real phone, live AI, real email | NOT TESTED |
 
+## Rebuild Module 5 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:workspace` | PASS: own area only for each role, denials, filters, export, task list, join, undo, reason for closing |
+| Access, accounts, reporting, tracking, public, m5, m16, m17, workflow, realtime, queue and classification suites | PASS |
+| Golden flow | FAILS as before at 3 scenarios: routing, assignment and AI verification are not audited (Modules 6 and 8) |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 130 errors in older pages, including `/admin/incidents/[id]`. None in the rebuilt pages |
+| Browser: dashboard, queue, preview, tasks, comparison and look-up in English and Hindi; paging, filters, export, join, undo, different, close without repair in English | PASS, no console errors. Main pages at 360, 768 and 1440px; preview, look-up and incident record at 360 and 1440px |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Department head and zonal officer in a browser, screen reader, real phone, live AI, real email | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

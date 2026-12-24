@@ -37,7 +37,7 @@ export default function MyReportsPage() {
   const [rows, setRows] = useState<ReportSummary[]>([]), [state, setState] = useState<LoadState>('loading'), [view, setView] = useState<View>('all');
   const role = user?.role;
   const load = useCallback(() => apiFetch<{ reports: ReportSummary[] }>('/reports').then((data) => { setRows(data.reports); setState('ready'); }).catch(() => setState('error')), []);
-  useEffect(() => { if (role === 'CITIZEN') void load(); else if (role) router.replace(role === 'FIELD_WORKER' ? '/admin/worker' : '/admin/reports'); }, [role, load, router]);
+  useEffect(() => { if (role === 'CITIZEN') void load(); else if (role) router.replace(role === 'FIELD_WORKER' ? '/admin/worker' : '/admin/incidents'); }, [role, load, router]);
 
   const title = (row: ReportSummary) => <Link className="cq-rowtitle" href={`/report/${row.id}`} onClick={(event) => event.stopPropagation()}>{incidentTitle(row, category)}</Link>;
   const report = <ButtonLink href="/report" icon={FiCamera}>{home('report')}</ButtonLink>;

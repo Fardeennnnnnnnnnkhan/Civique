@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 4 — Public site and live map. Modules 3 and 4 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 5 is next.
+- **Current module:** Module 5 — Official workspace. Modules 3, 4 and 5 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 6 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -81,6 +81,10 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## API Decisions
 
+- Review tasks are worked out from the current state of incidents by `services/api/src/services/reviews.ts`. Nothing writes to the `review_tasks` table (ADR-021).
+- The official queue (`/incidents/admin-queue`, `/admin-queue/export`, `/overview`) is page based and shares one filter, `queueFilter` in `officialQueue.ts`. Add a filter there, never in one endpoint only.
+- `incidentScope(user)` denies by default. Live rooms follow it too (`canJoinRoom` in `utils/socket.ts`).
+- Duplicates are joined through `/reviews/duplicates/...`. The older `/reports/duplicate-*` routes are gone.
 - What a citizen may know about a report comes only from `services/api/src/services/citizenReport.ts`, for guests and accounts alike. Do not return incident rows to citizens.
 - A deleted citizen account keeps an empty `users` row, because decisions and the audit chain refer to its id.
 

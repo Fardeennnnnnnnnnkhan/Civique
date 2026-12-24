@@ -161,7 +161,12 @@ async function main() {
     await check('nearby problems are offered without exact places, by type and distance', async () => {
       const ask = async (change: object) => (await api.call(null, 'POST', '/reports/nearby', { category: 'POTHOLE', latitude: near.lat, longitude: near.lng, ...change })).body.data.incidents;
       const [offer] = await ask({});
-      assert.deepEqual(offer, { id: guest.incidentId, trackingId: guest.trackingId, category: 'POTHOLE', status: 'OPEN', withinMeters: 50, reportCount: 1 });
+      // Measured from the public place, which is deliberately not the exact one.
+      const { approximateCoordinate } = await import('../../services/api/src/utils/publicIncident');
+      const { getDistanceInMeters } = await import('../../services/api/src/utils/duplicate');
+      const place = await incident(guest.incidentId);
+      const withinMeters = Math.max(50, Math.ceil(getDistanceInMeters(near.lat, near.lng, approximateCoordinate(place.latitude), approximateCoordinate(place.longitude)) / 50) * 50);
+      assert.deepEqual(offer, { id: guest.incidentId, trackingId: guest.trackingId, category: 'POTHOLE', status: 'OPEN', withinMeters, reportCount: 1 });
       assert.equal((await ask({ category: 'GARBAGE' })).length, 0);
       assert.equal((await ask({ latitude: first.lat + 0.002 })).length, 0);
     });
