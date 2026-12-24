@@ -257,6 +257,7 @@ model Report {
   aiAnalyses  AiAnalysis[]
   timelineEvents IncidentTimelineEvent[]
   access      ReportAccess?
+  resolutionDecisions ResolutionDecision[]
 
   @@index([incidentId])
   @@index([createdAt])
@@ -663,13 +664,17 @@ model IncidentTimelineEvent {
 model ResolutionDecision {
   id             String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   incidentId     String                   @map("incident_id") @db.Uuid
-  citizenId      String                   @map("citizen_id") @db.Uuid
+  citizenId      String?                  @map("citizen_id") @db.Uuid
+  reportId       String?                  @map("report_id") @db.Uuid
+  category       String?
+  photoPath      String?                  @map("photo_path")
   action         ResolutionDecisionAction
   notes          String?
   idempotencyKey String                   @unique @map("idempotency_key")
   createdAt      DateTime                 @default(now()) @map("created_at")
   incident       Incident                 @relation(fields: [incidentId], references: [id], onDelete: Cascade)
-  citizen        User                     @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  citizen        User?                    @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  report         Report?                  @relation(fields: [reportId], references: [id], onDelete: SetNull)
 
   @@index([incidentId, createdAt])
   @@map("resolution_decisions")

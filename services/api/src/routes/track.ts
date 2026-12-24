@@ -2,7 +2,9 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../db';
+import { ANSWERS, answerStatus, optionalPhoto, saveAnswer } from '../services/citizenAnswer';
 import { citizenReport } from '../services/citizenReport';
+import { broadcastIncident } from '../utils/socket';
 import { matchesSecretCode } from '../services/reportAccess';
 
 const router = Router();
@@ -47,6 +49,21 @@ router.post('/email', emailChanges, wrongAnswers, wrongAnswersForOneReport, asyn
     await prisma.reportAccess.update({ where: { reportId: id }, data: { contactEmail: email.data || null } });
     return res.json({ success: true, data: { emailUpdates: Boolean(email.data) } });
   } catch (error) { return next(error); }
+});
+
+/** A guest says if the repair is good, or asks to open a closed problem again. */
+router.post('/answer', optionalPhoto, wrongAnswers, wrongAnswersForOneReport, async (req, res, next) => {
+  try {
+    const answer = z.object({ action: z.enum(ANSWERS), category: z.string().trim().optional(), notes: z.string().trim().max(1000).optional(), idempotencyKey: z.string().uuid() }).safeParse(req.body);
+    if (!answer.success) return res.status(400).json(limited('VALIDATION_ERROR', 'Reload the page and answer again.'));
+    const id = await openWithCode(req.body);
+    const report = id ? await prisma.report.findUnique({ where: { id }, select: { incidentId: true } }) : null;
+    if (!id || !report?.incidentId) return res.status(404).json(notFound);
+    const { action, category, notes, idempotencyKey } = answer.data;
+    const incident = await saveAnswer({ who: { reportId: id }, incidentId: report.incidentId, kind: action, category: category || null, words: notes ?? '', photo: req.file, key: idempotencyKey });
+    void broadcastIncident('incident:updated', incident);
+    return res.json({ success: true, data: { saved: true } });
+  } catch (error: any) { return error.code && answerStatus(error.code) < 500 ? res.status(answerStatus(error.code)).json(limited(error.code, error.message)) : next(error); }
 });
 
 export default router;

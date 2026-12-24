@@ -1,5 +1,6 @@
+import { randomUUID } from 'crypto';
 import { Router, Response } from 'express';
-import { IncidentStatus, UserRole } from '@prisma/client';
+import { IncidentStatus, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
 import { assertTriageAccess, loadPolicyActor } from '../services/policies';
@@ -11,10 +12,13 @@ import { broadcastIncident } from '../utils/socket';
 import { logIncidentChange } from '../utils/audit';
 import { assertGenericTransitionAllowed, transitionIncident } from '../services/incidentTransitions';
 import { incidentScope } from '../utils/scope';
-import { canAdministrativeClose, isWithinAppealWindow } from '../services/resolutionVerificationPolicy';
+import { answerStatus, optionalPhoto, saveAnswer } from '../services/citizenAnswer';
+import { repairCheck } from '../services/repairCheck';
+import { canAdministrativeClose } from '../services/resolutionVerificationPolicy';
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const OFFICIALS = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
 function errorStatus(error: any) { return error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : ['INVALID_STATE', 'INVALID_STATE_TRANSITION', 'DEDICATED_COMMAND_REQUIRED'].includes(error.code) ? 409 : 500; }
 /** The public map follows at once. A failed broadcast is logged there and never undoes the change. */
 const live = (incident: { id: string }) => { void broadcastIncident('incident:updated', incident); };
@@ -187,32 +191,27 @@ router.post('/:id/:command(hold|resume)', authenticateJWT, requireRole([UserRole
   } catch (error: any) { return res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
 });
 
-router.post('/:id/confirm-resolution', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const action = req.body.action === 'CONFIRM' || req.body.action === 'DISPUTE' ? req.body.action : null;
-  const notes = typeof req.body.notes === 'string' ? req.body.notes.trim() : '';
-  const key = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
-  if (!action || !key || (action === 'DISPUTE' && notes.length < 5)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Action, idempotency key, and dispute notes are required.' } });
+/** An account holder says if the repair is good, or asks to open a closed problem again. Guests use /reports/track/answer. */
+const answerRoute = (appeal: boolean) => async (req: AuthenticatedRequest, res: Response) => {
+  if (req.user!.role !== UserRole.CITIZEN) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only people who reported it can answer.' } });
+  const action = appeal ? 'APPEAL' : req.body.action === 'CONFIRM' || req.body.action === 'DISPUTE' ? req.body.action as 'CONFIRM' | 'DISPUTE' : null;
+  if (!action || !uuid.test(req.params.id)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Say if it is fixed or not.' } });
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   try {
-    const result = await prisma.$transaction(async (tx) => {
-      const priors = await tx.$queryRaw<Array<{ incident_id: string; citizen_id: string }>>`SELECT incident_id,citizen_id FROM resolution_decisions WHERE idempotency_key=${key}`;
-      if (priors[0] && (priors[0].citizen_id !== req.user!.id || priors[0].incident_id !== req.params.id)) throw Object.assign(new Error('Idempotency key belongs to another decision'), { code: 'FORBIDDEN' });
-      if (priors[0]) return tx.incident.findUniqueOrThrow({ where: { id: priors[0].incident_id } });
-      const incident = await tx.incident.findFirst({ where: { id: req.params.id, reports: { some: { submitterRef: req.user!.id } } } });
-      if (!incident) throw Object.assign(new Error('Incident not found or not owned by citizen'), { code: 'NOT_FOUND' });
-      if (req.user!.role !== UserRole.CITIZEN) throw Object.assign(new Error('Citizen ownership required'), { code: 'FORBIDDEN' });
-      if (incident.status !== IncidentStatus.CITIZEN_CONFIRMATION) throw Object.assign(new Error('Incident is not awaiting citizen confirmation'), { code: 'INVALID_STATE' });
-      await tx.$executeRaw`INSERT INTO resolution_decisions (incident_id,citizen_id,action,notes,idempotency_key) VALUES (${incident.id}::uuid,${req.user!.id}::uuid,${action}::"ResolutionDecisionAction",${notes || null},${key})`;
-      const status = action === 'CONFIRM' ? IncidentStatus.RESOLVED : IncidentStatus.REOPENED;
-      const updated = await tx.incident.update({ where: { id: incident.id }, data: { status, resolvedAt: action === 'CONFIRM' ? new Date() : null } });
-      await tx.$executeRaw`UPDATE incidents SET citizen_confirmation_deadline=NULL WHERE id=${incident.id}::uuid`;
-      const eventType = action === 'CONFIRM' ? 'CITIZEN_CONFIRMED' : 'CITIZEN_DISPUTED';
-      await logIncidentChange(tx, incident.id, eventType, req.user!.id, { notes, newStatus: status });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType, state: status, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen', metadata: { notes }, correlationId: `citizen-decision:${key}` });
-      return updated;
-    }, { maxWait: 15000, timeout: 30000 });
-    live(result);
-    res.json({ success: true, data: { incident: result } });
-  } catch (error: any) { res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
+    const incident = await saveAnswer({ who: { accountId: req.user!.id }, incidentId: req.params.id, kind: action, category: text(req.body.category) || null, words: text(appeal ? req.body.reason ?? req.body.notes : req.body.notes), photo: req.file, key: text(req.body.idempotencyKey) || (appeal ? `appeal:${randomUUID()}` : '') });
+    live(incident);
+    return res.json({ success: true, data: { incident: { id: incident.id, status: incident.status } } });
+  } catch (error: any) { return res.status(answerStatus(error.code)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.code ? error.message : 'Your answer could not be saved. Try again.' } }); }
+};
+router.post('/:id/confirm-resolution', authenticateJWT, optionalPhoto, answerRoute(false));
+router.post('/:id/appeal', authenticateJWT, optionalPhoto, answerRoute(true));
+
+/** What an official needs to judge the newest repair: both photos, the checks and the AI's opinion. */
+router.get('/:id/repair-check', authenticateJWT, requireRole(OFFICIALS), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = uuid.test(req.params.id) ? await repairCheck(await loadPolicyActor(prisma, req.user!.id), req.params.id) : null;
+    return check ? res.json({ success: true, data: { check } }) : res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'No repair was found in your area.' } });
+  } catch (error) { console.error('Failed to load the repair check:', error); return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load this repair.' } }); }
 });
 
 router.get('/:id/verification', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
@@ -232,13 +231,16 @@ router.post('/:id/verification-review', authenticateJWT, requireRole([UserRole.W
   try {
     const result = await prisma.$transaction(async (tx) => {
       const actor = await loadPolicyActor(tx, req.user!.id);
+      // Two officials, or an official and the AI, may decide at the same moment.
+      if (uuid.test(req.params.id)) await tx.$queryRaw`SELECT id FROM incidents WHERE id=${req.params.id}::uuid FOR UPDATE`;
       const incident = await tx.incident.findFirst({ where: { id: req.params.id, ...incidentScope(actor) }, include: { resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1 } } });
       if (!incident) throw Object.assign(new Error('Incident not found in your scope'), { code: 'NOT_FOUND' });
+      assertTriageAccess(actor, incident);
       if (incident.status !== IncidentStatus.AI_VERIFICATION) throw Object.assign(new Error('Incident is not awaiting verification review'), { code: 'INVALID_STATE' });
       const submission = incident.resolutionSubmissions[0];
       if (!submission) throw Object.assign(new Error('Resolution evidence is missing'), { code: 'INVALID_STATE' });
       const status = outcome === 'APPROVE' ? IncidentStatus.CITIZEN_CONFIRMATION : IncidentStatus.REOPENED;
-      await tx.resolutionSubmission.update({ where: { id: submission.id }, data: { verificationStatus: outcome === 'APPROVE' ? 'VERIFIED_BY_OFFICIAL' : 'REJECTED_BY_OFFICIAL', verificationResult: { manual: true, outcome, reason, reviewedBy: actor.id }, verifiedAt: new Date() } });
+      await tx.resolutionSubmission.update({ where: { id: submission.id }, data: { verificationStatus: outcome === 'APPROVE' ? 'VERIFIED_BY_OFFICIAL' : 'REJECTED_BY_OFFICIAL', verificationResult: { ...(submission.verificationResult as Prisma.JsonObject | null), manual: true, outcome, reason, reviewedBy: actor.id }, verifiedAt: new Date() } });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { status, citizenConfirmationDeadline: outcome === 'APPROVE' ? new Date(Date.now() + 48 * 3600000) : null } });
       await logIncidentChange(tx, incident.id, outcome === 'APPROVE' ? 'RESOLUTION_OFFICIALLY_VERIFIED' : 'RESOLUTION_OFFICIALLY_REJECTED', actor.id, { submissionId: submission.id, reason, newStatus: status });
       await emitLifecycle(tx, { incidentId: incident.id, eventType: outcome === 'APPROVE' ? 'AWAITING_CITIZEN_CONFIRMATION' : 'INCIDENT_REOPENED', state: status, actorRole: actor.role, actorLabel: 'Authorized verification reviewer', metadata: { submissionId: submission.id, reason }, correlationId: 'official-verification:' + submission.id + ':' + outcome });
@@ -246,7 +248,7 @@ router.post('/:id/verification-review', authenticateJWT, requireRole([UserRole.W
     });
     live(result);
     return res.json({ success: true, data: { incident: result } });
-  } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID_STATE' ? 409 : 500).json({ success: false, error: { code: error.code || 'VERIFICATION_REVIEW_FAILED', message: error.message } }); }
+  } catch (error: any) { return res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'VERIFICATION_REVIEW_FAILED', message: error.message } }); }
 });
 
 router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
@@ -255,8 +257,11 @@ router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.
   try {
     const result = await prisma.$transaction(async (tx) => {
       const actor = await loadPolicyActor(tx, req.user!.id);
+      // Two officials, or an official and the AI, may decide at the same moment.
+      if (uuid.test(req.params.id)) await tx.$queryRaw`SELECT id FROM incidents WHERE id=${req.params.id}::uuid FOR UPDATE`;
       const incident = await tx.incident.findFirst({ where: { id: req.params.id, ...incidentScope(actor) }, include: { resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1 } } });
       if (!incident) throw Object.assign(new Error('Incident not found in your scope'), { code: 'NOT_FOUND' });
+      assertTriageAccess(actor, incident);
       if (!canAdministrativeClose({ status: incident.status, confirmationDeadline: incident.citizenConfirmationDeadline, verificationStatus: incident.resolutionSubmissions[0]?.verificationStatus })) throw Object.assign(new Error('Citizen confirmation window is still open or verified evidence is missing'), { code: 'INVALID_STATE' });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { status: IncidentStatus.RESOLVED, resolvedAt: new Date(), citizenConfirmationDeadline: null } });
       await logIncidentChange(tx, incident.id, 'ADMINISTRATIVE_CLOSURE', actor.id, { reason, appealWindowDays: 7 });
@@ -265,25 +270,7 @@ router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.
     });
     live(result);
     return res.json({ success: true, data: { incident: result } });
-  } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID_STATE' ? 409 : 500).json({ success: false, error: { code: error.code || 'ADMINISTRATIVE_CLOSE_FAILED', message: error.message } }); }
-});
-
-router.post('/:id/appeal', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
-  if (req.user!.role !== UserRole.CITIZEN || reason.length < 10) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A citizen appeal with at least ten characters is required.' } });
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const incident = await tx.incident.findFirst({ where: { id: req.params.id, status: IncidentStatus.RESOLVED, reports: { some: { submitterRef: req.user!.id } } } });
-      if (!incident) throw Object.assign(new Error('Only an owned resolved Incident can be appealed'), { code: 'NOT_FOUND' });
-      if (!isWithinAppealWindow(incident.resolvedAt)) throw Object.assign(new Error('The seven-day appeal window has expired'), { code: 'APPEAL_WINDOW_EXPIRED' });
-      const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>('INSERT INTO resolution_appeals (incident_id,citizen_id,reason) VALUES ($1::uuid,$2::uuid,$3) RETURNING id', incident.id, req.user!.id, reason);
-      const updated = await tx.incident.update({ where: { id: incident.id }, data: { status: IncidentStatus.REOPENED, resolvedAt: null, citizenConfirmationDeadline: null } });
-      await logIncidentChange(tx, incident.id, 'RESOLUTION_APPEALED', req.user!.id, { reason, appealId: rows[0]?.id, newStatus: IncidentStatus.REOPENED });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'INCIDENT_REOPENED', state: IncidentStatus.REOPENED, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen appeal', metadata: { reason, appealId: rows[0]?.id }, correlationId: 'appeal:' + rows[0]?.id });
-      return { incident: updated, appealId: rows[0]?.id };
-    });
-    return res.json({ success: true, data: result });
-  } catch (error: any) { return res.status(error.code === 'APPEAL_WINDOW_EXPIRED' ? 409 : error.code === 'NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.code || 'APPEAL_FAILED', message: error.message } }); }
+  } catch (error: any) { return res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'ADMINISTRATIVE_CLOSE_FAILED', message: error.message } }); }
 });
 
 // Idempotent command for the few administrative states without a dedicated endpoint.

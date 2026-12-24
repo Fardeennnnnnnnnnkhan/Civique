@@ -14,6 +14,7 @@ import { enqueueJob } from '../jobs/queue';
 import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
 import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { canTriage, loadPolicyActor } from '../services/policies';
+import { answerForStaff } from '../services/citizenAnswer';
 import { previewRouting } from '../services/routing';
 import { checkPlace, happenedAt, heldSecondsUntil, holdEnded } from '../services/fieldJob';
 import { withoutReporter } from '../utils/reporterPrivacy';
@@ -663,10 +664,11 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
     const workerNames = new Map((await prisma.user.findMany({ where: { id: { in: workerIds } }, select: { id: true, email: true } })).map((user) => [user.id, user.email]));
     const usual = scopedUser.role === UserRole.FIELD_WORKER ? null : (await previewRouting(prisma, incident)).department;
     const { workOrder: order, assignmentHistory: [lastPlan], resolutionSubmissions, ...facts } = incident;
+    const answer = await answerForStaff(incident.id);
     const submissions = resolutionSubmissions.map(({ latitude, longitude, ...submission }) => ({ ...submission, metersAway: latitude === null || longitude === null ? null : Math.round(duplicateDistanceMeters(incident, { latitude, longitude })) }));
     return res.json({
       success: true,
-      data: { incident: { ...facts, ...workflow, department, resolutionSubmissions: submissions,
+      data: { incident: { ...facts, ...workflow, department, answer, resolutionSubmissions: submissions,
         usualDepartment: usual ? { id: usual.id, name: usual.name } : null,
         job: order ? { ...order, heldSeconds: heldSecondsUntil(order), note: lastPlan?.reason ?? null } : null,
         appealUntil: incident.status === IncidentStatus.RESOLVED && incident.resolvedAt ? new Date(incident.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,

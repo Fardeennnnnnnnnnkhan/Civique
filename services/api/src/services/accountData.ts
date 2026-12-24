@@ -17,7 +17,7 @@ async function embedded(path: string): Promise<string> {
 export async function writeAccountCopy(userId: string, write: (part: string) => void) {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { notificationPreferences: true, resolutionDecisions: true, sessions: { where: { revokedAt: null } } } });
   const reports = await prisma.report.findMany({ where: { submitterRef: userId }, orderBy: { createdAt: 'desc' } });
-  const appeals = await prisma.$queryRaw<Array<{ reason: string; created_at: Date }>>`SELECT reason,created_at FROM resolution_appeals WHERE citizen_id=${userId}::uuid ORDER BY created_at`;
+  const appeals = await prisma.$queryRaw<Array<{ reason: string; created_at: Date; photo_path: string | null }>>`SELECT reason,created_at,photo_path FROM resolution_appeals WHERE citizen_id=${userId}::uuid ORDER BY created_at`;
   const progress = new Map((await citizenReports(userId)).map((report) => [report.id, report]));
   write(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Your Civique data</title><style>body{font:16px/1.5 sans-serif;max-width:720px;margin:32px auto;padding:0 16px}dt{font-weight:700;margin-top:8px}dd{margin:0}img{max-width:100%;margin-top:12px}section{border-top:1px solid #ccc;padding:16px 0}</style><h1>Your Civique data</h1><p>Made on ${escapeHtml(when(new Date()))}. It contains private details, so keep it safe.</p>`);
   write(`<section><h2>Your details</h2>${list([['Name', user.displayName], ['Email', user.email], ['Phone', user.phoneNumber], ['Account made', when(user.createdAt)], ['Email confirmed', when(user.emailVerifiedAt)], ['Google sign-in', user.googleSubject ? 'Linked' : 'Not linked'], ['Emails when a report moves', user.notificationPreferences?.emailProgress === false ? 'Off' : 'On'], ['Emails when we need your answer', user.notificationPreferences?.emailAction === false ? 'Off' : 'On'], ['Signed-in devices', user.sessions.map((session) => session.device ?? 'Unknown device').join(', ')]])}</section>`);
@@ -26,7 +26,11 @@ export async function writeAccountCopy(userId: string, write: (part: string) => 
     write(`<section><h2>Report ${escapeHtml(progress.get(report.id)?.trackingId)}</h2>${list([['Sent', when(report.createdAt)], ['Type', progress.get(report.id)?.category], ['Description', report.description], ['Ward', progress.get(report.id)?.ward], ['Exact place', `${report.latitude}, ${report.longitude}`], ['Landmark', report.landmark], ['Urgency', report.severity], ['Name given', report.citizenName], ['Phone given', report.citizenPhone], ...answers.map((item): [string, unknown] => [item.question ?? 'Question', item.answer]), ['Agreed to photo and location use', when(report.consentedAt)]])}${await embedded(report.photoUrl)}</section>`);
   }
   const decisions = [...user.resolutionDecisions.map((item) => [when(item.createdAt), `${item.action === 'CONFIRM' ? 'You confirmed a repair' : 'You said a repair was not good enough'}${item.notes ? `: ${item.notes}` : ''}`]), ...appeals.map((item) => [when(item.created_at), `You reopened a closed problem: ${item.reason}`])] as Array<[string, string]>;
-  if (decisions.length) write(`<section><h2>Your answers</h2>${list(decisions)}</section>`);
+  if (decisions.length) {
+    write(`<section><h2>Your answers</h2>${list(decisions)}`);
+    for (const path of [...user.resolutionDecisions.map((item) => item.photoPath), ...appeals.map((item) => item.photo_path)]) if (path) write(await embedded(path));
+    write('</section>');
+  }
   write('</html>');
 }
 

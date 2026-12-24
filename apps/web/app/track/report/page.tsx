@@ -30,7 +30,7 @@ export default function TrackedReportPage() {
   useReloadOnReturn(load);
   return (
     <Shell user={user} onLogout={() => void logout().catch(() => undefined).then(forget)}>
-      {report ? <ReportView report={report} guest back={{ label: t('title'), href: '/track' }} aside={<EmailUpdates on={Boolean(report.emailUpdates)} onChanged={load} />} />
+      {report ? <ReportView report={report} back={{ label: t('title'), href: '/track' }} onChanged={load} aside={<EmailUpdates on={Boolean(report.emailUpdates)} onChanged={load} />} />
         : failed === 'locked' ? <div className="cq-content" data-narrow><Alert tone="warning" title={t('lockedTitle')}>{t('lockedText')}</Alert></div>
         : failed ? <div className="cq-content"><Card><ErrorState onRetry={load} /></Card></div> : <ReportSkeleton />}
     </Shell>

@@ -8,13 +8,15 @@ export type SentReport = {
 };
 export type TimelineEvent = { sequence: string; eventType: string; actorRole: string | null; workerEmail: string | null; createdAt: string; metadata: { reason?: string; notes?: string; category?: string; departmentName?: string; level?: string; until?: string | null; dueAt?: string | null; administrative?: boolean } | null };
 export type Job = { status: string; assignedAt: string; startedAt: string | null; completedAt: string | null; dueAt: string | null; heldAt: string | null; holdReason: string | null; heldByRole: string | null; heldSeconds: number; note: string | null };
+/** What a person who reported it said about a repair. Never who said it. */
+export type StaffAnswer = { kind: 'CONFIRM' | 'DISPUTE' | 'APPEAL'; category: 'NOTHING_DONE' | 'DONE_BADLY' | 'CAME_BACK' | 'WRONG_PLACE' | null; words: string | null; at: string; photoUrl: string | null };
 type Place = { id: string; name: string };
 export type IncidentRecord = Omit<QueueIncident, 'title' | 'assigneeEmail'> & {
   latitude: number; longitude: number; priorityScore: number; slaBreached: boolean; resolvedAt: string | null; appealUntil: string | null; citizenConfirmationDeadline: string | null;
   department: Place | null; usualDepartment: Place | null; triageOwner: { email: string | null } | null; assignee: { id: string; email: string; role: string } | null;
   /** Newest first. */
   reports: SentReport[]; afterPhotoUrls: string[]; resolutionSubmissions: Array<{ notes: string | null; verificationStatus: string; submittedAt: string; metersAway: number | null; placeCheck: 'NEAR' | 'FAR' | 'UNKNOWN' | null; siteSafe: boolean | null }>;
-  job: Job | null; timeline: TimelineEvent[]; mayDecide: boolean;
+  answer: StaffAnswer | null; job: Job | null; timeline: TimelineEvent[]; mayDecide: boolean;
 };
 
 export type RecordState = 'review' | 'open' | 'accepted' | 'assigned' | 'repairing' | 'hold' | 'late' | 'evidence' | 'citizen' | 'noAnswer' | 'disputed' | 'resolved' | 'rejected' | 'duplicate';

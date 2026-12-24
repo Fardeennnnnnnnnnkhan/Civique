@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 7 — Field worker. Modules 3 to 7 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 8 is next.
+- **Current module:** Module 8 — Is it fixed? Modules 3 to 8 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 9 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -83,6 +83,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 - Every report the API gives to officials or field workers goes through `withoutReporter` (`services/api/src/utils/reporterPrivacy.ts`). `mayDecide` on `GET /incidents/:id` says if this official may act; the commands check it again.
 - A hold and the finish-by day live on `work_orders` (migration `20261225090000_job_plan_and_hold`, `services/fieldJob.ts`). Steps that citizens must not see use `visibility: 'OFFICIAL'` in `emitLifecycle`. See ADR-022.
+- Answers about a repair go through `services/citizenAnswer.ts` for accounts and guests alike; `services/repairCheck.ts` gathers what an official needs. The AI worker only moves an incident to `CITIZEN_CONFIRMATION`, never back. See ADR-024.
 - Field work: `apps/web/lib/worker/outbox.ts` keeps and sends every step, `lib/worker/jobs.ts` shows the job as if waiting steps had arrived, and `GET /work-orders/open` answers with everything a job needs offline. `checkPlace` in `services/fieldJob.ts` holds the 150 m rule; `lib/worker/place.ts` repeats the number for the warning. See ADR-023.
 - The record page: `lib/incident-record.ts` decides the state and next action, `components/civique/incident-sheets.tsx` holds one panel per decision.
 - Review tasks are worked out from the current state of incidents by `services/api/src/services/reviews.ts`. Nothing writes to the `review_tasks` table (ADR-021).
@@ -109,7 +110,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - ESLint blocks fixed colours and raw buttons in rebuilt pages. Remove a page from the ignore list in `apps/web/eslint.config.mjs` when it is rebuilt.
 - `lib/incidents.ts` is the shared source for queue data, deadlines and category names. The queue loads at most 500 incidents and says so when there are more.
 - Design batches live in `docs/design-system/src/batches/` and use the Module 0 components. `build.mjs` writes `<folder>/citizen/index.html`, `<folder>/operations/index.html` and `<folder>/administration/index.html`; check each with `node docs/design-system/check.mjs <folder> <screenshots> citizen` (or `operations`, `administration`). Both share the review bar in `review.jsx`.
-- Batch 2 needs backend work that does not exist yet: (done in Modules 6 and 7) hold with a reason, a finish-by date on a job and a 150 m location check; still open: a category for "not fixed" answers with an optional photo, and (done in ADR-019) priority that does not add points for citizen-chosen severity. Confirmations must not cover an open form; apply that to the web app's toasts too.
+- Batch 2 needs backend work that does not exist yet: (done in Modules 6 and 7) hold with a reason, a finish-by date on a job and a 150 m location check; (done in Module 8) a category for "not fixed" answers with an optional photo, and (done in ADR-019) priority that does not add points for citizen-chosen severity. Confirmations must not cover an open form; apply that to the web app's toasts too.
 - Batch 3 needs backend work that does not exist yet: a warning before the deadline and one notice per step without reassigning the job (today the last step hands it to the commissioner), a pause that ends on a date, hours per department, holidays, email delivery and choices per event, invitation links that last 3 days (1 minute today), handing over open jobs when access is turned off, saved settings, a health page, and an audit trail for people and settings (audit entries belong to an incident today). The sidebar gains a Deadlines page. The public figures page has no link from the public pages yet; add one in Module 11.
 - Citizens see plain status words (Accepted, Late, Fixed, Closed, Needs your answer). Officials keep the full status names.
 - Public screens name a problem by type and ward only, because public responses hold no citizen title, words, photo or exact spot.

@@ -13,7 +13,7 @@ import type { Decision, IncidentRecord, RecordState, TimelineEvent } from '@/lib
 import { incidentTitle, isClosed, personName, useCategoryLabel, useNow, useSpan, workChanged } from '@/lib/incidents';
 import { shortDate, shortDateTime } from '@/lib/locale';
 import { CitizenPhoto, Deadline, PhotoAdvice } from './incident-parts';
-import { JobSheet, PrioritySheet, RepairSheet, RouteSheet, TypeSheet } from './incident-sheets';
+import { JobSheet, PrioritySheet, RouteSheet, TypeSheet } from './incident-sheets';
 import { PairMap } from './pair-map';
 import { ReasonDialog } from './reason-dialog';
 
@@ -75,7 +75,8 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
   return (
     <div className="cq-content">
       <PageHeader crumbs={[{ label: incidents('title'), href: '/admin/incidents' }, { label: row.publicTrackingId }]} title={title} actions={<>
-        {next && <Button type="button" icon={state === 'hold' ? FiCalendar : NEXT_ICON[next]} isLoading={saving} onClick={() => run(next)}>{t(state === 'hold' ? 'next.plan' : `next.${next as 'type' | 'accept' | 'job' | 'repair' | 'close'}`)}</Button>}
+        {next === 'repair' && <ButtonLink icon={FiCamera} href={`/admin/incidents/${row.id}/repair`}>{t('next.repair')}</ButtonLink>}
+        {next && next !== 'repair' && <Button type="button" icon={state === 'hold' ? FiCalendar : NEXT_ICON[next]} isLoading={saving} onClick={() => run(next)}>{t(state === 'hold' ? 'next.plan' : `next.${next as 'type' | 'accept' | 'job' | 'close'}`)}</Button>}
         <DropdownMenu label={t('more')} trigger={<IconButton type="button" bordered icon={FiMoreHorizontal} label={t('more')} />} items={[
           ...(row.mayDecide && !isClosed(row) ? [
             { icon: FiTag, label: t('changeType'), disabled: !may('type'), onSelect: () => setOpen('type') },
@@ -97,12 +98,11 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
       {!row.mayDecide && !isClosed(row) && <Alert tone="neutral" title={t('notYours')}>{row.triageOwner?.email ? t('notYoursOwner', { name: personName(row.triageOwner.email) }) : t('notYoursText')}</Alert>}
       {state === 'duplicate' && <Alert tone="neutral" title={incidents('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{incidents('duplicateText')}</span><span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`}>{incidents('duplicateOpen')}</ButtonLink></span></span></Alert>}
-      <RecordTabs row={row} state={state} audit={READS_AUDIT.includes(user.role)} onCheck={next === 'repair' ? () => setOpen('repair') : undefined} />
+      <RecordTabs row={row} state={state} audit={READS_AUDIT.includes(user.role)} />
 
       {open === 'type' && <TypeSheet {...common} first={first} />}
       {open === 'route' && <RouteSheet {...common} />}
       {open === 'priority' && <PrioritySheet {...common} />}
-      {open === 'repair' && <RepairSheet {...common} first={first} />}
       {open === 'job' && <JobSheet row={row} subject={title} onClose={() => setOpen('')} onDone={() => { setOpen(''); setProblem(''); void onChanged(); }} />}
       {open === 'hold' && <ReasonDialog title={t('holdTitle')} description={t('holdText')} label={t('holdWhy')} hint={t('kept')} placeholder={t('holdExample')} confirm={t('hold')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('hold', { reason }); done(t('held')); }} />}
       {open === 'reject' && <ReasonDialog destructive title={incidents('rejectTitle')} description={incidents('rejectText', { count: row.reportCount })} label={incidents('rejectLabel')} hint={incidents('rejectHint')} placeholder={incidents('rejectExample')} confirm={incidents('reject')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('transition', { to: 'REJECTED', reason, idempotencyKey: `reject:${key}` }); done(incidents('rejected')); }} />}
@@ -112,13 +112,13 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
 }
 
 const TABS = ['overview', 'evidence', 'work', 'history'] as const;
-function RecordTabs({ row, state, audit, onCheck }: { row: IncidentRecord; state: RecordState; audit: boolean; onCheck?: () => void }) {
+function RecordTabs({ row, state, audit }: { row: IncidentRecord; state: RecordState; audit: boolean }) {
   const t = useTranslations('record');
   const [tab, setTab] = useState<(typeof TABS)[number]>('overview');
   return <>
     <Tabs label={t('sections')} value={tab} onChange={(id) => setTab(TABS.find((item) => item === id) ?? 'overview')} items={TABS.map((id) => ({ id, label: t(`tab.${id}`) }))} />
     {tab === 'overview' && <Overview row={row} state={state} />}
-    {tab === 'evidence' && <Evidence row={row} onCheck={onCheck} />}
+    {tab === 'evidence' && <Evidence row={row} />}
     {tab === 'work' && <Work row={row} />}
     {tab === 'history' && <History row={row} audit={audit} />}
   </>;
@@ -171,19 +171,22 @@ function Overview({ row, state }: { row: IncidentRecord; state: RecordState }) {
   );
 }
 
-function Evidence({ row, onCheck }: { row: IncidentRecord; onCheck?: () => void }) {
+function Evidence({ row }: { row: IncidentRecord }) {
   const t = useTranslations('record');
   const incidents = useTranslations('incidents');
   const locale = useLocale();
   const reports = [...row.reports].reverse();
+  const said = useTranslations('repair');
   const sent = row.resolutionSubmissions[0];
+  const { answer } = row;
   return (
     <div className="cq-pair">
       <Card title={t('before')} description={reports[0] && shortDateTime(reports[0].createdAt, locale)}><div className="cq-stack">{reports.map((report, index) => <figure key={report.id} className="cq-stack" data-gap="1"><CitizenPhoto url={report.photoUrl} />{index > 0 && <figcaption className="cq-small cq-muted">{shortDateTime(report.createdAt, locale)}</figcaption>}</figure>)}</div></Card>
       <Card title={t('after')} description={sent && `${shortDateTime(sent.submittedAt, locale)}, ${sent.metersAway === null ? t('placeUnknown') : t('away', { meters: sent.metersAway })}`}>
-        {sent ? <div className="cq-stack">{[...row.afterPhotoUrls].reverse().map((url) => <CitizenPhoto key={url} url={url} alt={t('afterAlt')} />)}{!row.afterPhotoUrls.length && <p className="cq-muted">{incidents('noPhoto')}</p>}<p>{sent.notes || t('noNote')}</p>{onCheck && <div><Button type="button" variant="secondary" icon={FiCamera} onClick={onCheck}>{t('checkRepair')}</Button></div>}</div>
+        {sent ? <div className="cq-stack">{[...row.afterPhotoUrls].reverse().map((url) => <CitizenPhoto key={url} url={url} alt={t('afterAlt')} />)}{!row.afterPhotoUrls.length && <p className="cq-muted">{incidents('noPhoto')}</p>}<p>{sent.notes || t('noNote')}</p><div><ButtonLink variant="secondary" icon={FiCamera} href={`/admin/incidents/${row.id}/repair`}>{t('comparePhotos')}</ButtonLink></div></div>
           : <EmptyState icon={FiCamera} title={t('noRepairPhoto')}>{t('noRepairPhotoText')}</EmptyState>}
       </Card>
+      {answer && answer.kind !== 'CONFIRM' && <Card title={t('citizenSays')} description={shortDateTime(answer.at, locale)}><div className="cq-stack">{answer.category && <p className="cq-strong">{said(`wrong.${answer.category}`)}</p>}<p>“{answer.words}”</p>{answer.photoUrl && <CitizenPhoto url={answer.photoUrl} />}</div></Card>}
     </div>
   );
 }

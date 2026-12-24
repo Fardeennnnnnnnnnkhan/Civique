@@ -51,7 +51,7 @@ function ReviewInbox() {
             : !data?.tasks.length ? page > 1 ? <EmptyState title={t('pageDone')} action={<ButtonLink href={pathname} onClick={() => setHeld({ of: list, page: 1 })}>{t('firstPage')}</ButtonLink>} /> : <EmptyState art title={t('emptyTitle')}>{t(mine ? 'emptyMine' : 'emptyText')}</EmptyState>
             : <>
               <ul className="cq-list" aria-label={t('title')} aria-busy={busy || undefined}>{data.tasks.map((task) => (
-                <li key={`${task.type}:${task.incidentId}`}><Link className="cq-listrow" href={task.type === 'same' ? `/admin/duplicates?id=${encodeURIComponent(task.trackingId)}` : `/admin/incidents/${task.incidentId}`}>
+                <li key={`${task.type}:${task.incidentId}`}><Link className="cq-listrow" href={task.type === 'same' ? `/admin/duplicates?id=${encodeURIComponent(task.trackingId)}` : `/admin/incidents/${task.incidentId}${task.type === 'repair' ? '/repair' : ''}`}>
                   <span className="cq-badgeicon cq-tone-neutral cq-taskicon"><Icon as={ICONS[task.type]} /></span>
                   <span className="cq-grow"><span className="cq-cardtitle block">{question(task)}</span><span className="cq-small cq-muted">{incidentTitle(task, category)}, {task.ward ?? incidents('noWard')}{task.type === 'same' && ` · ${t('matches', { count: task.matches ?? 1, meters: task.meters ?? 0 })}`}</span></span>
                   <span className="cq-hide-sm cq-small cq-muted">{!task.owner ? incidents('nobody') : task.owner.you ? t('you') : task.owner.name}</span>

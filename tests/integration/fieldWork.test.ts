@@ -130,7 +130,7 @@ async function main() {
       await give(near, ravi, 'Cut the edges square first');
       await give(far, meena);
       const [back] = await open(ravi);
-      assert.deepEqual([back.id, back.state, back.back, back.note], [near, 'returned', { byCitizen: true, reason: 'The filling came out.' }, 'Cut the edges square first']);
+      assert.deepEqual([back.id, back.state, back.back, back.note], [near, 'returned', { byCitizen: true, reason: 'The filling came out.', category: null, photoUrl: null }, 'Cut the edges square first']);
       const history = new Map((await sent(ravi)).map((row) => [row.incident.id, row]));
       assert.deepEqual([near, far, blind].map((id) => [history.get(id)!.result, history.get(id)!.reason]), [['back', 'The filling came out.'], ['back', 'Edges are open'], ['waiting', null]]);
       assert.equal((await sent(meena)).length, 0);

@@ -2,15 +2,15 @@
 
 ## Current Module
 
-UI-first rebuild, Module 7 — Field worker (branch `rebuild/ui-first`)
+UI-first rebuild, Module 8 — Is it fixed? (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 7. All three design batches are approved. Module 8 has not started.
+**Waiting for:** the user's review of Modules 3 to 8. All three design batches are approved.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
-- [x] Golden-flow test from report to resolution (`npm run test:integration:golden`). **It fails today, on purpose, at the known defects below.**
+- [x] Golden-flow test from report to resolution (`npm run test:integration:golden`). It passes since Module 8.
 - [x] Module 0 design system: sources in `docs/design-system/`, private artifact https://claude.ai/artifact/EewYq1wcwLVn4Jq6aQFeVe. Checked at 360, 768 and 1440px.
 - [x] The user approved the look.
 - [x] Module 0 built in `apps/web`: tokens, `components/ui`, one shell per role, Hindi and English, `/design-system` reference, lint rule for rebuilt pages.
@@ -123,6 +123,14 @@ Different from the design: the photo can also be chosen from the phone, as befor
 
 Follow-ups: opening Civique from nothing without a signal needs a service worker; directions open OpenStreetMap in the browser, not the phone's map app; the old English modal for people (`UserStatusModal`) waits for Module 10; after the last escalation step a job shows as "Stopped" until an official acts (Module 9).
 
+### Module 8 — Is it fixed? (built, waiting for review)
+
+- [x] `/admin/incidents/[id]/repair`: before and after with a slider or side by side, four checks (place, person, time, reused photo), the AI's opinion, and the decision with a reason. Review tasks lead straight to it.
+- [x] Citizens and guests answer on their report: yes, or no with a category, words and an optional photo. Open again within 7 days, and a clear message when that time is over.
+- [x] The AI no longer sends a repair back on its own, and its check is in the audit chain. **The golden flow passes completely for the first time.**
+- [x] The answer and photo reach the official and the field worker, without a name.
+- [x] `npm run test:integration:answer`. See ADR-024.
+
 ### Found while building Module 4
 
 - [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
@@ -137,7 +145,7 @@ Follow-ups: opening Civique from nothing without a signal needs a service worker
 
 - [x] AI classification could not be saved (missing `chain_sequence`). Fixed in Module 2.
 - [x] Routing and assignment were not written to the audit chain. Fixed in Module 6.
-- [ ] The worker's AI verification is not written to the audit chain. Fix in Module 8.
+- [x] The worker's AI verification was not written to the audit chain. Fixed in Module 8.
 
 A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only the audit entry above is missing.
 

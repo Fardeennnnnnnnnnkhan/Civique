@@ -1,3 +1,4 @@
+import { appendAudit } from '@civique/audit';
 import { Pool } from 'pg';
 import { Job } from './queue';
 
@@ -19,16 +20,20 @@ export async function processResolutionVerification(pool: Pool, job: Job): Promi
   const ai = await response.json() as any; if (!response.ok || ai.success !== true) throw new Error(`ML_VERIFICATION_${ai.error || response.status}`);
   const gpsOk = row.place_check === 'NEAR';
   const provenanceOk = row.assigned_to === row.worker_id;
-  let outcome = String(ai.outcome); if (!provenanceOk) outcome = 'REJECTED';
-  // Too far away, no place, or a doubtful photo: a person decides, whatever the AI says.
-  else if (!gpsOk || ai.authenticity?.verdict === 'SUSPICIOUS') outcome = 'REVIEW_REQUIRED';
+  // The AI may only pass on a repair it is sure of. A person decides about everything else, also when the AI would refuse it.
+  const passed = ai.outcome === 'VERIFIED' && gpsOk && provenanceOk && ai.authenticity?.verdict !== 'SUSPICIOUS';
+  const outcome = passed ? 'VERIFIED' : 'REVIEW_REQUIRED';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`UPDATE resolution_submissions SET verification_status=$2,verification_result=$3::jsonb,verified_at=NOW() WHERE id=$1::uuid`, [row.id, outcome, JSON.stringify({ ai, rules: { gpsOk, provenanceOk, placeCheck: row.place_check, distanceMeters: row.distance_meters } })]);
-    const status = outcome === 'VERIFIED' ? 'CITIZEN_CONFIRMATION' : outcome === 'REJECTED' ? 'REOPENED' : 'AI_VERIFICATION';
+    // An official may have decided while the AI was looking. That decision stays.
+    await client.query('SELECT id FROM incidents WHERE id=$1::uuid FOR UPDATE', [row.incident_id]);
+    const saved = await client.query(`UPDATE resolution_submissions SET verification_status=$2,verification_result=$3::jsonb,verified_at=NOW() WHERE id=$1::uuid AND verification_status='PENDING'`, [row.id, outcome, JSON.stringify({ ai, rules: { gpsOk, provenanceOk, placeCheck: row.place_check, distanceMeters: row.distance_meters } })]);
+    if (!saved.rowCount) { await client.query('ROLLBACK'); return; }
+    const status = passed ? 'CITIZEN_CONFIRMATION' : 'AI_VERIFICATION';
     await client.query(`UPDATE incidents SET status=$2::"IncidentStatus",citizen_confirmation_deadline=CASE WHEN $2='CITIZEN_CONFIRMATION' THEN NOW()+INTERVAL '48 hours' ELSE NULL END WHERE id=$1::uuid AND status='AI_VERIFICATION'`, [row.incident_id, status]);
-    const eventType = outcome === 'VERIFIED' ? 'AWAITING_CITIZEN_CONFIRMATION' : outcome === 'REJECTED' ? 'INCIDENT_REOPENED' : 'VERIFICATION_REVIEW_REQUIRED';
+    const eventType = passed ? 'AWAITING_CITIZEN_CONFIRMATION' : 'VERIFICATION_REVIEW_REQUIRED';
+    await appendAudit((sql, values) => client.query(sql, values).then((result) => result.rows), { incidentId: row.incident_id, eventType: passed ? 'RESOLUTION_AI_VERIFIED' : 'RESOLUTION_AI_UNSURE', actor: 'M16_VERIFICATION_WORKER', metadata: { submissionId: row.id, advice: String(ai.outcome), confidence: ai.confidence ?? null, modelVersion: ai.model_version ?? null, placeCheck: row.place_check, newStatus: status } });
     const correlation = `resolution-verification:${row.id}:${outcome}`;
     await client.query(`INSERT INTO incident_timeline_events (incident_id,event_type,lifecycle_state,actor_label,metadata,correlation_id) VALUES ($1::uuid,$2,$3::"IncidentStatus",'Civique verification',$4::jsonb,$5) ON CONFLICT (correlation_id) DO NOTHING`, [row.incident_id,eventType,status,JSON.stringify({ outcome, confidence: ai.confidence, rationale: ai.rationale }),correlation]);
     await client.query(`INSERT INTO outbox_events (topic,payload,idempotency_key) VALUES ('lifecycle.notification',$1::jsonb,$2) ON CONFLICT (idempotency_key) DO NOTHING`, [JSON.stringify({ incidentId: row.incident_id,eventType,state:status,correlationId:correlation }),`notify:${correlation}`]);

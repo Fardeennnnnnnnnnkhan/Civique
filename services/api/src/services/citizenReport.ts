@@ -1,7 +1,8 @@
 import { IncidentStatus, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { createSignedMediaUrl } from '../utils/supabase';
-import { isWithinAppealWindow } from './resolutionVerificationPolicy';
+import { lastAnswer } from './citizenAnswer';
+import { APPEAL_WINDOW_DAYS, isWithinAppealWindow } from './resolutionVerificationPolicy';
 
 /**
  * What the people who reported a problem may know about it. Guests and account holders get their answer from this
@@ -100,7 +101,7 @@ export async function citizenReports(userId: string) {
   return reports.map((report) => ({ id: report.id, incidentId: report.incident?.id ?? null, ...summary(report, events.get(report.incident?.id ?? '') ?? []) }));
 }
 
-/** One report. Ids and answers are only for account holders: a guest has no use for them yet. */
+/** One report. A guest gets no ids: the number and code open everything they may do. */
 export async function citizenReport(where: Prisma.ReportWhereInput, accountId: string | null) {
   const report = await prisma.report.findFirst({ where, select: reportFields, orderBy: { createdAt: 'asc' } });
   if (!report) return null;
@@ -109,12 +110,14 @@ export async function citizenReport(where: Prisma.ReportWhereInput, accountId: s
   const base = summary(report, events);
   const confirmation = base.stage === 'fixed' ? events.filter((event) => event.eventType === 'CITIZEN_CONFIRMED').at(-1) : undefined;
   const showRepair = Boolean(incident) && ['confirm', 'fixed'].includes(base.stage);
-  const [photoUrl, department, repair, ownAnswer] = await Promise.all([
+  const [photoUrl, department, repair, answer] = await Promise.all([
     createSignedMediaUrl(report.photoUrl).catch(() => null),
     incident?.departmentId ? prisma.department.findUnique({ where: { id: incident.departmentId }, select: { name: true } }) : null,
-    showRepair ? prisma.resolutionSubmission.findFirst({ where: { incidentId: incident!.id }, orderBy: { submittedAt: 'desc' }, select: { evidencePath: true } }) : null,
-    confirmation && accountId ? prisma.resolutionDecision.findFirst({ where: { incidentId: incident!.id, citizenId: accountId, action: 'CONFIRM' }, select: { id: true } }) : null,
+    showRepair ? prisma.resolutionSubmission.findFirst({ where: { incidentId: incident!.id }, orderBy: { submittedAt: 'desc' }, select: { evidencePath: true, notes: true, submittedAt: true } }) : null,
+    incident && ['fixed', 'reopened', 'late', 'lateEscalated'].includes(base.stage) ? lastAnswer(incident.id) : null,
   ]);
+  // Only the person's own words come back to them. Someone else's answer stays private.
+  const own = answer && (accountId ? answer.citizenId === accountId : answer.reportId === report.id) ? answer : null;
   return {
     ...base,
     description: report.description,
@@ -125,14 +128,18 @@ export async function citizenReport(where: Prisma.ReportWhereInput, accountId: s
     steps: stepsOf(base.stage, report.createdAt, events),
     updates: updatesOf(report.id, events),
     closedReason: base.stage === 'rejected' ? events.filter((event) => event.eventType === 'REPORT_CLOSED').at(-1)?.reason ?? null : null,
-    fixedBy: base.stage !== 'fixed' ? null : confirmation?.actorRole !== UserRole.CITIZEN ? 'official' as const : ownAnswer ? 'you' as const : 'reporter' as const,
+    fixedBy: base.stage !== 'fixed' ? null : confirmation?.actorRole !== UserRole.CITIZEN ? 'official' as const : own?.kind === 'CONFIRM' ? 'you' as const : 'reporter' as const,
     photoUrl,
     repairPhotoUrl: repair ? await createSignedMediaUrl(repair.evidencePath).catch(() => null) : null,
+    repairNote: repair?.notes ?? null,
+    repairedAt: repair?.submittedAt ?? null,
+    canAnswer: base.stage === 'confirm',
+    canAppeal: base.stage === 'fixed' && isWithinAppealWindow(incident!.resolvedAt),
+    appealUntil: base.stage === 'fixed' && incident!.resolvedAt ? new Date(incident!.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,
+    yourAnswer: own && own.kind !== 'CONFIRM' && base.stage !== 'fixed' ? { category: own.category, words: own.words } : null,
     ...(accountId ? {
       id: report.id,
       incidentId: incident?.id ?? null,
-      canAnswer: base.stage === 'confirm',
-      canAppeal: base.stage === 'fixed' && isWithinAppealWindow(incident!.resolvedAt),
     } : { emailUpdates: Boolean(report.access?.contactEmail) }),
   };
 }

@@ -99,8 +99,9 @@ async function main() {
       ok(await api.call(officer, 'POST', `/incidents/${id}/verification-review`, { outcome: 'APPROVE', reason: 'Repair is visible' }));
       const { asGuest, asCitizen } = await bothSee('confirm');
       assert.ok(asGuest.repairPhotoUrl && asGuest.answerBy);
-      assert.equal(asCitizen.canAnswer, true);
-      assert.ok(!('canAnswer' in asGuest));
+      // Since Module 8 a guest answers too, with the number and code.
+      assert.deepEqual([asCitizen.canAnswer, asGuest.canAnswer], [true, true]);
+      assert.ok(!('incidentId' in asGuest) && !('id' in asGuest));
     });
     await check('sending a repair back starts the steps again, and confirming finishes them', async () => {
       ok(await api.call(citizen, 'POST', `/incidents/${id}/confirm-resolution`, { action: 'DISPUTE', notes: 'The hole is still open.', idempotencyKey: crypto.randomUUID() }));

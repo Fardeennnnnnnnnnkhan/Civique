@@ -8,7 +8,7 @@ import { apiFetch } from '@/lib/api/client';
 import { dayOf } from '@/lib/incident-record';
 import type { IncidentRecord, SentReport } from '@/lib/incident-record';
 import { CATEGORIES, incidentTitle, personName, useCategoryLabel, useLoaded, workChanged } from '@/lib/incidents';
-import { shortDate, shortDateTime } from '@/lib/locale';
+import { shortDate } from '@/lib/locale';
 import { CitizenPhoto, PhotoAdvice } from './incident-parts';
 import { isReason } from './reason-dialog';
 
@@ -154,25 +154,6 @@ export function PrioritySheet({ row, subject, onClose, onDone }: Common) {
         <RadioGroup label={t('setYourself')} value={level} onChange={setLevel} options={LEVELS.map((value) => ({ value, label: value === row.priority ? t('levelNow', { level: name(value) }) : name(value) }))} />
         {(changed || byHand) && <Reason value={reason} onChange={setReason} tried={tried} />}
         {changed && <FormField label={t('until')} optional hint={t('untilHint')}><DatePicker value={until} min={dayOf(now)} onChange={setUntil} /></FormField>}
-      </>}
-    </DecisionSheet>
-  );
-}
-
-/** Both photos side by side, and the official's answer. The AI's opinion has its own page in Module 8. */
-export function RepairSheet({ row, first, subject, onClose, onDone }: Common & { first?: SentReport }) {
-  const t = useTranslations('record');
-  const locale = useLocale();
-  const [reason, setReason] = useState('');
-  const sent = row.resolutionSubmissions[0];
-  const decide = (outcome: 'APPROVE' | 'REJECT') => async () => { await post(row, 'verification-review', { outcome, reason: reason.trim() }); onDone(t(outcome === 'APPROVE' ? 'repairAccepted' : 'repairRefused')); };
-  return (
-    <DecisionSheet title={t('checkRepair')} subject={subject} confirm={t('acceptRepair')} valid={isReason(reason)} onSave={decide('APPROVE')} other={{ label: t('refuseRepair'), valid: isReason(reason), run: decide('REJECT') }} onClose={onClose}>
-      {(tried) => <>
-        <section className="cq-stack" data-gap="2"><h3 className="cq-cardtitle">{t('before')}</h3><CitizenPhoto url={first?.photoUrl} /></section>
-        <section className="cq-stack" data-gap="2"><h3 className="cq-cardtitle">{t('after')}</h3><CitizenPhoto url={row.afterPhotoUrls.at(-1)} alt={t('afterAlt')} />{sent && <p className="cq-small cq-muted">{shortDateTime(sent.submittedAt, locale)}, {sent.metersAway === null ? t('placeUnknown') : t('away', { meters: sent.metersAway })}</p>}{sent?.notes && <p>{sent.notes}</p>}{sent?.siteSafe && <p className="cq-small cq-muted">{t('siteSafe')}</p>}</section>
-        {sent?.placeCheck === 'FAR' && <Alert tone="warning" title={t('farTitle')}>{t('farText')}</Alert>}{sent?.placeCheck === 'UNKNOWN' && <Alert tone="warning" title={t('noPlaceTitle')}>{t('noPlaceText')}</Alert>}
-        <Reason value={reason} onChange={setReason} tried={tried} placeholder={t('repairExample')} />
       </>}
     </DecisionSheet>
   );

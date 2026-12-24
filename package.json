@@ -28,6 +28,7 @@
     "test:integration:reporting": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/reporting.test.ts",
     "test:integration:workspace": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/workspace.test.ts",
     "test:integration:incident": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/incidentRecord.test.ts",
+    "test:integration:answer": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/repairAnswer.test.ts",
     "test:integration:field": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/fieldWork.test.ts",
     "test:integration:outbox": "node scripts/test-db.mjs run npx ts-node --project services/worker/tsconfig.json services/worker/src/lifecycleOutbox.integration.test.ts",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tests/tsconfig.json",

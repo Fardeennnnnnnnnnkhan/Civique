@@ -15,11 +15,17 @@ export type ReportProgress = Omit<ReportSummary, 'id'> & {
   fixedBy: 'you' | 'reporter' | 'official' | null;
   photoUrl: string | null;
   repairPhotoUrl: string | null;
+  /** What the field worker wrote about the repair, once an official or the AI passed it on. */
+  repairNote: string | null;
+  repairedAt: string | null;
+  canAnswer: boolean;
+  canAppeal: boolean;
+  appealUntil: string | null;
+  /** Only the person's own words, after they said it is not fixed. */
+  yourAnswer: { category: string | null; words: string | null } | null;
   /** Account holders only. */
   id?: string;
   incidentId?: string | null;
-  canAnswer?: boolean;
-  canAppeal?: boolean;
   /** Guests only. */
   emailUpdates?: boolean;
 };

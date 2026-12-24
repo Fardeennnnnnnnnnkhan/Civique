@@ -9,7 +9,7 @@ export type JobState = 'new' | 'started' | 'hold' | 'returned' | 'stopped';
 export type FieldJob = {
   id: string; publicTrackingId: string; category: string; status: string; priority: string; latitude: number; longitude: number; reportCount: number; slaDeadline: string | null; ward: { name: string } | null;
   state: JobState; started: boolean; title: string | null; description: string | null; landmark: string | null; photoUrl: string | null; startedAt: string | null; dueAt: string | null; heldAt: string | null; holdReason: string | null; note: string | null;
-  back: { byCitizen: boolean; reason: string | null } | null;
+  back: { byCitizen: boolean; reason: string | null; category: 'NOTHING_DONE' | 'DONE_BADLY' | 'CAME_BACK' | 'WRONG_PLACE' | null; photoUrl: string | null } | null;
 };
 export type SentRepair = { id: string; submittedAt: string; notes: string; photoUrl: string | null; result: 'checking' | 'waiting' | 'fixed' | 'back'; reason: string | null; byCitizen: boolean; title: string | null; incident: { publicTrackingId: string; category: string; ward: { name: string } | null } };
 

@@ -129,6 +129,7 @@ function Job({ job, now, waiting, onTake }: { job: FieldJob; now: number; waitin
   const incidents = useTranslations('incidents');
   const label = useCategoryLabel();
   const locale = useLocale();
+  const said = useTranslations('repair');
   const [holding, setHolding] = useState(false);
   const [saving, setSaving] = useState(false);
   const title = titleOf(job, label);
@@ -143,7 +144,7 @@ function Job({ job, now, waiting, onTake }: { job: FieldJob; now: number; waitin
       {waiting && <Alert tone="warning">{t('stepWaiting')}</Alert>}
       {job.state === 'stopped' && <Alert tone="neutral" title={t('stoppedTitle')}>{t('stoppedText')}</Alert>}
       {job.state === 'hold' && <Alert tone="neutral" title={t('heldSince', { time: job.heldAt ? shortDateTime(job.heldAt, locale) : '' })}>{job.holdReason}</Alert>}
-      {job.back && job.state !== 'hold' && <Alert tone="warning" title={t(job.back.byCitizen ? 'backCitizen' : 'backOfficial')}>{job.back.reason ? `“${job.back.reason}”` : t('backNoReason')}</Alert>}
+      {job.back && job.state !== 'hold' && <Alert tone="warning" title={t(job.back.byCitizen ? 'backCitizen' : 'backOfficial')}><span className="cq-stack" data-gap="2">{job.back.category && <span className="cq-strong">{said(`wrong.${job.back.category}`)}</span>}<span>{job.back.reason ? `“${job.back.reason}”` : t('backNoReason')}</span>{job.back.photoUrl && <CitizenPhoto url={job.back.photoUrl} />}</span></Alert>}
       <Card><div className="cq-stack p-5">
         <div className="cq-row" data-between><div className="cq-grow"><p className="cq-cardtitle">{job.landmark || job.ward?.name || incidents('noWard')}</p>{job.landmark && <p className="cq-muted">{job.ward?.name}</p>}</div><ButtonLink variant="secondary" icon={FiNavigation} href={`https://www.openstreetmap.org/directions?to=${job.latitude}%2C${job.longitude}`} target="_blank" rel="noreferrer">{t('directions')}</ButtonLink></div>
         {job.dueAt && <p className="cq-row"><Icon as={FiClock} small /><span>{t('finishBy', { date: shortDate(job.dueAt, locale) })}</span></p>}

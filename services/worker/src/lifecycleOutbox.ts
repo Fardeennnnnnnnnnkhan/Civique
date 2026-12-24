@@ -19,7 +19,7 @@ const REPORTER_NEWS: Record<string, string> = {
   INCIDENT_ACKNOWLEDGED: 'An official accepted the problem you reported. A field worker comes next.',
   WORKER_ASSIGNED: 'A field worker has been assigned to the problem you reported.',
   WORK_STARTED: 'A field worker is repairing the problem you reported.',
-  AWAITING_CITIZEN_CONFIRMATION: 'The problem you reported has been repaired. You can now see the photo of the repair.',
+  AWAITING_CITIZEN_CONFIRMATION: 'The problem you reported has been repaired. Please check it and tell us if it is really fixed.',
   CITIZEN_CONFIRMED: 'The problem you reported is fixed and closed.',
   CITIZEN_DISPUTED: 'The repair was not good enough. The problem you reported is open again.',
   INCIDENT_REOPENED: 'The problem you reported is open again.',
@@ -98,7 +98,7 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
         SELECT DISTINCT ON (u.id) 'ACCOUNT_EMAIL',jsonb_build_object('template','REPORT_UPDATE','to',u.email,'trackingNumber',COALESCE(a.tracking_number,i.public_tracking_id),'reportId',r.id,'line',$2::text),'account-report-email:'||$3::text||':'||u.id,10,NOW()
         FROM reports r JOIN incidents i ON i.id=r.incident_id JOIN users u ON u.id=r.submitter_ref LEFT JOIN report_access a ON a.report_id=r.id LEFT JOIN notification_preferences p ON p.user_id=u.id
         WHERE r.incident_id=$1::uuid AND u.active AND u.email IS NOT NULL AND u.email_verified_at IS NOT NULL AND COALESCE(p.${wanted},true) AND ($4::uuid IS NULL OR r.id=$4::uuid)
-        ORDER BY u.id,r.created_at ON CONFLICT (idempotency_key) DO NOTHING`, [incidentId, eventType === 'AWAITING_CITIZEN_CONFIRMATION' ? 'The problem you reported has been repaired. Please check it and tell us if it is really fixed.' : line, event.id, onlyReport]);
+        ORDER BY u.id,r.created_at ON CONFLICT (idempotency_key) DO NOTHING`, [incidentId, line, event.id, onlyReport]);
     }
     await client.query(`UPDATE outbox_events SET published_at=NOW(), attempts=attempts+1, last_error=NULL WHERE id=$1::uuid`, [event.id]);
     await client.query('COMMIT');

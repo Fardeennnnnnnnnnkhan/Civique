@@ -165,6 +165,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Real phone, camera and GPS, screen reader, live AI, real email | NOT TESTED |
 
+## Rebuild Module 8 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:answer` | PASS: AI only advises, audited, right to decide, answers with and without an account, category, photo, words stay private, 7 days, reused photo |
+| Golden flow | PASS, all three scenarios, for the first time |
+| All other integration suites | PASS |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 112 errors in older pages, none in the new pages |
+| Browser at 360, 768 and 1440px: official's check, far away, yes, no with photo, guest answer, open again, time over, Hindi | PASS, no console errors |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Live AI, screen reader, real phone, real email | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

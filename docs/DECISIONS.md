@@ -2,6 +2,29 @@
 
 ---
 
+## ADR-024: The AI Never Sends a Repair Back, and Guests Answer Too
+
+### Date
+2026-12-24
+
+### Decision
+- The AI may only pass a repair on to the citizens, and only when it is sure, the place is right and the photo does not look doubtful. Everything else goes to an official, also when the AI would refuse the repair. Its answer is audited in both cases.
+- An official who decided first keeps the decision when the AI answers later. The AI's words stay next to the decision.
+- Everyone who reported a problem can say if it is fixed, with an account or with the tracking number and secret code. The first answer counts for all. "Not fixed" needs a category and words; a photo is optional.
+- A closed problem can be opened again for 7 days, in the same way.
+- Officials and field workers see what was said, never who said it. Another reporter sees only that it is open again.
+- Deciding about a repair and closing without an answer need the same right as every other decision, not only the right to read.
+
+### Reason
+The AI could open a problem again on its own, against the rule that it only advises. Guests could see a repair but had no say. Any official of a ward could decide about a colleague's incident.
+
+### Consequences
+- Migration `20261227090000_citizen_answers` must be applied. It adds columns and lets `citizen_id` be empty for guests.
+- `POST /incidents/:id/confirm-resolution` and `/appeal` accept a form with a photo as well as JSON. Guests use `POST /reports/track/answer`.
+- An audit entry of a guest's answer names the report, because there is no account.
+
+---
+
 ## ADR-023: Field Work Goes Through a List on the Phone, and a Doubtful Place Goes to a Person
 
 ### Date
