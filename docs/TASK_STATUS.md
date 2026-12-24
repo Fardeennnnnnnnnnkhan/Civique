@@ -44,6 +44,11 @@ Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and 
 - [x] One audit writer, `@civique/audit`, for the API and the worker. A linked duplicate must match type, city and distance.
 - [x] `/ready` reported a missing schema since Module 1; fixed. New notifications arrived without a date or link; fixed.
 
+- [x] Restored on 2026-12-24 after the user found them missing: the AI insights and filling in the form from them, four or five questions for every type (also with the AI off), the urgency choice, and six example texts. See ADR-019.
+- [x] Urgency reaches officials as information. It no longer adds points to the priority (it added up to 25).
+
+Different from the old page on purpose: no separate title field, no made-up repair times per urgency, no invented AI values, no fixed department per type, no typing of coordinates, and an AI "reject" does not block sending.
+
 Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appear on the public map (Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
 
 ### Module 3 — Track and citizen account (built, waiting for review)
@@ -58,6 +63,11 @@ Follow-ups: guests cannot look up their report until `/track` (Module 3); unrevi
 - [x] `npm run test:integration:tracking` covers all of this.
 
 Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); notices and emails are English only (Module 9); the lost-code answer mentions the public map, which Module 4 rebuilds; people behind one mobile network address share the lookup limit.
+
+### Found while restoring the report page
+
+- [ ] Words such as "danger" or "accident" in the description add 20 priority points, also when the text came from the AI (Module 6).
+- [ ] `routes/incidents.ts` falls back to 98 for `authenticityRate`, an invented figure (Module 11).
 
 ### Known defects shown by the golden-flow test
 

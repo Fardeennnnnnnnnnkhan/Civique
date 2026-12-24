@@ -98,13 +98,53 @@ async function main() {
       const result = await api.call(null, 'POST', '/reports/classify-draft', await form(first, {}, new Blob([new Uint8Array(withPlace)], { type: 'image/jpeg' })));
       assert.equal(result.status, 200, JSON.stringify(result.body));
       assert.equal(result.body.data.category, 'POTHOLE');
-      assert.equal(result.body.data.questions.length, 2);
+      assert.equal(result.body.data.questions.length, 5);
+      assert.deepEqual([result.body.data.builtIn, result.body.data.insights.confidence, result.body.data.insights.severity, result.body.data.insights.hazards], [true, 0.93, null, []], 'nothing is filled in for the model');
       const metadata = await sharp(sentImage).metadata();
       assert.ok(!metadata.exif && !sentImage.includes('SecretPhone') && sentName !== 'private-name.jpg');
     });
     await check('advice that this is not civic only means no suggestion', async () => {
       providers.classify = () => seen({ category: 'NOT_A_CIVIC_ISSUE', decision: 'REJECT' });
-      assert.deepEqual((await api.call(null, 'POST', '/reports/classify-draft', await form(first))).body.data, { available: true, category: null, questions: [] });
+      const { insights, ...data } = (await api.call(null, 'POST', '/reports/classify-draft', await form(first))).body.data;
+      assert.deepEqual(data, { available: true, category: null, questions: [] });
+      assert.equal(insights.notCivic, true);
+    });
+    await check('the AI notes, its questions, the urgency and the answers reach the saved report', async () => {
+      const issue = { evidence_quality: 'HIGH', title: 'Hole at a crossing', summary: 'A wide hole at a crossing. Two-wheelers go around it.', severity: 'HIGH', category_rationale: 'Dark hollow', visual_observations: ['Broken edge'], hazards: ['Fall risk'], impact: 'Slower traffic', recommended_action: 'Fill it', alternative_categories: [{ category: 'SEWAGE', confidence: 0.2, reason: 'Wet' }], internal_note: 'not for citizens' };
+      const own = Array.from({ length: 6 }, (_, index) => ({ id: `q${index}`, prompt: `Image question number ${index}?`, options: ['Yes', 'No', 'Unsure'], reason: 'Why' }));
+      let words = '', given = '';
+      providers.classify = (data) => { words = String(data.get('description')); given = String(data.get('citizen_answers')); return seen({ issue, follow_up_questions: own }); };
+      const draft = (await api.call(null, 'POST', '/reports/classify-draft', await form(second))).body.data;
+      assert.deepEqual([draft.builtIn, draft.questions.length, draft.questions[0].reason], [false, 5, 'Why']);
+      const { insights } = draft;
+      assert.deepEqual([insights.title, insights.severity, insights.observations, insights.hazards, insights.impact, insights.action, insights.alternatives[0].category, insights.photo.verdict], [issue.title, 'HIGH', ['Broken edge'], ['Fall risk'], 'Slower traffic', 'Fill it', 'SEWAGE', 'LIKELY_REAL']);
+      assert.ok(!JSON.stringify(draft).includes('not for citizens'));
+      assert.equal((await api.call(null, 'POST', '/reports/classify-draft', await form(second, { language: 'hi' }))).body.data.builtIn, true, 'the model writes in English only');
+
+      const chosen = draft.questions.map((question: any) => ({ id: question.id, question: question.prompt, answer: question.options[0] }));
+      await api.call(null, 'POST', '/reports/classify-draft', await form(second, { followUpAnswers: JSON.stringify(chosen), description: 'Seen near the school.' }));
+      assert.ok(words === 'Seen near the school.' && given.includes('Image question number 4?'), 'a second look gets the words and the answers');
+
+      const { body, status } = await send(second, { category: 'TRAFFIC_SIGN', description: insights.summary, severity: 'CRITICAL', followUpAnswers: JSON.stringify(chosen) });
+      assert.equal(status, 201, JSON.stringify(body));
+      const saved = await api.prisma.report.findUniqueOrThrow({ where: { id: body.data.reportId } });
+      assert.deepEqual([saved.description, saved.severity, saved.followUpAnswers], [issue.summary, 'CRITICAL', chosen]);
+      const official = (await api.call(officer, 'GET', `/incidents/${body.data.incidentId}`)).body.data.incident.reports[0];
+      assert.deepEqual([official.severity, official.followUpAnswers.length], ['CRITICAL', 5]);
+      const twin = await send(third, { category: 'TRAFFIC_SIGN', description: insights.summary });
+      const [urgent, unsure] = [await incident(body.data.incidentId), await incident(twin.body.data.incidentId)];
+      assert.deepEqual([urgent.priority, urgent.priorityScore], [unsure.priority, unsure.priorityScore], 'the citizen does not set the priority');
+      assert.equal((await api.prisma.report.findUniqueOrThrow({ where: { id: twin.body.data.reportId } })).severity, null, 'no choice is saved as no choice');
+    });
+    await check('every type has questions with the AI off', async () => {
+      providers.classify = null;
+      const { questions } = (await api.call(null, 'GET', '/reports/questions')).body.data;
+      assert.equal(Object.keys(questions).length, 7);
+      for (const [category, list] of Object.entries<any[]>(questions)) assert.ok(list.length >= 4 && list.length <= 5 && list.every((item) => item.options.length === 3), category);
+      const chosen = questions.OTHERS.map((item: any) => ({ id: item.id, question: item.prompt, answer: item.options[1] }));
+      const { body, status } = await send(fourth, { category: 'OTHERS', followUpAnswers: JSON.stringify(chosen), severity: 'LOW' });
+      assert.equal(status, 201, JSON.stringify(body));
+      assert.deepEqual((await api.prisma.report.findUniqueOrThrow({ where: { id: body.data.reportId } })).followUpAnswers, chosen);
     });
 
     await check('follow-up answers reach the AI, and a confident result is saved and audited', async () => {
@@ -158,7 +198,7 @@ async function main() {
     });
     await check('with AI off, reporting still works and a later AI answer is saved', async () => {
       providers.classify = null;
-      assert.deepEqual((await api.call(null, 'POST', '/reports/classify-draft', await form(third))).body.data, { available: false, category: null, questions: [] });
+      assert.deepEqual((await api.call(null, 'POST', '/reports/classify-draft', await form(third))).body.data, { available: false, category: null, questions: [], insights: null });
       const { body, status } = await send(third, { category: 'GARBAGE' });
       assert.equal(status, 201);
       await assert.rejects(() => classify(body.data.reportId), /ML_SERVICE_503/);

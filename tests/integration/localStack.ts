@@ -44,6 +44,21 @@ function mailPage() {
 const samplePlaces = (query: string) => [['Sample school gate', 75.8839, 22.7186], ['Sample market square', 75.8571, 22.7187], ['Sample bus stop', 75.8752, 22.7042]]
   .filter(([name]) => String(name).toLowerCase().includes(query.toLowerCase())).map(([name, ...coordinates]) => ({ geometry: { coordinates }, properties: { name } }));
 
+/** The shape of a real answer. Every sentence says it is a test, and answers given by the citizen come back in the summary. */
+const standInAi = (form: FormData) => {
+  const answers = Object.entries(JSON.parse(String(form.get('citizen_answers') || '{}')) as Record<string, string>).map(([question, answer]) => `${question} ${answer}.`).join(' ');
+  return {
+    success: true, category: 'POTHOLE', confidence: 0.9, decision: 'ACCEPT', review: 'AUTO_ACCEPT', engine: 'stand-in', model_version: 'local-stand-in', label: 'Test answer: pothole', summary: 'Test answer.',
+    issue: {
+      title: 'Test answer: pothole on a road', summary: `Test answer from the stand-in AI. It calls every photo a pothole.${answers ? ` The citizen said: ${answers}` : ''}`, severity: 'HIGH', urgency: 'HIGH', evidence_quality: 'HIGH',
+      category_rationale: 'Test answer: a dark hollow in a grey surface.', visual_observations: ['Test observation one', 'Test observation two', 'Test observation three'], hazards: ['Test danger for two-wheelers'], impact: 'Test impact on traffic.', recommended_action: 'Test advice: inspect and fill.',
+      alternative_categories: [{ category: 'WATER_LEAK', confidence: 0.2, reason: 'Test reason: the surface looks wet.' }],
+    },
+    authenticity: { verdict: 'LIKELY_REAL', confidence: 0.9, signals: ['Test signal'], limitations: ['Test limit: a picture is not proof.'] },
+    follow_up_questions: answers ? [] : ['Does it get worse in the rain?', 'Is there a sign or a barrier?', 'Which lane is it in?', 'Do buses use this road?', 'Is there a school nearby?'].map((prompt, index) => ({ id: `test_${index + 1}`, prompt: `Test question: ${prompt}`, input: 'CHOICE', options: ['Yes', 'No', 'I do not know'], required: true, reason: 'Test reason for asking.' })),
+  };
+};
+
 /** The few Supabase Storage calls Civique makes, answered from a local folder. */
 function startMedia() {
   const folder = path.join(os.tmpdir(), 'civique-test-media');
@@ -55,7 +70,7 @@ function startMedia() {
       const pathname = decodeURIComponent(new URL(request.url || '/', 'http://media').pathname);
       if (pathname === '/api') return json(200, { features: samplePlaces(new URL(request.url!, 'http://media').searchParams.get('q') ?? '') });
       if (pathname === '/ai/on' || pathname === '/ai/off') {
-        providers.classify = pathname === '/ai/on' ? () => ({ success: true, category: 'POTHOLE', confidence: 0.9, decision: 'ACCEPT', review: 'AUTO_ACCEPT', engine: 'stand-in', model_version: 'local-stand-in', issue: { evidence_quality: 'HIGH' }, authenticity: { verdict: 'LIKELY_REAL', confidence: 0.9, signals: [], limitations: [] } }) : null;
+        providers.classify = pathname === '/ai/on' ? standInAi : null;
         return json(200, { standInAi: providers.classify ? 'on' : 'off' });
       }
       if (pathname === '/mail') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(mailPage());

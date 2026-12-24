@@ -560,6 +560,8 @@ export default function IncidentDetailPage({ params }: IncidentDetailPageProps) 
             <p className="text-xs text-[#0f172a] font-medium leading-relaxed">
               {intakeReport.description || incident.description || 'No specific description provided by submitter.'}
             </p>
+            {intakeReport.severity && <p className="text-xs text-[#0f172a]"><strong>Urgency on the report:</strong> {intakeReport.severity.toLowerCase()}. The priority is yours to decide.</p>}
+            {Array.isArray(intakeReport.followUpAnswers) && intakeReport.followUpAnswers.map((item: { id: string; question: string; answer: string }) => <p key={item.id} className="text-xs text-[#0f172a]"><strong>{item.question}</strong> {item.answer}</p>)}
           </div>
 
           {/* Geofence Map Preview - WITH ISOLATE Z-0 TO PREVENT BLEED-THROUGH */}

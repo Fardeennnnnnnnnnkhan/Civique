@@ -12,7 +12,7 @@ export function calculatePriority(input: { category: string; severity?: string |
   const categoryPoints = CATEGORY_WEIGHTS[input.category.toUpperCase()] ?? 5;
   signals.push({ key: 'CATEGORY_RISK', points: categoryPoints, explanation: `${input.category} has a configured civic-risk weight` });
   const severityPoints = ({ LOW: 0, MEDIUM: 8, HIGH: 16, CRITICAL: 25 } as Record<string, number>)[String(input.severity || 'MEDIUM').toUpperCase()] ?? 8;
-  signals.push({ key: 'OBSERVED_SEVERITY', points: severityPoints, explanation: `Reported severity contributes ${severityPoints} points` });
+  signals.push({ key: 'OBSERVED_SEVERITY', points: severityPoints, explanation: input.severity ? `Severity contributes ${severityPoints} points` : 'Same starting points for every report. The urgency a citizen chooses is shown to officials but not counted' });
   if (input.hazard) signals.push({ key: 'PUBLIC_HAZARD', points: 20, explanation: 'A bounded public-safety hazard was reported' });
   if (input.sensitiveLocation) signals.push({ key: 'SENSITIVE_LOCATION', points: 12, explanation: 'The location is covered by an elevated-protection policy' });
   const corroboration = Math.min(15, Math.max(0, (input.corroboratedReports ?? Math.max(0, (input.reportCount ?? 1) - 1)) * 3));
@@ -30,14 +30,16 @@ export function calculatePriority(input: { category: string; severity?: string |
 export function priorityPolicyVersion() { return POLICY_VERSION; }
 
 type PriorityIncidentSource = { category: string; reportCount: number; createdAt: Date; slaDeadline: Date | null };
-type PriorityReportSource = { severity?: string | null; description?: string | null } | undefined;
+type PriorityReportSource = { description?: string | null } | undefined;
 
-/** Single source of truth for turning an incident and its latest report into policy inputs. */
+/**
+ * Single source of truth for turning an incident and its latest report into policy inputs.
+ * The urgency a citizen chose is left out on purpose: officials see it and decide.
+ */
 export function evaluateIncidentPriority(incident: PriorityIncidentSource, latest: PriorityReportSource, now = Date.now()): PriorityEvaluation {
   const slaHoursRemaining = incident.slaDeadline ? (incident.slaDeadline.getTime() - now) / 3600000 : null;
   return calculatePriority({
     category: incident.category,
-    severity: latest?.severity,
     reportCount: incident.reportCount,
     ageHours: (now - incident.createdAt.getTime()) / 3600000,
     slaHoursRemaining,

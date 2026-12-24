@@ -93,6 +93,7 @@ button.cq-control{border:1px solid var(--input);padding:0 16px;outline:none}butt
 .cq-toolbar{display:flex;gap:10px;align-items:center;padding:12px;border-bottom:1px solid var(--border);flex-wrap:wrap}.cq-toolbar>.cq-control{width:auto}.cq-toolbar>.cq-search{flex:1 1 220px;max-width:340px}
 .cq-tablefoot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;border-top:1px solid var(--border);font-size:13px;color:var(--muted-foreground);flex-wrap:wrap}
 .cq-cards{display:none}.cq-cards>li{border-bottom:1px solid var(--border);display:flex;gap:4px;padding:14px 6px 14px 16px;align-items:flex-start}.cq-cards>li:last-child{border-bottom:0}
+.cq-bullets{display:grid;gap:6px;padding-left:20px;list-style:disc}
 .cq-list>li{border-bottom:1px solid var(--border)}.cq-list>li:last-child{border:0}
 .cq-listrow{display:flex;gap:14px;align-items:center;width:100%;padding:14px 20px;text-align:left;transition:background-color .16s}.cq-listrow:hover,.cq-listrow[data-selected]{background:var(--muted)}
 .cq-listrow:focus-visible{outline-offset:-3px}

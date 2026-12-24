@@ -3,7 +3,7 @@ export type FollowUpAnswer = { id: string; question: string; answer: string };
 /** Answers arrive as JSON text beside the photo. Returns null when they are not usable. */
 export function parseFollowUpAnswers(text: unknown): FollowUpAnswer[] | null {
   if (text === undefined || text === '') return [];
-  if (typeof text !== 'string' || text.length > 3000) return null;
+  if (typeof text !== 'string' || text.length > 4000) return null;
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { return null; }
   if (!Array.isArray(parsed) || parsed.length > 5) return null;

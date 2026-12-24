@@ -2,6 +2,30 @@
 
 ---
 
+## ADR-019: AI Insights Are Optional Reading, and Urgency Does Not Score
+
+### Date
+2026-12-24
+
+### Decision
+- The report page shows the AI's full answer only on request, from an allow-list of fields (`describeInsights`). A field the model left out is left out on screen too; nothing is filled in.
+- Every problem type has four or five built-in questions on the server (`GET /reports/questions`). They are used when the AI is off, when the person picks another type, and on Hindi pages.
+- The citizen's urgency is stored, shown to officials and included in the citizen's data copy. It no longer adds priority points. When nobody chose one, nothing is stored.
+
+### Reason
+Module 2 had dropped the insights and most questions. Urgency used to add up to 25 points to the official priority, so a citizen could move their own report up the queue.
+
+### Alternatives Considered
+- Keeping a small urgency weight: rejected, because it still lets a citizen's choice change the officials' order.
+- Writing "MEDIUM" when nothing was chosen: rejected, because it records a choice nobody made.
+
+### Consequences
+- New scores can be lower than before for reports marked high or critical. Stored scores change only when they are next calculated.
+- Reports from Modules 2 and 3 carry "MEDIUM" although nobody chose it.
+- The AI's notes are in English, also on Hindi pages; the page says so.
+
+---
+
 ## ADR-018: One Citizen View of a Report, and Deleting an Account
 
 ### Date

@@ -1,16 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { FiAlertCircle, FiCrosshair, FiMail } from 'react-icons/fi';
-import { Alert, Button, Card, Checkbox, Combobox, FileUpload, FormField, Icon, Input, RadioGroup, StatusBadge, Textarea } from '@/components/ui';
+import { FiAlertCircle, FiCrosshair, FiFileText, FiMail, FiZap } from 'react-icons/fi';
+import { Alert, Button, Card, Checkbox, Combobox, DropdownMenu, FileUpload, FormField, Icon, Input, RadioGroup, StatusBadge, Textarea } from '@/components/ui';
 import type { Option } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import type { ApiError } from '@/lib/api/client';
 import { CATEGORIES, useCategoryLabel } from '@/lib/incidents';
 import { REPORT_PHOTO_SIDE, shrinkPhoto } from '@/lib/report/photo';
-import type { Draft, Question } from '@/lib/report/draft';
+import { questionsFor } from '@/lib/report/draft';
+import type { Draft } from '@/lib/report/draft';
+import { LEVELS, PhotoPreview } from './insights';
+import { QuestionFlow } from './questions';
 import { SpotMap } from './spot-map';
 import type { City, WardShape } from './spot-map';
 
@@ -19,7 +22,7 @@ export type AdviceState = 'idle' | 'looking' | 'ready' | 'none' | 'off';
 
 export const ErrorLine = ({ children }: { children: ReactNode }) => (children ? <p className="cq-error" role="alert"><Icon as={FiAlertCircle} small />{children}</p> : null);
 
-export function PhotoStep({ draft, set, error, advice, onPhoto }: StepProps & { advice: AdviceState; onPhoto: (photo: Blob | null) => void }) {
+export function PhotoStep({ draft, set, error, advice, onPhoto, onRead }: StepProps & { advice: AdviceState; onPhoto: (photo: Blob | null) => void; onRead: () => void }) {
   const t = useTranslations('report');
   const category = useCategoryLabel();
   const [problem, setProblem] = useState('');
@@ -38,14 +41,16 @@ export function PhotoStep({ draft, set, error, advice, onPhoto }: StepProps & { 
     } catch (reason) { setProblem(t((reason as Error).message === 'PHOTO_TOO_SMALL' ? 'photoTooSmall' : 'photoUnreadable')); }
     finally { setOpening(false); }
   };
-  const suggested = draft.advice?.category;
+  const suggested = draft.advice?.category, insights = draft.advice?.insights;
+  const read = insights && <Button type="button" size="sm" variant="secondary" icon={FiZap} className="mt-2" onClick={onRead}>{t('insights.open')}</Button>;
   return <>
     <FileUpload file={file} onChange={(next) => void choose(next)} maxMegabytes={25} />
     {opening && <p className="cq-hint" role="status">{t('photoOpening')}</p>}
     {!file && <p className="cq-hint">{t('photoHint')}</p>}
     {file && advice === 'looking' && <Alert tone="neutral" title={t('looking')}>{t('lookingText')}</Alert>}
-    {file && !hidden && advice !== 'looking' && suggested && <Alert tone="neutral" title={t('looksLike', { type: category(suggested) })} onDismiss={() => setHidden(true)}>{t('looksLikeText')}</Alert>}
-    {file && !hidden && (advice === 'off' || advice === 'none') && <Alert tone="neutral" title={t(advice === 'off' ? 'noAdvice' : 'unclear')} onDismiss={() => setHidden(true)}>{t('noAdviceText')}</Alert>}
+    {file && !hidden && advice !== 'looking' && suggested && <Alert tone="neutral" title={t('looksLike', { type: category(suggested) })} onDismiss={() => setHidden(true)}><p>{t('looksLikeText')}</p>{read}</Alert>}
+    {file && !hidden && (advice === 'off' || advice === 'none') && <Alert tone="neutral" title={t(advice === 'off' ? 'noAdvice' : insights?.notCivic ? 'insights.notCivic' : 'unclear')} onDismiss={() => setHidden(true)}><p>{t('noAdviceText')}</p>{read}</Alert>}
+    {file && hidden && read}
     <ErrorLine>{problem || error}</ErrorLine>
   </>;
 }
@@ -121,28 +126,28 @@ export function PlaceStep({ draft, set, error, city, cityFailed, onRetryCity }: 
   </>;
 }
 
-/** Civique's own questions are translated by id. The model writes its own in English, and only for English pages. */
-function useQuestionText(builtIn: boolean) {
-  const t = useTranslations('report.question');
-  return (question: Question) => {
-    const known = builtIn && t.has(`${question.id}.prompt` as 'size.prompt');
-    return { prompt: known ? t(`${question.id}.prompt` as 'size.prompt') : question.prompt, option: (index: number) => (known ? t(`${question.id}.${index}` as 'size.0') : question.options[index]) };
-  };
-}
+/** Ready sentences for each type. The urgency beside each is a starting point the person can change. */
+const EXAMPLES: Array<[Example, string]> = [['POTHOLE', 'HIGH'], ['GARBAGE', 'MEDIUM'], ['STREETLIGHT', 'HIGH'], ['WATER_LEAK', 'CRITICAL'], ['SEWAGE', 'CRITICAL'], ['TRAFFIC_SIGN', 'HIGH']];
+type Example = Exclude<(typeof CATEGORIES)[number], 'OTHERS'>;
 
-export function DetailsStep({ draft, set, error }: StepProps) {
+export function DetailsStep({ draft, set, error, onRead, onAskAgain, asking }: StepProps & { onRead: () => void; /** Missing while offline. */ onAskAgain?: () => void; asking: boolean }) {
   const t = useTranslations('report');
   const category = useCategoryLabel();
-  const words = useQuestionText(Boolean(draft.advice?.builtIn));
-  const suggested = draft.advice?.category === draft.category ? draft.advice : null;
+  const { questions, builtIn } = questionsFor(draft);
+  const setType = (value: string): Partial<Draft> => (value === draft.category ? {} : { category: value, answers: {}, checked: false, joined: null });
+  const fillExample = (type: Example, urgency: string) => {
+    const text = t(`example.${type}.text`), own = draft.text.trim();
+    const replace = !own || EXAMPLES.some(([other]) => own === t(`example.${other}.text`));
+    set({ ...setType(type), urgency, text: (replace ? text : `${own}\n${text}`).slice(0, 2000) });
+  };
   return <>
-    <RadioGroup cards label={suggested ? t('typeSuggested', { type: category(draft.category) }) : t('type')} value={draft.category} onChange={(value) => set({ category: value, answers: {}, checked: false, joined: null })} options={CATEGORIES.map((value) => ({ value, label: category(value) }))} />
-    <FormField label={t('text')} hint={t('textHint')} error={draft.category ? error : ''}><Textarea value={draft.text} maxLength={2000} onChange={(event) => set({ text: event.target.value })} placeholder={t('textPlaceholder')} /></FormField>
+    {draft.advice?.insights && <Alert tone="neutral" title={t('insights.ready')}><p>{t('insights.readyText')}</p><Button type="button" size="sm" variant="secondary" icon={FiZap} className="mt-2" onClick={onRead}>{t('insights.open')}</Button></Alert>}
+    <div><DropdownMenu align="start" label={t('examples')} trigger={<Button type="button" variant="secondary" icon={FiFileText}>{t('examples')}</Button>} items={EXAMPLES.map(([type, urgency]) => ({ label: t(`example.${type}.title`), onSelect: () => fillExample(type, urgency) }))} /><p className="cq-hint mt-2">{t('examplesHint')}</p></div>
+    <RadioGroup cards label={draft.advice?.category && draft.advice.category === draft.category ? t('typeSuggested', { type: category(draft.category) }) : t('type')} value={draft.category} onChange={(value) => set(setType(value))} options={CATEGORIES.map((value) => ({ value, label: category(value), hint: t(`typeHint.${value}`) }))} />
+    <FormField label={t('text')} hint={t('textHint')} error={draft.category ? error : ''}><Textarea value={draft.text} maxLength={2000} rows={5} onChange={(event) => set({ text: event.target.value })} placeholder={t('textPlaceholder')} /></FormField>
     {!draft.category && <ErrorLine>{error}</ErrorLine>}
-    {suggested && suggested.questions.length > 0 && <Card title={t('questions', { count: suggested.questions.length })} description={t('questionsHint')}><div className="cq-stack">{suggested.questions.map((question) => {
-      const { prompt, option } = words(question);
-      return <RadioGroup key={question.id} label={prompt} value={draft.answers[question.id] ?? ''} onChange={(value) => set({ answers: { ...draft.answers, [question.id]: value } })} options={question.options.map((value, index) => ({ value, label: option(index) }))} />;
-    })}</div></Card>}
+    <div className="cq-stack" data-gap="2"><RadioGroup cards label={t('urgency')} value={draft.urgency} onChange={(urgency) => set({ urgency })} options={[...LEVELS.map((level) => ({ value: level as string, label: t(`level.${level}`), hint: t(`levelHint.${level}`) })), { value: '', label: t('level.none'), hint: t('levelHint.none') }]} /><p className="cq-hint">{t('urgencyHint')}</p></div>
+    {questions.length > 0 && <QuestionFlow key={`${draft.category}-${questions.map((question) => question.id).join()}`} questions={questions} builtIn={builtIn} answers={draft.answers} onAnswer={(id, value) => set({ answers: { ...draft.answers, [id]: value } })} onAskAgain={draft.advice?.insights ? onAskAgain : undefined} asking={asking} />}
   </>;
 }
 
@@ -156,25 +161,19 @@ export function NearbyList({ items, onJoin }: { items: Nearby[]; onJoin: (item: 
 export function ReviewStep({ draft, set, error, guest, emailError, onEdit }: StepProps & { guest: boolean; emailError: string; onEdit: (step: number) => void }) {
   const t = useTranslations('report');
   const category = useCategoryLabel();
-  const [photo, setPhoto] = useState('');
-  const image = useRef(draft.photo);
-  useEffect(() => {
-    if (!image.current) return;
-    const url = URL.createObjectURL(image.current);
-    setPhoto(url);
-    return () => URL.revokeObjectURL(url);
-  }, []);
+  const { questions } = questionsFor(draft), answered = questions.filter((question) => draft.answers[question.id]).length;
   const rows: Array<[string, string, string, number]> = [
     [t('rowPhoto'), t('changePhoto'), draft.photoName, 0],
     [t('rowPlace'), t('changePlace'), [draft.spot?.ward ?? t('placeOnMap'), draft.landmark.trim()].filter(Boolean).join(', '), 1],
     [t('rowType'), t('changeType'), category(draft.category), 2],
     [t('rowText'), t('changeText'), draft.text.trim(), 2],
+    [t('rowUrgency'), t('changeUrgency'), t(`level.${(draft.urgency || 'none') as 'none'}`), 2],
+    ...(questions.length ? [[t('rowAnswers'), t('changeAnswers'), t('answeredCount', { count: answered, total: questions.length }), 2] as [string, string, string, number]] : []),
   ];
   return <>
     {draft.joined && <Alert tone="neutral" title={t('joining', { id: draft.joined.trackingId })}>{t('joiningText')}</Alert>}
     <Card><div className="cq-card-body cq-stack">
-      {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL cannot be optimised */}
-      {photo && <span className="cq-photo" style={{ maxWidth: 320 }}><img src={photo} alt={t('yourPhoto')} /></span>}
+      <PhotoPreview photo={draft.photo} alt={t('yourPhoto')} />
       <dl className="cq-dl">{rows.map(([term, change, value, step]) => <div key={term}><dt>{term} <button type="button" className="cq-link cq-small" aria-label={change} onClick={() => onEdit(step)}>{t('change')}</button></dt><dd>{value}</dd></div>)}</dl>
     </div></Card>
     {guest && <FormField label={t('email')} optional hint={t('emailHint')} error={emailError}><Input icon={FiMail} type="email" inputMode="email" autoComplete="email" value={draft.email} onChange={(event) => set({ email: event.target.value })} placeholder="name@example.com" /></FormField>}

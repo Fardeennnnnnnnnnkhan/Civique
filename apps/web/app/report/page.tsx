@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { FiArrowRight, FiShield } from 'react-icons/fi';
+import { InsightsSheet } from '@/components/report/insights';
 import { DetailsStep, NearbyList, PhotoStep, PlaceStep, ReviewStep, sendFailure } from '@/components/report/steps';
 import type { AdviceState, Nearby, SendFailure } from '@/components/report/steps';
 import type { City } from '@/components/report/spot-map';
@@ -12,8 +13,8 @@ import { apiFetch, apiUploadWithProgress, logout, mayBeSignedIn } from '@/lib/ap
 import type { ApiError } from '@/lib/api/client';
 import { shortDateTime } from '@/lib/locale';
 import { useOnline } from '@/lib/online';
-import { clearDraft, isStarted, loadDraft, newDraft, saveDraft } from '@/lib/report/draft';
-import type { Advice, Draft } from '@/lib/report/draft';
+import { clearDraft, isStarted, loadDraft, newDraft, questionsFor, saveDraft } from '@/lib/report/draft';
+import type { Advice, Catalog, Draft, Insights } from '@/lib/report/draft';
 import { ADVICE_PHOTO_SIDE, shrinkPhoto } from '@/lib/report/photo';
 import { saveReceipt } from '@/lib/report/receipt';
 import type { Receipt } from '@/lib/report/receipt';
@@ -21,6 +22,7 @@ import LoadingState from '../components/LoadingState';
 import Shell from '../components/Shell';
 import type { ShellUser } from '../components/Shell';
 
+type DraftAnswer = { available: boolean; category: string | null; insights: Omit<Insights, 'category'> | null } & Pick<Advice, 'questions' | 'builtIn'>;
 const validEmail = (text: string) => /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(text.trim());
 const post = <T,>(path: string, body: object) => apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
@@ -52,7 +54,9 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   const [draft, setDraft] = useState(start);
   const [resumed, setResumed] = useState(wasResumed);
   const [user, setUser] = useState<ShellUser | null | undefined>(undefined);
-  const [advice, setAdvice] = useState<AdviceState>(start.advice ? 'ready' : 'idle');
+  const [advice, setAdvice] = useState<AdviceState>(start.advice ? (start.advice.category ? 'ready' : 'none') : 'idle');
+  const [reading, setReading] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [city, setCity] = useState<City | null>(null);
   const [cityFailed, setCityFailed] = useState(false);
   const [tried, setTried] = useState(false);
@@ -83,13 +87,21 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
       if (!old.owner) return { ...old, owner: found.id };
       void clearDraft();
       setResumed(false);
-      return { ...newDraft(), owner: found.id };
+      return { ...newDraft(old.catalog), owner: found.id };
     });
   }, []);
   useEffect(() => { void whoIsReporting().then(settleUser).catch(() => undefined); }, [settleUser]);
 
   const loadCity = useCallback(() => apiFetch<City>('/geography/wards').then((data) => { setCity(data); setCityFailed(false); }).catch(() => setCityFailed(true)), []);
   useEffect(() => { void loadCity(); }, [loadCity, online]);
+
+  /* Civique's own questions do not need the AI. Without them the report still goes through. */
+  useEffect(() => {
+    if (!online) return;
+    let live = true;
+    apiFetch<{ questions: Catalog }>('/reports/questions').then((data) => { if (live) set({ catalog: data.questions }); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [online, set]);
 
   /* The ward for the pin, asked again after a reconnect. */
   const lat = spot?.lat, lng = spot?.lng, wardKnown = spot?.ward !== undefined;
@@ -113,6 +125,15 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
     heading.current?.focus();
   }, [view]);
 
+  const askAi = async (photo: Blob, extra: Record<string, string> = {}) => {
+    const form = new FormData();
+    form.set('image', await shrinkPhoto(photo, ADVICE_PHOTO_SIDE), 'photo.jpg');
+    form.set('language', locale);
+    for (const [name, value] of Object.entries(extra)) form.set(name, value);
+    const data = await apiFetch<DraftAnswer>('/reports/classify-draft', { method: 'POST', body: form, signal: AbortSignal.timeout(35_000) });
+    return { data, insights: data.insights && { ...data.insights, category: data.category } };
+  };
+
   const onPhoto = async (photo: Blob | null) => {
     latestPhoto.current = photo;
     set({ photo, advice: null, answers: {} });
@@ -123,16 +144,30 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
     let result: AdviceState = 'off';
     let found: Advice | null = null;
     try {
-      const form = new FormData();
-      form.set('image', await shrinkPhoto(photo, ADVICE_PHOTO_SIDE), 'photo.jpg');
-      form.set('language', locale);
-      const data = await apiFetch<{ available: boolean; category: string | null } & Advice>('/reports/classify-draft', { method: 'POST', body: form, signal: AbortSignal.timeout(35_000) });
+      const { data, insights } = await askAi(photo);
       result = data.category ? 'ready' : data.available ? 'none' : 'off';
-      if (data.category) found = { category: data.category, questions: data.questions, builtIn: data.builtIn };
+      if (data.available) found = { category: data.category, questions: data.questions, builtIn: data.builtIn, insights };
     } catch { /* Advice is optional. The person chooses the type. */ }
     if (latestPhoto.current !== photo) return;
     setAdvice(result);
-    if (found) setDraft((old) => ({ ...old, advice: found, category: old.category || found.category }));
+    // Someone already answering Civique's own questions keeps them.
+    if (found) setDraft((old) => ({ ...old, advice: Object.keys(old.answers).length ? { ...found, questions: [] } : found, category: old.category || found.category || '' }));
+  };
+
+  const answered = () => questionsFor(draft).questions.filter((question) => draft.answers[question.id]).map((question) => ({ id: question.id, question: question.prompt, answer: draft.answers[question.id] }));
+  /* A second look, with the person's own words and answers. The first notes stay when it fails. */
+  const askAgain = async () => {
+    const { photo } = draft;
+    if (!photo) return;
+    setAsking(true);
+    try {
+      const { insights } = await askAi(photo, { followUpAnswers: JSON.stringify(answered()), description: draft.text.trim() });
+      if (latestPhoto.current !== photo) return;
+      if (!insights) throw new Error('NO_INSIGHTS');
+      setDraft((old) => ({ ...old, advice: old.advice && { ...old.advice, insights } }));
+      setReading(true);
+    } catch { showToast(t('insights.againFailed'), 'danger'); }
+    finally { setAsking(false); }
   };
 
   const findNearby = async () => {
@@ -158,10 +193,10 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
         const found = await findNearby();
         if (found?.length) { setMatches(found); setSending(null); set({ queued: false }); return; }
       }
-      const answers = (draft.advice?.category === draft.category ? draft.advice.questions : []).filter((question) => draft.answers[question.id]).map((question) => ({ id: question.id, question: question.prompt, answer: draft.answers[question.id] }));
+      const answers = answered();
       const form = new FormData();
       const fields: Record<string, string | undefined> = {
-        description: draft.text.trim(), category: draft.category, latitude: String(spot!.lat), longitude: String(spot!.lng), gpsTimestamp: spot!.gpsAt, landmark: draft.landmark.trim(),
+        description: draft.text.trim(), category: draft.category, severity: draft.urgency, latitude: String(spot!.lat), longitude: String(spot!.lng), gpsTimestamp: spot!.gpsAt, landmark: draft.landmark.trim(),
         contactEmail: reporter ? undefined : draft.email.trim(), duplicateIncidentId: draft.joined?.id, followUpAnswers: answers.length ? JSON.stringify(answers) : undefined, consentVersion: 'civique-report-consent-v1',
       };
       for (const [name, value] of Object.entries(fields)) if (value) form.set(name, value);
@@ -210,7 +245,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
     go(step + 1);
   };
   const answerNearby = (item: Nearby | null) => { set({ joined: item && { id: item.id, trackingId: item.trackingId }, checked: true, step: 3 }); setMatches(null); setTried(false); };
-  const startAgain = () => { void clearDraft(); latestPhoto.current = null; setDraft(newDraft()); setAdvice('idle'); setResumed(false); setFailure(null); setTried(false); };
+  const startAgain = () => { void clearDraft(); latestPhoto.current = null; setDraft((old) => newDraft(old.catalog)); setAdvice('idle'); setResumed(false); setFailure(null); setTried(false); };
   const signOut = async () => { await logout().catch(() => undefined); setUser(null); startAgain(); };
 
   const steps = [t('stepPhoto'), t('stepPlace'), t('stepDetails'), t('stepReview')];
@@ -227,9 +262,9 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
       <div className="cq-stack" data-gap="6">
         <h1 className="cq-title" tabIndex={-1} ref={heading}>{[t('titlePhoto'), t('titlePlace'), t('titleDetails'), t('titleReview')][step]}</h1>
         {failure && <Alert tone="danger" title={t(`failed.${failure}.title`)}>{t(`failed.${failure}.text`)}{failure === 'session' && <> <ButtonLink href="/signin" size="sm" variant="secondary">{t('signIn')}</ButtonLink></>}</Alert>}
-        {step === 0 && <PhotoStep draft={draft} set={set} error={error} advice={advice} onPhoto={(photo) => void onPhoto(photo)} />}
+        {step === 0 && <PhotoStep draft={draft} set={set} error={error} advice={advice} onPhoto={(photo) => void onPhoto(photo)} onRead={() => setReading(true)} />}
         {step === 1 && <PlaceStep draft={draft} set={set} error={error} city={city} cityFailed={cityFailed} onRetryCity={() => void loadCity()} />}
-        {step === 2 && <DetailsStep draft={draft} set={set} error={error} />}
+        {step === 2 && <DetailsStep draft={draft} set={set} error={error} onRead={() => setReading(true)} onAskAgain={online ? () => void askAgain() : undefined} asking={asking} />}
         {step === 3 && <ReviewStep draft={draft} set={set} error={error} guest={user === null} emailError={tried && emailWrong ? t('needEmail') : ''} onEdit={go} />}
         {sending !== null && <Progress label={t(sending < 100 ? 'sending' : 'saving')} value={sending} />}
       </div>
@@ -238,6 +273,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
         <Button type="button" size="lg" iconEnd={step < 3 ? FiArrowRight : undefined} isLoading={checking || sending !== null} disabled={draft.queued && !online} onClick={() => void next()}>{t(step < 3 ? 'continue' : draft.queued && !online ? 'waiting' : !online ? 'sendLater' : failure ? 'tryAgain' : 'send')}</Button>
       </div>
     </>}
+    {draft.advice?.insights && <InsightsSheet open={reading} insights={draft.advice.insights} draft={draft} onClose={() => setReading(false)} onUse={(change) => { set(change); setReading(false); showToast(t('insights.used')); }} />}
     <Dialog open={leaving} title={t('leaveTitle')} description={t('leaveText')} onClose={() => setLeaving(false)} actions={<>
       <Button type="button" variant="ghost" onClick={() => { finished.current = true; void clearDraft().then(() => router.push('/')); }}>{t('leaveDelete')}</Button>
       <Button type="button" onClick={() => { finished.current = true; void saveDraft(draft).then((saved) => { showToast(t(saved ? 'leaveKept' : 'leaveNotKept'), saved ? 'success' : 'danger'); router.push('/'); }); }}>{t('leaveKeep')}</Button>

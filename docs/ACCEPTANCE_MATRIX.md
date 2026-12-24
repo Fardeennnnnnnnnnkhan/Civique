@@ -99,6 +99,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 - Browser: guest, citizen, official and field-worker journeys at 360, 768 and 1440px, English and Hindi. The added styles change no pixel of the sign-in and sign-up pages.
 - Not tested: real email, a real phone, a screen reader, live AI.
 
+### Report page restored (2026-12-24)
+
+| Check | Result |
+| --- | --- |
+| Typecheck, `npm test`, web, API and worker builds | PASS |
+| `test:integration:reporting` with two new checks: insights, questions, urgency and answers reach the saved report and do not change its priority; every type has questions with the AI off | PASS |
+| `access`, `accounts`, `tracking`, m5, m16, m17, workflow, realtime, worker queue and classification | PASS |
+| `test:integration:golden` | FAIL at the 2 known defects only (Modules 6, 8) |
+| Browser journeys at 360, 768 and 1440px: test AI on, another type picked, Hindi, AI off, offline then reconnected | PASS |
+| Sign-in and sign-up before and after | Identical |
+| Web lint | FAIL on the older backlog only: 150 errors; none in the new files |
+| Live AI, a real phone, a screen reader | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

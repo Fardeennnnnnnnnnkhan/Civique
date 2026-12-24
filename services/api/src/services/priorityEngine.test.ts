@@ -11,10 +11,13 @@ assert.deepEqual(same, calculatePriority({ category: 'POTHOLE', severity: 'HIGH'
 
 // Intake-time evaluation must match the explanation endpoint's inputs (shared helper).
 const now = Date.parse('2026-12-03T00:00:00Z');
-const intake = evaluateIncidentPriority({ category: 'POTHOLE', reportCount: 1, createdAt: new Date(now), slaDeadline: null }, { severity: 'HIGH', description: 'Hazard: open drain, risk of accident' }, now);
-assert.equal(intake.score, 48);
+const intake = evaluateIncidentPriority({ category: 'POTHOLE', reportCount: 1, createdAt: new Date(now), slaDeadline: null }, { description: 'Hazard: open drain, risk of accident' }, now);
+assert.equal(intake.score, 40);
 assert.equal(intake.level, 'MEDIUM');
 assert.ok(intake.signals.some((signal) => signal.key === 'PUBLIC_HAZARD'));
-const plain = evaluateIncidentPriority({ category: 'POTHOLE', reportCount: 1, createdAt: new Date(now), slaDeadline: null }, { severity: 'MEDIUM', description: 'Small crack in the road' }, now);
+const plain = evaluateIncidentPriority({ category: 'POTHOLE', reportCount: 1, createdAt: new Date(now), slaDeadline: null }, { description: 'Small crack in the road' }, now);
 assert.equal(plain.score, 20);
+// A citizen's urgency may be on the row, but it never changes the score.
+const urgent = { description: 'Small crack in the road', severity: 'CRITICAL' };
+assert.deepEqual(evaluateIncidentPriority({ category: 'POTHOLE', reportCount: 1, createdAt: new Date(now), slaDeadline: null }, urgent, now), plain);
 console.log('Priority engine policy tests passed.');

@@ -101,7 +101,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - ESLint blocks fixed colours and raw buttons in rebuilt pages. Remove a page from the ignore list in `apps/web/eslint.config.mjs` when it is rebuilt.
 - `lib/incidents.ts` is the shared source for queue data, deadlines and category names. The queue loads at most 500 incidents and says so when there are more.
 - Design batches live in `docs/design-system/src/batches/` and use the Module 0 components. `build.mjs` writes `<folder>/citizen/index.html`, `<folder>/operations/index.html` and `<folder>/administration/index.html`; check each with `node docs/design-system/check.mjs <folder> <screenshots> citizen` (or `operations`, `administration`). Both share the review bar in `review.jsx`.
-- Batch 2 needs backend work that does not exist yet: hold with a reason, a finish-by date on a job, a 150 m location check with missing location sent to a person (today it is about 5 km and missing location passes), a category for "not fixed" answers with an optional photo, and priority that does not add points for citizen-chosen severity. Confirmations must not cover an open form; apply that to the web app's toasts too.
+- Batch 2 needs backend work that does not exist yet: hold with a reason, a finish-by date on a job, a 150 m location check with missing location sent to a person (today it is about 5 km and missing location passes), a category for "not fixed" answers with an optional photo, and (done in ADR-019) priority that does not add points for citizen-chosen severity. Confirmations must not cover an open form; apply that to the web app's toasts too.
 - Batch 3 needs backend work that does not exist yet: a warning before the deadline and one notice per step without reassigning the job (today the last step hands it to the commissioner), a pause that ends on a date, hours per department, holidays, email delivery and choices per event, invitation links that last 3 days (1 minute today), handing over open jobs when access is turned off, saved settings, a health page, and an audit trail for people and settings (audit entries belong to an incident today). The sidebar gains a Deadlines page. The public figures page has no link from the public pages yet; add one in Module 11.
 - Citizens see plain status words (Accepted, Late, Fixed, Closed, Needs your answer). Officials keep the full status names.
 - Public screens name a problem by type and ward only, because public responses hold no citizen title, words, photo or exact spot.
@@ -122,6 +122,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Every analysis stores provider/model/prompt/schema/input provenance, status, latency, result, failure, and override outcome.
 - “Authenticity” is expressed as manipulation-risk/evidence signals, never definitive truth or falsity.
 - Public derivatives require privacy redaction independent of the classification result.
+- On `/report` the AI's answer is optional reading (`describeInsights` allow-list) and questions always exist: built-in ones come from `GET /reports/questions`. The citizen's urgency is information for officials and never enters the priority score. See ADR-019.
 
 ## Security Decisions
 

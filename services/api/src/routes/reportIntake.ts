@@ -6,7 +6,7 @@ import { prisma } from '../db';
 import { enqueueJob } from '../jobs/queue';
 import { AuthenticatedRequest, authenticateJWT, identifyUser } from '../middleware/auth';
 import { normalizeImageBuffer, uploadMiddleware } from '../middleware/upload';
-import { buildAdaptiveQuestions, normalizeAiQuestions } from '../services/aiIntakePolicy';
+import { askable, buildAdaptiveQuestions, builtInQuestions, describeInsights, normalizeAiQuestions } from '../services/aiIntakePolicy';
 import { FollowUpAnswer, parseFollowUpAnswers } from '../services/followUpAnswers';
 import { persistIncidentPriority } from '../services/priorityEngine';
 import { hashSecretCode, nextTrackingNumber, secretCodeFor, storedGuestKey } from '../services/reportAccess';
@@ -181,7 +181,7 @@ router.post('/', reportLimiter, guestOrCitizen,
             deviceTimestamp: body.deviceTimestamp ? new Date(String(body.deviceTimestamp)) : null,
             gpsTimestamp: body.gpsTimestamp ? new Date(String(body.gpsTimestamp)) : null,
             citizenName: text(body.citizenName) || null, citizenPhone: text(body.citizenPhone) || null, landmark: landmark || null,
-            severity: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(text(body.severity)) ? text(body.severity) : 'MEDIUM',
+            severity: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(text(body.severity)) ? text(body.severity) : null,
             followUpAnswers: answers.length ? answers : undefined,
             consentVersion: CONSENT_VERSION, consentedAt: new Date(), idempotencyKey: storedKey, submissionStatus: 'RECEIVED',
             access: { create: { trackingNumber, codeHash: userId ? null : hashSecretCode(trackingNumber, secretCodeFor(submissionKey)), contactEmail: contactEmail || null } },
@@ -226,13 +226,17 @@ router.post('/classify-draft', draftLimiter, guestOrCitizen, receivePhoto, async
   const answers: FollowUpAnswer[] | null = parseFollowUpAnswers(req.body.followUpAnswers);
   if (!answers) return fail(res, 400, 'INVALID_AI_ANSWERS', 'Please answer the questions again.');
   const result = await classifyReportImage(image.buffer, 'report.webp', image.mimeType, text(req.body.description).slice(0, 2000), Object.fromEntries(answers.map((item) => [item.question, item.answer])));
+  const insights = describeInsights(result);
   const category = result.decision === 'REJECT' ? null : categoryFrom(result.category);
-  if (!category || category === 'OTHER') return res.json({ success: true, data: { available: Boolean(result.success && result.category), category: null, questions: [] } });
+  if (!category || category === 'OTHER') return res.json({ success: true, data: { available: Boolean(insights), category: null, questions: [], insights } });
   // The model writes its questions in English. Other languages get Civique's own, which the web app translates.
   const own = req.body.language && req.body.language !== 'en' ? [] : normalizeAiQuestions(result.followUpQuestions, result.decision ?? 'REVIEW_REQUIRED');
-  const questions = (own.length ? own : buildAdaptiveQuestions({ category })).slice(0, 2).map(({ id, prompt, options }) => ({ id, prompt, options }));
-  return res.json({ success: true, data: { available: true, category, questions, builtIn: !own.length } });
+  const questions = (own.length ? own : buildAdaptiveQuestions({ category })).map(askable);
+  return res.json({ success: true, data: { available: true, category, questions, builtIn: !own.length, insights } });
 });
+
+// GET /api/v1/reports/questions — Civique's own questions for every type. They do not depend on the AI.
+router.get('/questions', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json({ success: true, data: { questions: builtInQuestions() } }));
 
 // POST /api/v1/reports/nearby — open problems close to the pin, for "Is it one of these?". POST keeps the place out of addresses and logs.
 router.post('/nearby', nearbyLimiter, async (req, res) => {

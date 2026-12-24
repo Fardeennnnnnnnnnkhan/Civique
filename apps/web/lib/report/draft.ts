@@ -1,7 +1,17 @@
 /** One unfinished report, kept on this device only. The photo is stored with it, which localStorage cannot do. */
 export type Spot = { lat: number; lng: number; /** undefined: not checked yet. null: outside the city. */ ward?: string | null; /** Set while the phone's own location is unchanged. */ gpsAt?: string };
-export type Question = { id: string; prompt: string; options: string[] };
-export type Advice = { category: string; questions: Question[]; builtIn: boolean };
+export type Question = { id: string; prompt: string; options: string[]; reason?: string };
+/** What the AI said about the photo. Anything it left out is null or empty, and is not shown. */
+export type Insights = {
+  /** The type it suggests, or null when it has none to suggest. */
+  category: string | null;
+  notCivic: boolean; reason: string | null; title: string | null; summary: string | null; severity: string | null; confidence: number | null; rationale: string | null;
+  observations: string[]; hazards: string[]; impact: string | null; action: string | null;
+  alternatives: Array<{ category: string; confidence: number | null; reason: string | null }>;
+  photo: { verdict: string; confidence: number | null; signals: string[]; limitations: string[] } | null;
+};
+export type Advice = { category: string | null; questions: Question[]; builtIn: boolean; insights?: Insights | null };
+export type Catalog = Record<string, Question[]>;
 export type Draft = {
   key: string;
   owner: string | null;
@@ -10,10 +20,14 @@ export type Draft = {
   photo: Blob | null;
   photoName: string;
   advice: Advice | null;
+  /** Civique's own questions for every type, kept here so they also work offline. */
+  catalog: Catalog | null;
   spot: Spot | null;
   landmark: string;
   category: string;
   text: string;
+  /** LOW to CRITICAL, or empty when the person is not sure. */
+  urgency: string;
   answers: Record<string, string>;
   email: string;
   consent: boolean;
@@ -31,8 +45,15 @@ export function newKey() {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 }
 
-export const newDraft = (): Draft => ({ key: newKey(), owner: null, startedAt: new Date().toISOString(), step: 0, photo: null, photoName: '', advice: null, spot: null, landmark: '', category: '', text: '', answers: {}, email: '', consent: false, joined: null, checked: false, queued: false });
+export const newDraft = (catalog: Catalog | null = null): Draft => ({ key: newKey(), owner: null, startedAt: new Date().toISOString(), step: 0, photo: null, photoName: '', advice: null, catalog, spot: null, landmark: '', category: '', text: '', urgency: '', answers: {}, email: '', consent: false, joined: null, checked: false, queued: false });
 export const isStarted = (draft: Draft) => Boolean(draft.photo || draft.spot || draft.text);
+
+/** The AI's questions while its type is kept, otherwise Civique's own for the chosen type. */
+export function questionsFor(draft: Draft): { questions: Question[]; builtIn: boolean } {
+  const { advice, category, catalog } = draft;
+  if (category && advice?.category === category && advice.questions.length) return { questions: advice.questions, builtIn: advice.builtIn };
+  return { questions: catalog?.[category] ?? [], builtIn: true };
+}
 
 const KEEP_MS = 7 * 86_400_000;
 const STORE = 'drafts';
