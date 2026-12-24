@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 2 — Report a problem (branch `rebuild/ui-first`)
+UI-first rebuild, Module 3 — Track and citizen account (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's test of Module 2. All three design batches are approved. Module 3 has not started.
+**Waiting for:** the user's test of Module 3. All three design batches are approved. Module 4 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -45,6 +45,19 @@ Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and 
 - [x] `/ready` reported a missing schema since Module 1; fixed. New notifications arrived without a date or link; fixed.
 
 Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appear on the public map (Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
+
+### Module 3 — Track and citizen account (built, waiting for review)
+
+- [x] `/track` and `/track/report` for guests; `/report/[id]`, citizen home, `/my-reports` and `/profile` for accounts, in English and Hindi. Guests and account holders get their progress from one server function, so it cannot differ.
+- [x] Ten wrong codes in 15 minutes stop lookups from that connection; 30 for one report. The code never appears in an address.
+- [x] Citizens no longer receive field workers' email addresses, AI details or raw event data from the API.
+- [x] Guests can add, change or stop email updates. Account holders choose which emails they get. Notices inside Civique use the same plain sentences.
+- [x] Copy of your data, delete account, device names, and new recovery codes for officials.
+- [x] An official can give a reason when closing a report without a repair (`reason` on `/incidents/:id/transition`); the citizen sees it. No official page asks for it yet (Module 5).
+- [x] Found while testing: simultaneous reports in one ward deadlocked, and most failed with an error. Fixed, with a test.
+- [x] `npm run test:integration:tracking` covers all of this.
+
+Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); notices and emails are English only (Module 9); the lost-code answer mentions the public map, which Module 4 rebuilds; people behind one mobile network address share the lookup limit.
 
 ### Known defects shown by the golden-flow test
 

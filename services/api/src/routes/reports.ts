@@ -9,6 +9,7 @@ import { CLOSED_STATUSES, OFFICIAL_LINK_METERS, canLinkTo } from '../utils/dupli
 import { evaluateModelCanary, getActiveAiModel } from '../services/aiIntakePolicy';
 import { incidentScope } from '../utils/scope';
 import { assertTriageAccess, loadPolicyActor } from '../services/policies';
+import { citizenReport, citizenReports } from '../services/citizenReport';
 import { duplicateDistanceMeters, scoreDuplicateCandidate } from '../services/duplicateIntelligence';
 
 const router = Router();
@@ -100,14 +101,9 @@ router.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response
     const user = req.user!;
     const actor = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
     if (!actor) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Active account required.' } });
-    const where: Prisma.ReportWhereInput = {};
-
-    // Citizens can only view their own reports
-    if (user.role === UserRole.CITIZEN) {
-      where.submitterRef = user.id;
-    } else {
-      where.incident = { is: incidentScope(actor) };
-    }
+    // Citizens see their own reports, without the names, priorities and AI details that officials work with.
+    if (user.role === UserRole.CITIZEN) return res.json({ success: true, reports: await citizenReports(user.id) });
+    const where: Prisma.ReportWhereInput = { incident: { is: incidentScope(actor) } };
 
     const reports = await prisma.report.findMany({
       where,
@@ -199,7 +195,8 @@ router.get('/:id/timeline', authenticateJWT, async (req: AuthenticatedRequest, r
     }
     if (!report?.incidentId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found.' } });
     const events = await prisma.$queryRawUnsafe<Array<{ id: string; sequence: bigint; eventType: string; lifecycleState: string | null; actorRole: string | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>(`SELECT id,sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_role "actorRole",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=$1::uuid ${actor.role === UserRole.CITIZEN ? "AND visibility='CITIZEN'" : ''} ORDER BY sequence`, report.incidentId);
-    return res.json({ success: true, data: { events: events.map((event) => ({ ...event, sequence: event.sequence.toString() })) } });
+    const forCitizen = actor.role === UserRole.CITIZEN;
+    return res.json({ success: true, data: { events: events.map(({ metadata, actorLabel, ...event }) => ({ ...event, ...(forCitizen ? {} : { metadata, actorLabel }), sequence: event.sequence.toString() })) } });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message || 'Unable to load timeline.' } });
   }
@@ -232,7 +229,13 @@ router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Respo
     const user = req.user!;
     const actor = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
     if (!actor) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Active account required.' } });
-    const accessWhere: Prisma.ReportWhereInput = user.role === UserRole.CITIZEN ? { submitterRef: user.id } : { incident: { is: incidentScope(actor) } };
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found.' } });
+    // Notifications link to the problem, not to the report, so either id works.
+    if (user.role === UserRole.CITIZEN) {
+      const own = await citizenReport({ submitterRef: user.id, OR: [{ id }, { incidentId: id }] }, user.id);
+      return own ? res.json({ success: true, report: own }) : res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Report was not found.' } });
+    }
+    const accessWhere: Prisma.ReportWhereInput = { incident: { is: incidentScope(actor) } };
 
     let report = await prisma.report.findFirst({
       where: { id, ...accessWhere },
@@ -266,9 +269,7 @@ router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Respo
     if (!report) {
       // If not found as a report ID, check if the ID belongs to an incident
       const incident = await prisma.incident.findFirst({
-        where: user.role === UserRole.CITIZEN
-          ? { id, reports: { some: { submitterRef: user.id } } }
-          : { id, ...incidentScope(actor) },
+        where: { id, ...incidentScope(actor) },
         include: {
           ward: true,
           worker: {
@@ -285,7 +286,6 @@ router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Respo
             }
           },
           reports: {
-            ...(user.role === UserRole.CITIZEN ? { where: { submitterRef: user.id } } : {}),
             orderBy: {
               createdAt: 'asc'
             }

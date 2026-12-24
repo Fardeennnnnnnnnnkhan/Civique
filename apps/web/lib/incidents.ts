@@ -42,7 +42,7 @@ export function useCategoryLabel() {
     return known ? t(known) : category.replaceAll('_', ' ').toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
   }, [t]);
 }
-export const incidentTitle = (row: { title?: string | null; category: string }, label: (category: string) => string) => row.title?.trim() || label(row.category);
+export const incidentTitle = (row: { title?: string | null; category: string }, label: (category: string) => string) => row.title?.trim().replace(/\.$/, '') || label(row.category);
 export const personName = (email?: string | null) => email?.split('@')[0] ?? '';
 
 export const failure = (error: unknown): LoadState => ((error as ApiError)?.status === 403 ? 'denied' : 'error');

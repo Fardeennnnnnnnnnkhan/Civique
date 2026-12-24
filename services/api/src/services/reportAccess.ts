@@ -22,3 +22,10 @@ export async function nextTrackingNumber(tx: Prisma.TransactionClient, cityName:
   const [row] = await tx.$queryRaw<Array<{ value: string }>>`SELECT nextval('report_tracking_seq')::text AS value`;
   return `CIV-${cityName.slice(0, 3).toUpperCase()}-${row.value}`;
 }
+
+/** Takes the same time whether or not the report exists. */
+export function matchesSecretCode(trackingNumber: string, code: string, storedHash: string | null): boolean {
+  const given = Buffer.from(hashSecretCode(trackingNumber, code), 'hex');
+  const stored = storedHash ? Buffer.from(storedHash, 'hex') : Buffer.alloc(given.length);
+  return stored.length === given.length && crypto.timingSafeEqual(given, stored) && Boolean(storedHash);
+}

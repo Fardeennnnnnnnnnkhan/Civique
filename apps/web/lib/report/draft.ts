@@ -25,7 +25,7 @@ export type Draft = {
 };
 
 /** randomUUID exists only on secure pages, and a phone on the office network may open the test site without one. */
-function newKey() {
+export function newKey() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');

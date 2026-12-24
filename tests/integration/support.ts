@@ -24,6 +24,7 @@ globalThis.fetch = async (input: FetchInput, init?: RequestInit) => {
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
   if (url.hostname === 'storage.invalid') {
     const key = decodeURIComponent(url.pathname).replace(/^\/storage\/v1\/object\/(authenticated\/)?report-images\/?/, '');
+    if (url.pathname.includes('/object/sign/')) return Response.json({ signedURL: `${url.pathname.replace('/storage/v1', '')}?token=stub` });
     if (request.method === 'POST') {
       let body = Buffer.from(await request.clone().arrayBuffer());
       let mime = request.headers.get('content-type') || 'application/octet-stream';

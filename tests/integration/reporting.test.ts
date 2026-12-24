@@ -72,6 +72,10 @@ async function main() {
       assert.equal(both[0].body.data.secretCode, both[1].body.data.secretCode);
       assert.equal(await api.prisma.report.count({ where: { incidentId: both[0].body.data.incidentId } }), 1);
     });
+    await check('several people can report in one ward at the same moment', async () => {
+      const results = await Promise.all(Array.from({ length: 5 }, () => send(fourth, { category: 'WATER_LEAK' })));
+      assert.deepEqual(results.map((result) => result.status), [201, 201, 201, 201, 201], JSON.stringify(results.map((result) => result.body.error)));
+    });
     await check('unsafe or unclear senders are refused', async () => {
       assert.equal((await send(first, {}, 'guessable')).body.error.code, 'SUBMISSION_KEY_REQUIRED');
       assert.equal((await api.call(null, 'POST', '/reports?as=account', await form(first), { 'idempotency-key': crypto.randomUUID() })).status, 401, 'an ended session must not become a guest report');

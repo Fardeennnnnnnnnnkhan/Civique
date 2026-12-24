@@ -218,6 +218,7 @@ router.post('/:id/transition', authenticateJWT, requireRole([
 ]), async (req: AuthenticatedRequest, res: Response) => {
   const target = typeof req.body.to === 'string' ? req.body.to : '';
   const idempotencyKey = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
   if (!Object.values(IncidentStatus).includes(target as IncidentStatus) || !idempotencyKey || idempotencyKey.length > 160) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A valid target state and idempotency key are required.' } });
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -225,7 +226,7 @@ router.post('/:id/transition', authenticateJWT, requireRole([
       if (!incident) throw Object.assign(new Error('Incident not found'), { code: 'NOT_FOUND' });
       assertTriageAccess(actor, incident);
       assertGenericTransitionAllowed(incident.status, target as IncidentStatus);
-      return transitionIncident(tx, { incidentId: incident.id, to: target as IncidentStatus, actorId: actor.id, actorRole: actor.role, actorLabel: actor.id, idempotencyKey, metadata: { command: 'explicit_transition' } });
+      return transitionIncident(tx, { incidentId: incident.id, to: target as IncidentStatus, actorId: actor.id, actorRole: actor.role, actorLabel: actor.id, idempotencyKey, metadata: { command: 'explicit_transition', ...(reason ? { reason } : {}) } });
     }, { maxWait: 15000, timeout: 30000 });
     return res.json({ success: true, data: { incident: result, idempotentReplay: Boolean((result as { idempotentReplay?: boolean }).idempotentReplay) } });
   } catch (error: any) {

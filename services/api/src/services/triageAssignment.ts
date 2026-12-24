@@ -4,7 +4,8 @@ const ACTIVE_STATES: IncidentStatus[] = [IncidentStatus.AI_REVIEW, IncidentStatu
 
 export async function assignLeastLoadedWardOfficer(tx: Prisma.TransactionClient, input: { incidentId: string; wardId: string; assignedById?: string | null }) {
   // Serialize selection within the ward so simultaneous reports cannot select from the same stale load snapshot.
-  await tx.$queryRaw`SELECT id FROM wards WHERE id=${input.wardId}::uuid FOR UPDATE`;
+  // NO KEY: inserting the incident already holds a key-share lock on the ward, and a full lock would deadlock with it.
+  await tx.$queryRaw`SELECT id FROM wards WHERE id=${input.wardId}::uuid FOR NO KEY UPDATE`;
   const officers = await tx.user.findMany({
     where: { role: UserRole.WARD_OFFICER, wardId: input.wardId, active: true },
     select: { id: true }, orderBy: { id: 'asc' },

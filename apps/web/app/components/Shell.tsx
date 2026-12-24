@@ -15,7 +15,7 @@ import { useOnline } from '@/lib/online';
 import { activeHref, navigationFor, settingsPages, shellKind } from '@/lib/navigation';
 import NotificationBell from './NotificationBell';
 
-export type ShellUser = { id: string; email: string; role: string };
+export type ShellUser = { id: string; email: string; role: string; displayName?: string | null };
 
 const COLLAPSED_KEY = 'civique_sidebar_collapsed';
 /** The frame around every signed-in and public page: side menu for officials, top menu for citizens, bottom bar for field workers. */
@@ -33,7 +33,7 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
   const guest = !user || user.id === 'guest';
   const role = guest ? 'CITIZEN' : user.role;
   const kind = shellKind(role);
-  const source = navigationFor(role);
+  const source = navigationFor(role, guest);
   const active = activeHref(pathname, source);
   const groups = source.map((group) => ({ label: group.key && nav(group.key), items: group.items.map((item) => ({ label: nav(item.key), href: item.href, icon: item.icon, active: item.href === active })) }));
   const items = groups.flatMap((group) => group.items);

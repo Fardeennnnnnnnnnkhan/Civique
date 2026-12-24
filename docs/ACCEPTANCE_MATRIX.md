@@ -91,6 +91,14 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Web lint | FAIL on the older backlog only: 165 errors, down from 169; none in the new pages |
 | Live AI, live street search, a real phone, a screen reader | NOT TESTED |
 
+## Rebuild Module 3 Evidence (2026-12-24)
+
+- `npm run test:integration:tracking`: guest and account see the same progress at every stage; no worker or official identity leaks; wrong codes limited; email switches, data copy and account deletion work; audit chain stays valid.
+- Passing: typecheck, unit tests, reporting (with a new simultaneous-reports check), access, accounts, m5, m16, m17, workflow, realtime, worker queue and classification suites; web, API and worker builds.
+- Expected failure: `test:integration:golden`, only for unaudited routing, assignment and AI verification (Modules 6 and 8).
+- Browser: guest, citizen, official and field-worker journeys at 360, 768 and 1440px, English and Hindi. The added styles change no pixel of the sign-in and sign-up pages.
+- Not tested: real email, a real phone, a screen reader, live AI.
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

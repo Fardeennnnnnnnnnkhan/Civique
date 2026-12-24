@@ -88,6 +88,17 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return unwrap<T>(response.status, await response.json().catch(() => ({})));
 }
 
+/** Saves a file from the API. The whole file must arrive first, so a broken download never looks complete. */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  let response = await request(path, {});
+  if (response.status === 401 && await refreshSession()) response = await request(path, {});
+  if (!response.ok) return unwrap<void>(response.status, await response.json().catch(() => ({})));
+  const url = URL.createObjectURL(await response.blob());
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 type Payload = { data?: unknown; error?: { message?: string; code?: string; challengeToken?: string } } | null;
 function unwrap<T>(status: number, payload: Payload): T {
   if (status < 200 || status > 299) {

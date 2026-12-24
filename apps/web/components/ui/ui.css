@@ -213,3 +213,6 @@ body:has(.cq-bottombar) .cq-toasts{bottom:84px!important}body:has(.cq-sticky) .c
 @media (max-width:1023px){.cq-authart{display:none}.cq-auth{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:719px){.cq-authside{padding:20px 24px;gap:28px}.cq-authside>p{align-self:center;text-align:center}.cq-scan{grid-template-columns:128px minmax(0,1fr);gap:14px}.cq-qr{width:128px}}
 }
+.cq-lead{font-size:clamp(24px,3.2vw,32px);line-height:1.2;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.cq-faq{border-bottom:1px solid var(--border)}.cq-faq summary{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:52px;font-weight:700;cursor:pointer;list-style:none}.cq-faq summary::-webkit-details-marker{display:none}.cq-faq[open] summary svg{transform:rotate(180deg)}.cq-faq p{padding:0 32px 16px 0}
+.cq-linkrow{border-bottom:1px solid var(--border);padding:14px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cq-linkrow:last-child{border:0;padding-bottom:0}.cq-linkrow:first-child{padding-top:0}

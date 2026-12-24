@@ -9,7 +9,7 @@ import rateLimit from 'express-rate-limit';
 import { AuthenticatedRequest, authenticateBeforeTwoStep, authenticateJWT, requireCookieCsrf } from '../middleware/auth';
 import { z } from 'zod';
 import { AuthTokenPurpose, consumeAuthActionTokenWithDb, inspectAuthActionToken } from '../services/authTokens';
-import { isOfficialRole, needsTwoStepSetup } from '../services/accountAccess';
+import { isOfficialRole, needsTwoStepSetup, readCookie } from '../services/accountAccess';
 import { officialArea, sendAccountExistsEmail, sendPasswordResetEmail, sendVerificationEmail } from '../services/accountEmails';
 import googleAuthRouter from './googleAuth';
 import { createMfaEnrollment, createRecoveryCodes, decryptMfaSecret, encryptMfaSecret, hashRecoveryCode, recoveryCodePattern, verifyTotpCode } from '../services/mfa';
@@ -20,6 +20,7 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeade
 // Refreshing is routine, so it must not use up someone's sign-in attempts.
 const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } } });
 const linkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } } });
+const renewLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many attempts' } } });
 const recoveryLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many recovery attempts' } } });
 
 router.use('/google', googleAuthRouter);
@@ -264,6 +265,24 @@ router.post('/mfa/confirm', authenticateBeforeTwoStep, async (req: Authenticated
   return res.json({ success: true, data: { enabled: true, recoveryCodes } });
 });
 
+/** New recovery codes for someone who still has their phone. The old ones stop working. */
+router.post('/mfa/recovery-codes', renewLimiter, authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = z.object({ code: z.string().regex(/^\d{6}$/) }).safeParse(req.body);
+  if (!parsed.success) return refuse(res, 400, 'VALIDATION_ERROR', 'Enter the six-digit authenticator code.');
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+  if (!user.mfaEnabled || !await passesSecondStep(user, parsed.data.code, req)) {
+    await recordSecurityEvent(prisma, { type: 'MFA_FAILURE', userId: user.id, success: false, req, metadata: { reason: 'RECOVERY_CODES_CODE_INVALID' } });
+    return refuse(res, 400, 'MFA_INVALID', 'The authenticator code is invalid or expired.');
+  }
+  const recoveryCodes = createRecoveryCodes();
+  await prisma.$transaction([
+    prisma.recoveryCode.deleteMany({ where: { userId: user.id } }),
+    prisma.recoveryCode.createMany({ data: recoveryCodes.map((code) => ({ userId: user.id, codeHash: hashRecoveryCode(user.id, code) })) }),
+  ]);
+  await recordSecurityEvent(prisma, { type: 'RECOVERY_CODES_REPLACED', userId: user.id, success: true, req });
+  return res.json({ success: true, data: { recoveryCodes } });
+});
+
 router.post('/mfa/verify', authLimiter, requireCookieCsrf, async (req: Request, res: Response) => {
   const parsed = z.object({ challengeToken: z.string().min(20).max(2048), code: secondStepSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Enter the six-digit code, or one of your recovery codes.' } });
@@ -372,8 +391,11 @@ router.get('/me', authenticateBeforeTwoStep, async (req: AuthenticatedRequest, r
 });
 
 router.get('/sessions', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
-  const sessions = await prisma.userSession.findMany({ where: { userId: req.user!.id, revokedAt: null }, select: { id: true, createdAt: true, lastUsedAt: true, expiresAt: true }, orderBy: { createdAt: 'desc' } });
-  res.json({ success: true, data: { sessions } });
+  const sessions = await prisma.userSession.findMany({ where: { userId: req.user!.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true, device: true, createdAt: true, lastUsedAt: true, expiresAt: true, tokenHash: true }, orderBy: { createdAt: 'desc' } });
+  const token = readCookie(req.headers.cookie, 'civique_refresh');
+  const here = token && hashToken(token);
+  // A session is replaced each time it is used, so its start is when that device was last here.
+  res.json({ success: true, data: { sessions: sessions.map(({ tokenHash, ...session }) => ({ ...session, current: tokenHash === here })) } });
 });
 
 router.delete('/sessions/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {

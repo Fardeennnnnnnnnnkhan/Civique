@@ -5,8 +5,8 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 2 — Report a problem. Built and waiting for the user's test. All design batches (Modules 1 to 11) are approved; Module 3 is next.
-- **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (lookup arrives in Module 3); verified email accounts are optional.
+- **Current module:** Module 3 — Track and citizen account. Built and waiting for the user's test. All design batches (Modules 1 to 11) are approved; Module 4 is next.
+- **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
 - **Current implementation truth:** M0 is `VERIFIED`; substantial M1–M13 and UX implementation exists, but each feature module remains `PARTIAL` under the production Definition of Done.
@@ -80,6 +80,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Indore is the first city tenant; city scope must be present in all tenant-sensitive records and queries.
 
 ## API Decisions
+
+- What a citizen may know about a report comes only from `services/api/src/services/citizenReport.ts`, for guests and accounts alike. Do not return incident rows to citizens.
+- A deleted citizen account keeps an empty `users` row, because decisions and the audit chain refer to its id.
 
 - The generic incident transition accepts only `AI_REVIEW`, `OPEN`, `REJECTED` and `ESCALATED`. Every other step has its own command (ADR-015).
 - Base path remains `/api/v1`.

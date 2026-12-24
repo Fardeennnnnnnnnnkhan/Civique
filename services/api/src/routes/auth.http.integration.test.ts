@@ -15,7 +15,7 @@ class Browser {
   async call(method: string, path: string, body?: object, { csrf = true } = {}) {
     const response = await fetch(`${this.base}${path}`, {
       method, redirect: 'manual',
-      headers: { cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '), ...(body ? { 'content-type': 'application/json' } : {}), ...(csrf && this.cookies.has('civique_csrf') ? { 'x-csrf-token': this.cookies.get('civique_csrf')! } : {}) },
+      headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36', cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '), ...(body ? { 'content-type': 'application/json' } : {}), ...(csrf && this.cookies.has('civique_csrf') ? { 'x-csrf-token': this.cookies.get('civique_csrf')! } : {}) },
       body: body && JSON.stringify(body),
     });
     const set = response.headers.getSetCookie();
@@ -120,7 +120,13 @@ async function run() {
     const { recoveryCodes } = (await official.call('POST', '/auth/mfa/confirm', { code: getCurrentTotpCode(secret) })).data;
     assert.strictEqual(recoveryCodes.length, 8);
     assert.strictEqual(await prisma.recoveryCode.count({ where: { codeHash: { in: recoveryCodes } } }), 0, 'Recovery codes must be stored hashed');
-    assert.strictEqual((await official.call('GET', '/auth/sessions')).status, 200);
+    const { sessions } = (await official.call('GET', '/auth/sessions')).data;
+    assert.deepStrictEqual(sessions.map((session: any) => [session.device, session.current]), [['Chrome on Android', true]]);
+    assert.ok(!JSON.stringify(sessions).includes('tokenHash'));
+    assert.strictEqual((await official.call('POST', '/auth/mfa/recovery-codes', { code: getCurrentTotpCode(secret) === '000000' ? '111111' : '000000' })).status, 400);
+    const renewed: string[] = (await official.call('POST', '/auth/mfa/recovery-codes', { code: getCurrentTotpCode(secret) })).data.recoveryCodes;
+    assert.strictEqual(renewed.length, 8);
+    assert.ok(!renewed.includes(recoveryCodes[0]));
     assert.strictEqual((await official.call('POST', '/auth/logout', {}, { csrf: false })).status, 403);
     assert.strictEqual((await official.call('POST', '/auth/logout', {})).status, 200);
 
@@ -133,9 +139,10 @@ async function run() {
     };
     assert.strictEqual((await signIn(getCurrentTotpCode(secret))).status, 200);
     await official.call('POST', '/auth/logout', {});
-    assert.strictEqual((await signIn(recoveryCodes[0].toLowerCase())).status, 200);
+    assert.strictEqual((await signIn(renewed[0].toLowerCase())).status, 200);
     await official.call('POST', '/auth/logout', {});
-    assert.strictEqual((await signIn(recoveryCodes[0])).status, 401, 'A recovery code works once');
+    assert.strictEqual((await signIn(renewed[0])).status, 401, 'A recovery code works once');
+    assert.strictEqual(await prisma.recoveryCode.count({ where: { user: { email: officialEmail } } }), 8, 'New codes replace the old ones');
 
     // Google: off until configured, then citizens only.
     assert.match((await visitor().call('GET', '/auth/google/start')).location, /notice=google-unavailable$/);

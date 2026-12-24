@@ -10,6 +10,9 @@ export const REQUIRED_COLUMNS = [
   'users.email_verified_at',
   'users.sessions_revoked_at',
   'reports.follow_up_answers',
+  'users.deleted_at',
+  'user_sessions.device',
+  'notification_preferences.email_progress',
 ] as const;
 
 export const REQUIRED_TABLES = [

@@ -2,6 +2,32 @@
 
 ---
 
+## ADR-018: One Citizen View of a Report, and Deleting an Account
+
+### Date
+2026-12-24
+
+### Decision
+- One function builds what a reporter sees, for guests and account holders. Stages come from the incident and its events; an AI decision is never shown as an official's.
+- A guest opens a report by sending the number and code each time. No extra token exists; the browser keeps both for the open tab only.
+- Only wrong lookups count towards the limit. Unknown number and wrong code give the same answer.
+- Deleting an account empties the user row and detaches the reports; it does not remove the row. Officials' accounts are managed by an administrator.
+- The data copy is one HTML file made at once, instead of an email with a link later.
+- A ward is locked with `FOR NO KEY UPDATE` while an officer is chosen. `FOR UPDATE` deadlocked with the incident insert.
+
+### Reason
+Citizens received raw incident rows with staff email addresses. Separate guest and account answers would drift apart.
+
+### Alternatives Considered
+- Deleting the user row: impossible without breaking past decisions and the audit chain.
+- Emailing the data copy: needs stored files with private content and an expiry.
+
+### Consequences
+- Migration `20261224090000_citizen_accounts` must be applied; it only adds.
+- A lost secret code cannot be recovered, and the page says so.
+
+---
+
 ## ADR-017: Guest Reporting, One Audit Writer, and AI as Advice
 
 ### Date

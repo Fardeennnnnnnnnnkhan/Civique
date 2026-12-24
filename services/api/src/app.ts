@@ -3,6 +3,8 @@ import cors from 'cors';
 import { prisma } from './db';
 import authRouter from './routes/auth';
 import geographyRouter from './routes/geography';
+import accountRouter from './routes/account';
+import trackRouter from './routes/track';
 import reportsRouter from './routes/reports';
 import incidentsRouter from './routes/incidents';
 import usersRouter from './routes/users';
@@ -46,6 +48,8 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 // Register Routers
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/geography', geographyRouter);
+app.use('/api/v1/account', accountRouter);
+app.use('/api/v1/reports/track', trackRouter);
 app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/incidents', workflowRouter);
 app.use('/api/v1/incidents', incidentsRouter);
