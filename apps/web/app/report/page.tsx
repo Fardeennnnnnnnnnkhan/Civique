@@ -66,6 +66,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   const [asking, setAsking] = useState(false);
   const [city, setCity] = useState<City | null>(null);
   const [cityFailed, setCityFailed] = useState(false);
+  const [types, setTypes] = useState<string[]>([...CATEGORIES]);
   const [tried, setTried] = useState(false);
   const [checking, setChecking] = useState(false);
   const [matches, setMatches] = useState<Nearby[] | null>(null);
@@ -100,6 +101,14 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   useEffect(() => { void whoIsReporting().then(settleUser).catch(() => undefined); }, [settleUser]);
 
   const loadCity = useCallback(() => apiFetch<City>('/geography/wards').then((data) => { setCity(data); setCityFailed(false); }).catch(() => setCityFailed(true)), []);
+  // A type that the city switched off is not offered. Without an answer every type is, and the server decides.
+  useEffect(() => {
+    apiFetch<{ categories: Array<{ key: string }> }>('/routing/categories').then(({ categories }) => {
+      const open = categories.map(({ key }) => (key === 'OTHER' ? 'OTHERS' : key));
+      setTypes(open);
+      setDraft((old) => (old.category && !open.includes(old.category) ? { ...old, category: '', answers: {}, checked: false, joined: null } : old));
+    }).catch(() => undefined);
+  }, []);
   useEffect(() => { void loadCity(); }, [loadCity, online]);
 
   /* Civique's own questions do not need the AI. Without them the report still goes through. */
@@ -273,7 +282,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
         {failure && <Alert tone="danger" title={t(`failed.${failure}.title`)}>{t(`failed.${failure}.text`)}{failure === 'session' && <> <ButtonLink href="/signin" size="sm" variant="secondary">{t('signIn')}</ButtonLink></>}</Alert>}
         {step === 0 && <PhotoStep draft={draft} set={set} error={error} advice={advice} onPhoto={(photo) => void onPhoto(photo)} onRead={() => setReading(true)} />}
         {step === 1 && <PlaceStep draft={draft} set={set} error={error} city={city} cityFailed={cityFailed} onRetryCity={() => void loadCity()} />}
-        {step === 2 && <DetailsStep draft={draft} set={set} error={error} onRead={() => setReading(true)} onAskAgain={online ? () => void askAgain() : undefined} asking={asking} />}
+        {step === 2 && <DetailsStep types={types} draft={draft} set={set} error={error} onRead={() => setReading(true)} onAskAgain={online ? () => void askAgain() : undefined} asking={asking} />}
         {step === 3 && <ReviewStep draft={draft} set={set} error={error} guest={user === null} emailError={tried && emailWrong ? t('needEmail') : ''} onEdit={go} />}
         {sending !== null && <Progress label={t(sending < 100 ? 'sending' : 'saving')} value={sending} />}
       </div>

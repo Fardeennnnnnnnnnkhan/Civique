@@ -19,7 +19,7 @@ router.get('/states', async (req: Request, res: Response) => {
           include: {
             zones: {
               include: {
-                wards: true,
+                wards: { where: { active: true } },
               },
             },
           },
@@ -53,7 +53,7 @@ router.get('/cities', async (req: Request, res: Response) => {
         state: true,
         zones: {
           include: {
-            wards: true,
+            wards: { where: { active: true } },
           },
         },
       },
@@ -98,6 +98,8 @@ router.post('/import', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRo
   if (actor?.role !== UserRole.SUPER_ADMIN && actor?.cityId !== cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Boundary imports must remain within your city scope.' } });
   const city = await prisma.city.findUnique({ where: { id: cityId }, select: { id: true, active: true } });
   if (!city || !city.active) return res.status(404).json({ success: false, error: { code: 'CITY_NOT_FOUND', message: 'The target city is not active.' } });
+  // This route loads a city for the first time. Settings > Areas replaces a map, because open problems must move with it.
+  if (await prisma.ward.count({ where: { active: true, zone: { cityId } } }) && !(await prisma.geographyDataset.count({ where: { source, version } }))) return res.status(409).json({ success: false, error: { code: 'WARD_MAP_EXISTS', message: 'This city has a ward map. Replace it in Settings, under Areas.' } });
   const wards = body.wards as Array<{ sourceCode: string; name: string; zoneName: string; boundary: { type: 'Polygon' | 'MultiPolygon'; coordinates: unknown } }>;
   const errors = validateWardInputs(wards);
   if (errors.length) return res.status(400).json({ success: false, error: { code: 'INVALID_GEOGRAPHY', message: 'Boundary dataset validation failed.', details: errors } });
@@ -212,40 +214,6 @@ router.get('/departments', async (req: Request, res: Response) => {
       error: {
         code: 'INTERNAL_SERVER_ERROR',
         message: error.message || 'Error retrieving departments',
-      },
-    });
-  }
-});
-
-// GET /api/v1/geography/wards
-// Lists all municipal wards
-router.get('/wards', async (_req: Request, res: Response) => {
-  try {
-    const wards = await prisma.ward.findMany({
-      select: {
-        id: true,
-        name: true,
-        sourceCode: true,
-        zoneId: true,
-        zone: {
-          select: {
-            name: true,
-          },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
-
-    return res.status(200).json({
-      success: true,
-      data: { wards },
-    });
-  } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'INTERNAL_SERVER_ERROR',
-        message: error.message || 'Error retrieving wards list',
       },
     });
   }

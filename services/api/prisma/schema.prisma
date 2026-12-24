@@ -77,6 +77,10 @@ enum SecurityEventType {
   ACCOUNT_DELETED
   DATA_EXPORTED
   RECOVERY_CODES_REPLACED
+  SIGNED_OUT_EVERYWHERE
+  TWO_STEP_RESET
+  ROLE_CHANGED
+  ACCESS_RESTORED
 }
 
 enum MediaAssetKind {
@@ -421,6 +425,9 @@ model GeographyDataset {
   effectiveDate DateTime?             @map("effective_date")
   status        GeographyImportStatus @default(VALIDATING)
   importedAt    DateTime?             @map("imported_at")
+  cityId        String?               @map("city_id") @db.Uuid
+  before        Json?
+  undoneAt      DateTime?             @map("undone_at")
   createdAt     DateTime              @default(now()) @map("created_at")
   wards         Ward[]
 
@@ -471,6 +478,7 @@ model Ward {
   boundary       Json // GeoJSON Polygon or MultiPolygon geometry
   sourceCode     String?  @map("source_code")
   datasetId      String?  @map("dataset_id") @db.Uuid
+  active         Boolean  @default(true)
   createdAt      DateTime @default(now()) @map("created_at")
   idempotencyKey String?  @unique @map("idempotency_key")
   updatedAt      DateTime @updatedAt @map("updated_at")
@@ -511,6 +519,7 @@ model Category {
   name         String
   description  String?
   active       Boolean       @default(true)
+  aiSuggests   Boolean       @default(true) @map("ai_suggests")
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   routingRules RoutingRule[]
@@ -816,6 +825,34 @@ model Notification {
 
   @@index([userId, read, createdAt])
   @@map("notifications")
+}
+
+model AdminEvent {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence     BigInt    @unique @default(autoincrement())
+  cityId       String?   @map("city_id") @db.Uuid
+  area         String
+  action       String
+  actorId      String?   @map("actor_id") @db.Uuid
+  actorRole    UserRole? @map("actor_role")
+  targetId     String?   @map("target_id") @db.Uuid
+  reason       String?
+  details      Json      @default("{}")
+  previousHash String    @map("previous_hash")
+  currentHash  String    @map("current_hash")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([targetId, sequence(sort: Desc)], map: "admin_events_target_idx")
+  @@index([cityId, area, sequence(sort: Desc)], map: "admin_events_area_idx")
+  @@map("admin_events")
+}
+
+model CitySettings {
+  cityId    String   @id @map("city_id") @db.Uuid
+  alerts    Json?
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("city_settings")
 }
 
 model DeadlineNotice {

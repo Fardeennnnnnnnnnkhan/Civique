@@ -160,12 +160,18 @@ async function main() {
       refused(await api.call(officer, 'PATCH', '/notifications/preferences', { oversight: true }), 403, 'FORBIDDEN');
       const [seen, sent] = [(await heard(officer)).length, (await mails(officer)).length];
       ok(await api.call(officer, 'PATCH', '/account', { locale: 'hi' }));
+      // The city sends no email about new reports unless an admin switches it on.
+      const quiet = await send(3);
+      await deliver();
+      assert.deepEqual([(await heard(officer)).length, (await mails(officer)).length], [seen, sent], quiet.incidentId);
+      await api.prisma.citySettings.upsert({ where: { cityId }, update: { alerts: { staff: { newReport: { app: true, email: true } } } }, create: { cityId, alerts: { staff: { newReport: { app: true, email: true } } } } });
       const fourth = await send(4);
       await deliver();
       assert.equal((await heard(officer)).length, seen, 'work is off in the app');
       const news = (await mails(officer)).slice(sent);
       assert.deepEqual(news.map((mail) => [mail.template, mail.locale, mail.trackingNumber]), [['STAFF_NOTICE', 'hi', fourth.trackingId]]);
       assert.match(String(news[0].title), /[\u0900-\u097F]/);
+      await api.prisma.citySettings.deleteMany({ where: { cityId } });
     });
     await check('nobody is told about their own step, and each role gets its own page', async () => {
       const fifth = await send(5);

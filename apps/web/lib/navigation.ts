@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiBarChart2, FiCheckSquare, FiClock, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiMap, FiSearch, FiSettings, FiShield, FiSliders, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
 import type en from '../messages/en.json';
 
 export type NavKey = keyof typeof en.nav;
@@ -21,20 +21,24 @@ const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
   ],
 };
 
-/** Reached from Settings and from search, not from the menu. */
-export function settingsPages(role: string): NavigationItem[] {
-  const pages: NavigationItem[] = [{ key: 'geography', href: '/admin/geography', icon: FiMap }, { key: 'priorityRules', href: '/admin/priority', icon: FiSliders }];
-  return ['CITY_ADMIN', 'COMMISSIONER', 'SUPER_ADMIN'].includes(role) ? [...pages, { key: 'roles', href: '/admin/roles', icon: FiShield }] : pages;
-}
+const SETTINGS: NavigationItem[] = [
+  { key: 'areas', href: '/admin/settings/areas', icon: FiMap }, { key: 'departments', href: '/admin/settings/departments', icon: FiBriefcase }, { key: 'types', href: '/admin/settings/types', icon: FiTag }, { key: 'routing', href: '/admin/settings/routing', icon: FiCornerUpRight },
+  { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
+];
+export const maySetUp = (role: string) => role === 'CITY_ADMIN' || role === 'SUPER_ADMIN';
+/** The sections of Settings, for the people who may change them. */
+export const settingsPages = (role: string): NavigationItem[] => (maySetUp(role) ? SETTINGS : []);
+/** Found by search, not in the menu. */
+export const morePages = (role: string): NavigationItem[] => [{ key: 'roles', href: '/admin/people/roles', icon: FiShield }, ...settingsPages(role)];
 
 export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
 const GUEST: NavigationGroup[] = [{ items: [...NAVIGATION.citizen[0].items.slice(0, 2), { key: 'track', href: '/track', icon: FiSearch }, NAVIGATION.citizen[0].items[3]] }];
-export const navigationFor = (role: string, guest = false) => (guest ? GUEST : NAVIGATION[shellKind(role)]);
+export const navigationFor = (role: string, guest = false): NavigationGroup[] => (guest ? GUEST : shellKind(role) !== 'official' || maySetUp(role) ? NAVIGATION[shellKind(role)]
+  : NAVIGATION.official.map((group) => ({ ...group, items: group.items.filter((item) => item.key !== 'settings') })));
 
 /** The most specific menu item that contains this page. */
 export function activeHref(pathname: string, groups: NavigationGroup[]): string | undefined {
-  const settings = ['/admin/geography', '/admin/priority', '/admin/roles'].some((href) => pathname.startsWith(href));
-  const path = settings ? '/admin/settings' : pathname.startsWith('/admin/duplicates') ? '/admin/reviews' : /^\/report\/(?!sent$)/.test(pathname) ? '/my-reports' : pathname;
+  const path = pathname.startsWith('/admin/duplicates') ? '/admin/reviews' : /^\/report\/(?!sent$)/.test(pathname) ? '/my-reports' : pathname;
   return groups.flatMap((group) => group.items).map((item) => item.href)
     .filter((href) => path === href || (href !== '/' && href !== '/admin' && path.startsWith(`${href}/`)))
     .sort((a, b) => b.length - a.length)[0];

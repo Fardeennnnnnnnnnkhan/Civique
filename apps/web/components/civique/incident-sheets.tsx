@@ -12,9 +12,9 @@ import { shortDate } from '@/lib/locale';
 import { CitizenPhoto, PhotoAdvice } from './incident-parts';
 import { isReason } from './reason-dialog';
 
-type SheetProps = { title: string; subject: string; confirm: string; disabled?: boolean; other?: { label: string; run: () => Promise<void>; valid: boolean }; valid: boolean; onSave: () => Promise<void>; onClose: () => void; children: (tried: boolean) => ReactNode };
+type SheetProps = { title: string; subject: string; confirm: string; destructive?: boolean; disabled?: boolean; other?: { label: string; run: () => Promise<void>; valid: boolean }; valid: boolean; onSave: () => Promise<void>; onClose: () => void; children: (tried: boolean) => ReactNode };
 /** One side panel for one decision. It stays open, with everything kept, when saving fails. */
-function DecisionSheet({ title, subject, confirm, disabled, other, valid, onSave, onClose, children }: SheetProps) {
+export function DecisionSheet({ title, subject, confirm, destructive, disabled, other, valid, onSave, onClose, children }: SheetProps) {
   const common = useTranslations('common');
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState<'main' | 'other' | ''>('');
@@ -28,13 +28,13 @@ function DecisionSheet({ title, subject, confirm, disabled, other, valid, onSave
   };
   return (
     <Sheet open title={title} description={subject} onClose={onClose}
-      footer={<><Button type="button" variant={other ? 'ghost' : 'secondary'} onClick={onClose}>{common('cancel')}</Button>{other && <Button type="button" variant="secondary" disabled={Boolean(saving)} isLoading={saving === 'other'} onClick={() => run('other', other.valid, other.run)}>{other.label}</Button>}<Button type="button" disabled={disabled || saving === 'other'} isLoading={saving === 'main'} onClick={() => run('main', valid, onSave)}>{confirm}</Button></>}>
+      footer={<><Button type="button" variant={other ? 'ghost' : 'secondary'} onClick={onClose}>{common('cancel')}</Button>{other && <Button type="button" variant="secondary" disabled={Boolean(saving)} isLoading={saving === 'other'} onClick={() => run('other', other.valid, other.run)}>{other.label}</Button>}<Button type="button" variant={destructive ? 'destructive' : 'primary'} disabled={disabled || saving === 'other'} isLoading={saving === 'main'} onClick={() => run('main', valid, onSave)}>{confirm}</Button></>}>
       <div className="cq-stack" data-gap="6">{problem && <Alert tone="danger">{problem}</Alert>}{children(tried)}</div>
     </Sheet>
   );
 }
 
-function Reason({ value, onChange, tried, label, hint, placeholder }: { value: string; onChange: (value: string) => void; tried: boolean; label?: string; hint?: string; placeholder?: string }) {
+export function Reason({ value, onChange, tried, label, hint, placeholder }: { value: string; onChange: (value: string) => void; tried: boolean; label?: string; hint?: string; placeholder?: string }) {
   const t = useTranslations('record');
   const reviews = useTranslations('reviews');
   return <FormField label={label ?? t('why')} hint={hint ?? t('kept')} error={tried && !isReason(value) ? reviews('reasonShort') : ''}><Textarea rows={3} maxLength={500} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></FormField>;

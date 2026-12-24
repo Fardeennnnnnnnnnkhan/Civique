@@ -12,10 +12,10 @@ import { incidentTitle, useCategoryLabel, useOverview } from '@/lib/incidents';
 import type { QueueIncident } from '@/lib/incidents';
 import { saveLocale } from '@/lib/locale';
 import { useOnline } from '@/lib/online';
-import { activeHref, navigationFor, settingsPages, shellKind } from '@/lib/navigation';
+import { activeHref, navigationFor, morePages, shellKind } from '@/lib/navigation';
 import NotificationBell from './NotificationBell';
 
-export type ShellUser = { id: string; email: string; role: string; displayName?: string | null };
+export type ShellUser = { id: string; email: string; role: string; displayName?: string | null; cityId?: string | null };
 
 const COLLAPSED_KEY = 'civique_sidebar_collapsed';
 /** The frame around every signed-in and public page: side menu for officials, top menu for citizens, bottom bar for field workers. */
@@ -102,7 +102,7 @@ function OfficialSearch({ role, pages, onClose }: { role: string; pages: Array<{
     apiFetch<{ incidents?: QueueIncident[] }>('/incidents/admin-queue?limit=100').then((data) => { if (live) setIncidents(data.incidents ?? []); }).catch(() => undefined);
     return () => { live = false; };
   }, []);
-  const more = settingsPages(role).map((page) => ({ label: nav(page.key), href: page.href, icon: page.icon }));
+  const more = morePages(role).map((page) => ({ label: nav(page.key), href: page.href, icon: page.icon }));
   return <CommandMenu open onClose={onClose} groups={[
     { label: t('incidents'), items: incidents.map((row) => ({ id: row.id, label: incidentTitle(row, categoryLabel), hint: row.publicTrackingId, icon: FiInbox, onSelect: () => router.push(`/admin/incidents/${row.id}`) })) },
     { label: t('pages'), items: [...pages, ...more].map((page) => ({ id: page.href, label: page.label, icon: page.icon, onSelect: () => router.push(page.href) })) },

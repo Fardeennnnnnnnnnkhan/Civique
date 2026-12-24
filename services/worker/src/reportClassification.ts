@@ -120,15 +120,16 @@ export async function processReportClassification(pool: Pool, job: Job, dependen
   const startedAt = Date.now();
   const classification = await dependencies.classify(report, image);
   const latencyMs = Date.now() - startedAt;
-  const taxonomy = await pool.query<{ key: string }>('SELECT key FROM categories WHERE active=true');
-  const allowed = new Set(taxonomy.rows.map((row) => row.key));
+  const taxonomy = await pool.query<{ key: string; suggests: boolean }>('SELECT key,active AND ai_suggests suggests FROM categories');
+  // The AI suggests only what the city allows. The citizen's own choice counts even if that type was turned off since.
+  const known = new Set(taxonomy.rows.map((row) => row.key)), allowed = new Set(taxonomy.rows.filter((row) => row.suggests || row.key === 'OTHER').map((row) => row.key));
   // The model may advise that this is not a civic problem. Only an official can reject it.
   const advisesReject = classification.decision === 'REJECT' || classification.category === 'NOT_A_CIVIC_ISSUE';
   const normalizedAiCategory = advisesReject ? 'OTHER' : classification.category === 'OTHERS' && allowed.has('OTHER') ? 'OTHER' : classification.category;
   const suggestedCategory = allowed.has(normalizedAiCategory) ? normalizedAiCategory : (allowed.has('OTHER') ? 'OTHER' : 'OTHERS');
   // The citizen's selected category is the editable human decision and must not be silently overwritten by AI.
   const citizenCategory = report.citizen_category?.toUpperCase();
-  const confirmedCategory = citizenCategory && allowed.has(citizenCategory) ? citizenCategory : (classification.confidence >= 0.4 && suggestedCategory !== 'OTHERS' ? suggestedCategory : 'OTHERS');
+  const confirmedCategory = citizenCategory && known.has(citizenCategory) ? citizenCategory : (classification.confidence >= 0.4 && suggestedCategory !== 'OTHERS' ? suggestedCategory : 'OTHERS');
 
   const client = await pool.connect();
   try {

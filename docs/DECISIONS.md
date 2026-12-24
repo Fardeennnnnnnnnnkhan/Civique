@@ -2,6 +2,37 @@
 
 ---
 
+## ADR-026: Fixed Roles, Work That Never Stays Behind, and Settings That Are the Only Source
+
+### Date
+2026-12-24
+
+### Decision
+- Roles are fixed for the pilot. Each role has one kind of place (ward, zone, department or city), and everything it does not use is cleared. Nobody changes their own account or someone at or above their own role.
+- Turning access off, or changing a role, needs a reason and signs the person out. Open jobs of a field worker go to a colleague who is chosen in the same step. Open problems of a ward officer go to the next officer of the ward, or wait without an owner when there is none.
+- Changes to people and settings are kept in `admin_events`. Each entry seals the one before it, so a changed or removed line shows. Module 11 shows this history.
+- Only the city admin changes settings. A save carries a mark of what the person saw. If someone else saved in between, it is refused instead of overwriting them.
+- A new ward map is compared with the one in use before it is applied. Wards keep their identity by ward number. A removed ward is switched off, never deleted. Open problems follow the new borders, and the earlier map can come back for 30 days.
+- What the city does not send, a person cannot switch on. Three things always arrive: a late problem in the app, the first answer to a report, and "Is it fixed?".
+
+### Reason
+Someone could be suspended while their jobs stayed with them. Every new report switched its problem type on again, so types could not be turned off. The ward import could only add wards beside the existing ones. Old settings pages saved little or nothing.
+
+### Alternatives Considered
+- Custom roles from the old page: rejected for the pilot. They were stored, but nothing on the server followed them.
+- Recalculating open deadlines when the rules change: rejected, because citizens were already told a time.
+- An exact geometric check for gaps and overlaps: a grid of 90 by 90 points is enough to warn, and says "about".
+
+### Consequences
+- Migration `20261229090000_people_and_settings` must be applied; it only adds.
+- By default ward officers get no email about each new report, only about repairs and holds. A city admin can switch it on.
+- `POST /geography/import` only loads the first map of a city. A city that has one answers 409 and points to Settings.
+- `/admin/geography`, `/admin/priority` and `/admin/roles` lead to their new places. The priority of one problem is explained and changed in its record.
+- The old custom-role endpoints still exist and still have no effect on access.
+- One field worker or officer belongs to at most one ward. The design showed "and 2 more"; that needs a change to every access rule.
+
+---
+
 ## ADR-025: One Clock per Problem, and Telling Someone Never Takes the Job Away
 
 ### Date

@@ -75,6 +75,7 @@ async function loadWards(): Promise<any[]> {
     if (!cachedWardsPromise) {
       console.log('[Geofence Cache] Cache miss. Fetching Indore boundaries from Supabase...');
       cachedWardsPromise = prisma.ward.findMany({
+        where: { active: true },
         include: {
           zone: {
             include: {

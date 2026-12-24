@@ -34,7 +34,7 @@ router.get('/wards', async (req: Request, res: Response) => {
     if (!cityId) return res.status(404).json({ success: false, error: { code: 'CITY_NOT_FOUND', message: 'No civic health city is configured.' } });
     const policy = await activePolicy(cityId);
     if (!policy) return res.status(503).json({ success: false, error: { code: 'HEALTH_POLICY_UNAVAILABLE', message: 'Civic health policy is not active.' } });
-    const wards = await prisma.ward.findMany({ where: { zone: { cityId } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+    const wards = await prisma.ward.findMany({ where: { active: true, zone: { cityId } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
     const scores = await Promise.all(wards.map(async (ward) => ({ ...ward, health: await wardHealth(cityId, ward.id, policy) })));
     return res.json({ success: true, data: { metricVersion: policy.version, generatedAt: new Date().toISOString(), policyId: policy.id, wards: scores } });
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'CIVIC_HEALTH_FAILED', message: 'Civic health scores are temporarily unavailable.' } }); }
@@ -102,7 +102,7 @@ router.post('/snapshots/rebuild', authenticateJWT, requireRole(officials), async
   if (!actor || (actor.role !== UserRole.SUPER_ADMIN && actor.cityId !== cityId)) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Snapshot scope denied.' } });
   const policy = await activePolicy(cityId);
   if (!policy) return res.status(409).json({ success: false, error: { code: 'HEALTH_POLICY_UNAVAILABLE', message: 'Activate a health policy before rebuilding snapshots.' } });
-  const wards = await prisma.ward.findMany({ where: { zone: { cityId } }, select: { id: true } });
+  const wards = await prisma.ward.findMany({ where: { active: true, zone: { cityId } }, select: { id: true } });
   let rebuilt = 0;
   for (const ward of wards) {
     const health = await wardHealth(cityId, ward.id, policy);

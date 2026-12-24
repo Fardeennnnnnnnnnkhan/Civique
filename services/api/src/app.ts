@@ -17,6 +17,7 @@ import forecastsRouter from './routes/forecasts';
 import socioRouter from './routes/socio';
 import integrationsRouter from './routes/integrations';
 import tenantsRouter from './routes/tenants';
+import settingsRouter from './routes/settings';
 import workflowRouter from './routes/workflow';
 import workOrdersRouter from './routes/workOrders';
 import reviewsRouter from './routes/reviews';
@@ -43,6 +44,8 @@ app.use((_req, res, next) => {
 
 app.use(cors({ origin: getAllowedOrigins(), credentials: true }));
 app.use(requestContext);
+// Settings come first: a ward map file is larger than the 1 MB that every other request may have.
+app.use('/api/v1/settings', settingsRouter);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 

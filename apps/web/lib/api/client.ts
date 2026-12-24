@@ -1,6 +1,6 @@
 import { clearDraft, forget } from '../report/draft';
 
-export type ApiError = Error & { status?: number; code?: string; challengeToken?: string };
+export type ApiError = Error & { status?: number; code?: string; challengeToken?: string; details?: string[] };
 
 const technicalErrorPattern = /(Prisma|PrismaClient|Invalid `|invocation|Query Engine|\bP20\d{2}\b|column .* does not exist|relation .* does not exist| at .*:\d+:\d+|ECONNREFUSED|ENOTFOUND|fetch failed|stack trace)/i;
 const safeCodeMessages: Record<string, string> = {
@@ -99,13 +99,14 @@ export async function apiDownload(path: string, filename: string): Promise<void>
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-type Payload = { data?: unknown; error?: { message?: string; code?: string; challengeToken?: string } } | null;
+type Payload = { data?: unknown; error?: { message?: string; code?: string; challengeToken?: string; details?: unknown } } | null;
 function unwrap<T>(status: number, payload: Payload): T {
   if (status < 200 || status > 299) {
     const error = new Error(toUserMessage(payload?.error?.message, payload?.error?.code, status)) as ApiError;
     error.status = status;
     error.code = payload?.error?.code;
     error.challengeToken = payload?.error?.challengeToken;
+    if (Array.isArray(payload?.error?.details)) error.details = payload.error.details.map(String);
     if (error.code === 'TWO_STEP_SETUP_REQUIRED') window.location.assign('/two-step-setup');
     throw error;
   }

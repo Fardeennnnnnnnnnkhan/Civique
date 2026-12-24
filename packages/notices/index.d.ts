@@ -8,3 +8,7 @@ export const STAFF_EVENTS: Readonly<Record<string, { topic: Topic; to: readonly 
 export function choicesOf(saved: unknown): Choices;
 export function reporterLine(type: string, locale?: string | null): string | null;
 export function staffTitle(type: string, locale?: string | null): string | null;
+export type CityAlerts = { staff: Record<'newReport' | 'repair' | 'job' | 'hold' | 'deadline', Choice>; citizens: Record<'received' | 'started' | 'fixed', Choice> };
+export const CITY_DEFAULTS: Readonly<CityAlerts>;
+export function cityAlertsOf(saved: unknown): CityAlerts;
+export function citySends(alerts: CityAlerts, audience: 'staff' | 'citizens', type: string): Choice;

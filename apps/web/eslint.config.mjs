@@ -12,10 +12,9 @@ const eslintConfig = defineConfig([
     ignores: [
       "components/ui/**",
       "components/CiviqueLogo.tsx",
-      "components/civique/*Modal.tsx",
       "app/{signin,signup,login}/**",
       "app/{accountability,civic-health,socio}/**",
-      "app/admin/{analytics,assets,geography,integrations,moderation,people,predictions,priority,roles,tenants}/**",
+      "app/admin/{analytics,assets,integrations,moderation,predictions,tenants}/**",
       "app/components/{CitizenHeader,OperationsModal}.tsx",
     ],
     rules: {

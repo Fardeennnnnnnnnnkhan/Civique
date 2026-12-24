@@ -276,3 +276,12 @@ body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
 .cq-channels{width:100%;border-collapse:collapse;text-align:left}.cq-channels thead th{font-size:13px;color:var(--muted-foreground);font-weight:700;padding-bottom:8px}.cq-channels tr>*:not(:first-child){width:84px;text-align:center}.cq-channels tbody tr{border-top:1px solid var(--border)}.cq-channels tbody th{font-weight:400;padding:12px 12px 12px 0}.cq-channels tbody th>span{display:block}.cq-channels td .cq-check{justify-content:center;padding:0;min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .cq-savebar{position:sticky;bottom:16px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 12px 12px 18px;background:var(--popover);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-floating)}body:has(.cq-savebar) .cq-toasts{bottom:104px!important}
 @media (max-width:719px){.cq-clockrow .cq-listrow{flex-direction:column;align-items:flex-start;gap:8px}.cq-channels tr>*:not(:first-child){width:62px}.cq-savebar{bottom:8px}}
+
+/* People and settings */
+.cq-stats[data-three]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cq-personcard{display:grid;gap:4px;width:100%;text-align:left}
+.cq-matrix tbody th{text-align:left;padding:11px 14px;background:var(--card);font-size:14px;color:var(--foreground);white-space:normal;height:auto}.cq-matrix tbody th[scope=row]{min-width:180px;font-weight:600}.cq-matrix tbody th[scope=colgroup]{padding-top:18px}.cq-only-narrow{display:none}
+.cq-routes{display:grid;gap:12px}.cq-routes label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px;align-items:center}
+.cq-switches{display:flex;gap:8px 18px;flex-wrap:wrap}.cq-only-narrow .cq-small{white-space:nowrap;flex:none}
+@media (max-width:1100px){.cq-only-wide{display:none}.cq-only-narrow{display:grid}}
+@media (max-width:719px){.cq-stats[data-three]{grid-template-columns:repeat(2,minmax(0,1fr))}.cq-stats[data-three]>:last-child{grid-column:1 / -1}.cq-wraprow{flex-wrap:wrap;gap:8px 14px}.cq-wraprow>.cq-grow{flex:1 1 70%}.cq-wraprow>.cq-switches{flex:1 1 100%;display:grid;gap:8px}.cq-routes label{grid-template-columns:minmax(0,1fr);gap:6px}}

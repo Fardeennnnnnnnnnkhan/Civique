@@ -130,7 +130,7 @@ export function PlaceStep({ draft, set, error, city, cityFailed, onRetryCity }: 
 const EXAMPLES: Array<[Example, string]> = [['POTHOLE', 'HIGH'], ['GARBAGE', 'MEDIUM'], ['STREETLIGHT', 'HIGH'], ['WATER_LEAK', 'CRITICAL'], ['SEWAGE', 'CRITICAL'], ['TRAFFIC_SIGN', 'HIGH']];
 type Example = Exclude<(typeof CATEGORIES)[number], 'OTHERS'>;
 
-export function DetailsStep({ draft, set, error, onRead, onAskAgain, asking }: StepProps & { onRead: () => void; /** Missing while offline. */ onAskAgain?: () => void; asking: boolean }) {
+export function DetailsStep({ draft, set, error, types, onRead, onAskAgain, asking }: StepProps & { /** What the city takes reports about now. */ types: string[]; onRead: () => void; /** Missing while offline. */ onAskAgain?: () => void; asking: boolean }) {
   const t = useTranslations('report');
   const category = useCategoryLabel();
   const { questions, builtIn } = questionsFor(draft);
@@ -142,8 +142,8 @@ export function DetailsStep({ draft, set, error, onRead, onAskAgain, asking }: S
   };
   return <>
     {draft.advice?.insights && <Alert tone="neutral" title={t('insights.ready')}><p>{t('insights.readyText')}</p><Button type="button" size="sm" variant="secondary" icon={FiZap} className="mt-2" onClick={onRead}>{t('insights.open')}</Button></Alert>}
-    <div><DropdownMenu align="start" label={t('examples')} trigger={<Button type="button" variant="secondary" icon={FiFileText}>{t('examples')}</Button>} items={EXAMPLES.map(([type, urgency]) => ({ label: t(`example.${type}.title`), onSelect: () => fillExample(type, urgency) }))} /><p className="cq-hint mt-2">{t('examplesHint')}</p></div>
-    <RadioGroup cards label={draft.advice?.category && draft.advice.category === draft.category ? t('typeSuggested', { type: category(draft.category) }) : t('type')} value={draft.category} onChange={(value) => set(setType(value))} options={CATEGORIES.map((value) => ({ value, label: category(value), hint: t(`typeHint.${value}`) }))} />
+    <div><DropdownMenu align="start" label={t('examples')} trigger={<Button type="button" variant="secondary" icon={FiFileText}>{t('examples')}</Button>} items={EXAMPLES.filter(([type]) => types.includes(type)).map(([type, urgency]) => ({ label: t(`example.${type}.title`), onSelect: () => fillExample(type, urgency) }))} /><p className="cq-hint mt-2">{t('examplesHint')}</p></div>
+    <RadioGroup cards label={draft.advice?.category && draft.advice.category === draft.category ? t('typeSuggested', { type: category(draft.category) }) : t('type')} value={draft.category} onChange={(value) => set(setType(value))} options={CATEGORIES.filter((value) => types.includes(value)).map((value) => ({ value, label: category(value), hint: t(`typeHint.${value}`) }))} />
     <FormField label={t('text')} hint={t('textHint')} error={draft.category ? error : ''}><Textarea value={draft.text} maxLength={2000} rows={5} onChange={(event) => set({ text: event.target.value })} placeholder={t('textPlaceholder')} /></FormField>
     {!draft.category && <ErrorLine>{error}</ErrorLine>}
     <div className="cq-stack" data-gap="2"><RadioGroup cards label={t('urgency')} value={draft.urgency} onChange={(urgency) => set({ urgency })} options={[...LEVELS.map((level) => ({ value: level as string, label: t(`level.${level}`), hint: t(`levelHint.${level}`) })), { value: '', label: t('level.none'), hint: t('levelHint.none') }]} /><p className="cq-hint">{t('urgencyHint')}</p></div>

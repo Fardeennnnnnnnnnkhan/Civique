@@ -18,6 +18,7 @@ export const REQUIRED_COLUMNS = [
   'resolution_decisions.category',
   'incidents.deadline_paused_at',
   'notifications.data',
+  'wards.active',
 ] as const;
 
 export const REQUIRED_TABLES = [
@@ -28,6 +29,7 @@ export const REQUIRED_TABLES = [
   'jobs',
   'outbox_events',
   'audit_chain_heads',
+  'admin_events',
   'recovery_codes',
   'report_access',
 ] as const;

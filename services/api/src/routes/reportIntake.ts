@@ -229,7 +229,8 @@ router.post('/classify-draft', draftLimiter, guestOrCitizen, receivePhoto, async
   const result = await classifyReportImage(image.buffer, 'report.webp', image.mimeType, text(req.body.description).slice(0, 2000), Object.fromEntries(answers.map((item) => [item.question, item.answer])));
   const insights = describeInsights(result);
   const category = result.decision === 'REJECT' ? null : categoryFrom(result.category);
-  if (!category || category === 'OTHER') return res.json({ success: true, data: { available: Boolean(insights), category: null, questions: [], insights } });
+  const offered = category && await prisma.category.findUnique({ where: { key: category }, select: { active: true, aiSuggests: true } });
+  if (!category || category === 'OTHER' || (offered && !(offered.active && offered.aiSuggests))) return res.json({ success: true, data: { available: Boolean(insights), category: null, questions: [], insights } });
   // The model writes its questions in English. Other languages get Civique's own, which the web app translates.
   const own = req.body.language && req.body.language !== 'en' ? [] : normalizeAiQuestions(result.followUpQuestions, result.decision ?? 'REVIEW_REQUIRED');
   const questions = (own.length ? own : buildAdaptiveQuestions({ category })).map(askable);

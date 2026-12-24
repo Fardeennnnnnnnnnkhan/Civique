@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { TOPICS, choicesOf } from '@civique/notices';
+import { TOPICS, choicesOf, cityAlertsOf } from '@civique/notices';
 import { prisma } from '../db';
 import { AuthenticatedRequest, authenticateJWT } from '../middleware/auth';
 import { mailIsReady } from '../services/accountEmails';
@@ -10,9 +10,11 @@ const router = Router();
 
 /** What this person wants to hear about. Staff choose per topic; citizens choose their two kinds of email under /account. */
 const preferencesOf = async (userId: string) => {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true, notificationPreferences: { select: { choices: true } } } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true, cityId: true, notificationPreferences: { select: { choices: true } } } });
+  // What the city switched off for staff. A personal choice cannot bring it back, so the page says so.
+  const { staff } = cityAlertsOf(user.cityId ? (await prisma.citySettings.findUnique({ where: { cityId: user.cityId }, select: { alerts: true } }))?.alerts : null);
   const [{ oversight }] = await prisma.$queryRaw<Array<{ oversight: boolean }>>`SELECT oversight_notifications oversight FROM users WHERE id=${userId}::uuid`;
-  return { choices: choicesOf(user.notificationPreferences?.choices), emailReady: mailIsReady(), oversight: user.role === 'SUPER_ADMIN' ? oversight : null };
+  return { choices: choicesOf(user.notificationPreferences?.choices), emailReady: mailIsReady(), city: staff, oversight: user.role === 'SUPER_ADMIN' ? oversight : null };
 };
 router.get('/preferences', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   try { return res.json({ success: true, data: { preferences: await preferencesOf(req.user!.id) } }); }

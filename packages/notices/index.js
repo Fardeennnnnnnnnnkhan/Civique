@@ -12,6 +12,7 @@ const STAFF_EVENTS = Object.freeze({
   WORKER_ASSIGNED: { topic: 'work', to: ['worker'] },
   WORK_PLAN_CHANGED: { topic: 'work', to: ['worker'] },
   RESOLUTION_SUBMITTED: { topic: 'work', to: ['owner'] },
+  WARD_CHANGED: { topic: 'work', to: ['owner'] },
   WORK_ON_HOLD: { topic: 'hold', to: ['owner', 'worker'] },
   WORK_RESUMED: { topic: 'hold', to: ['owner', 'worker'] },
   CITIZEN_CONFIRMED: { topic: 'answer', to: ['owner', 'worker'] },
@@ -37,6 +38,36 @@ function choicesOf(saved) {
   return result;
 }
 
+/** What a city sends at all. People choose within this. `null` means that this way does not exist. */
+const CITY_DEFAULTS = Object.freeze({
+  staff: { newReport: { app: true, email: false }, repair: { app: true, email: true }, job: { app: true, email: false }, hold: { app: true, email: true }, deadline: { app: true, email: true } },
+  citizens: { received: { app: true, email: true }, started: { app: true, email: false }, fixed: { app: true, email: true } },
+});
+const CITY_GROUPS = Object.freeze({
+  staff: { REPORT_RECEIVED: 'newReport', RESOLUTION_SUBMITTED: 'repair', WORKER_ASSIGNED: 'job', WORK_PLAN_CHANGED: 'job', WORK_ON_HOLD: 'hold', WORK_RESUMED: 'hold', DEADLINE_WARNED: 'deadline', DEADLINE_PASSED: 'deadline', DEADLINE_LATE: 'deadline', DEADLINE_VERY_LATE: 'deadline', DEADLINE_PAUSED: 'deadline', DEADLINE_RESUMED: 'deadline' },
+  citizens: { REPORT_RECEIVED: 'received', WORK_STARTED: 'started', AWAITING_CITIZEN_CONFIRMATION: 'fixed' },
+});
+function cityAlertsOf(saved) {
+  const result = {};
+  for (const audience of ['staff', 'citizens']) {
+    result[audience] = {};
+    for (const [key, normal] of Object.entries(CITY_DEFAULTS[audience])) {
+      const own = saved && typeof saved === 'object' && saved[audience] && typeof saved[audience][key] === 'object' && saved[audience][key] ? saved[audience][key] : {};
+      result[audience][key] = { app: typeof own.app === 'boolean' ? own.app : normal.app, email: typeof own.email === 'boolean' ? own.email : normal.email };
+    }
+  }
+  // These always arrive: a late problem in the app, the first news of a report, and the question that only the reporter can answer.
+  result.staff.deadline.app = true;
+  result.citizens.received = { app: true, email: result.citizens.received.email };
+  result.citizens.fixed = { app: true, email: true };
+  return result;
+}
+/** Whether the city sends this event to this audience at all. Events without a switch are always sent. */
+function citySends(alerts, audience, type) {
+  const key = CITY_GROUPS[audience][type];
+  return key ? alerts[audience][key] : { app: true, email: true };
+}
+
 const pick = (locale) => (locale === 'hi' ? 1 : 0);
 /** What the people who reported a problem read, by email and in the app. */
 const REPORTER = {
@@ -57,6 +88,8 @@ const STAFF = {
   REPORT_RECEIVED: ['A new report for you', 'आपके लिए नई शिकायत'],
   WARD_OWNER_UNASSIGNED: ['A ward has no officer for a new report', 'नई शिकायत के वार्ड में कोई अधिकारी नहीं है'],
   DEPARTMENT_ROUTED: ['A problem has a new department', 'एक समस्या का विभाग तय हुआ'],
+  WARD_CHANGED: ['A problem is now in your ward', 'एक समस्या अब आपके वार्ड में है'],
+  WORK_HANDED_OVER: ['Problems were handed over to you', 'समस्याएँ आपको सौंपी गईं'],
   WORKER_ASSIGNED: ['You have a new job', 'आपके लिए नया काम है'],
   WORK_PLAN_CHANGED: ['The plan for your job changed', 'आपके काम की योजना बदली है'],
   JOB_MOVED: ['Someone else has your job now', 'आपका काम अब किसी और के पास है'],
@@ -76,4 +109,4 @@ const STAFF = {
 const reporterLine = (type, locale) => (REPORTER[type] ? REPORTER[type][pick(locale)] : null);
 const staffTitle = (type, locale) => (STAFF[type] ? STAFF[type][pick(locale)] : null);
 
-module.exports = { TOPICS, STAFF_DEFAULTS, STAFF_EVENTS, choicesOf, reporterLine, staffTitle };
+module.exports = { TOPICS, STAFF_DEFAULTS, STAFF_EVENTS, CITY_DEFAULTS, choicesOf, cityAlertsOf, citySends, reporterLine, staffTitle };

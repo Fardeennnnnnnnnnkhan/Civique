@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { FiArrowUpCircle, FiCalendar, FiCamera, FiCheck, FiCheckCircle, FiClock, FiCopy, FiCornerUpRight, FiDownload, FiInbox, FiInfo, FiMoreHorizontal, FiPause, FiPlay, FiRotateCcw, FiSearch, FiSlash, FiTag, FiTool, FiTrendingUp, FiUserCheck } from 'react-icons/fi';
+import { FiArrowUpCircle, FiCalendar, FiCamera, FiCheck, FiCheckCircle, FiClock, FiCopy, FiCornerUpRight, FiDownload, FiInbox, FiInfo, FiMapPin, FiMoreHorizontal, FiPause, FiPlay, FiRotateCcw, FiSearch, FiSlash, FiTag, FiTool, FiTrendingUp, FiUserCheck } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
 import type { ShellUser } from '@/app/components/Shell';
 import { Alert, Badge, Button, ButtonLink, Card, DropdownMenu, EmptyState, IconButton, PageHeader, PriorityBadge, StatusBadge, Tabs, Timeline, showToast } from '@/components/ui';
@@ -215,10 +215,10 @@ function Work({ row }: { row: IncidentRecord }) {
 }
 
 const EVENT_ICON: Record<string, IconType> = {
-  REPORT_RECEIVED: FiInbox, WARD_OWNER_ASSIGNED: FiUserCheck, CLASSIFICATION_ACCEPTED: FiTag, INCIDENT_ACKNOWLEDGED: FiCheck, DEPARTMENT_ROUTED: FiCornerUpRight, WORKER_ASSIGNED: FiUserCheck, WORK_PLAN_CHANGED: FiCalendar, WORK_STARTED: FiPlay, WORK_ON_HOLD: FiPause, WORK_RESUMED: FiPlay,
+  REPORT_RECEIVED: FiInbox, WARD_OWNER_ASSIGNED: FiUserCheck, CLASSIFICATION_ACCEPTED: FiTag, INCIDENT_ACKNOWLEDGED: FiCheck, WARD_CHANGED: FiMapPin, DEPARTMENT_ROUTED: FiCornerUpRight, WORKER_ASSIGNED: FiUserCheck, WORK_PLAN_CHANGED: FiCalendar, WORK_STARTED: FiPlay, WORK_ON_HOLD: FiPause, WORK_RESUMED: FiPlay,
   RESOLUTION_SUBMITTED: FiCamera, AWAITING_CITIZEN_CONFIRMATION: FiCheck, CITIZEN_CONFIRMED: FiCheckCircle, CITIZEN_DISPUTED: FiRotateCcw, INCIDENT_REOPENED: FiRotateCcw, REPORT_CLOSED: FiSlash, REPORT_JOINED: FiCopy, REPORT_SEPARATED: FiCopy, PRIORITY_CHANGED: FiTrendingUp, PRIORITY_RETURNED: FiTrendingUp, SLA_ESCALATED: FiArrowUpCircle, DEADLINE_WARNED: FiClock, DEADLINE_PASSED: FiArrowUpCircle, DEADLINE_LATE: FiArrowUpCircle, DEADLINE_VERY_LATE: FiArrowUpCircle, DEADLINE_PAUSED: FiPause, DEADLINE_RESUMED: FiPlay,
 };
-const EVENTS = ['REPORT_RECEIVED', 'WARD_OWNER_ASSIGNED', 'WARD_OWNER_UNASSIGNED', 'AI_REVIEW_REQUIRED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_PLAN_CHANGED', 'WORK_STARTED', 'WORK_ON_HOLD', 'WORK_RESUMED', 'RESOLUTION_SUBMITTED', 'VERIFICATION_REVIEW_REQUIRED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED', 'REPORT_JOINED', 'REPORT_SEPARATED', 'PRIORITY_CHANGED', 'PRIORITY_RETURNED', 'SLA_WARNING', 'SLA_ESCALATED', 'DEADLINE_WARNED', 'DEADLINE_PASSED', 'DEADLINE_LATE', 'DEADLINE_VERY_LATE', 'DEADLINE_PAUSED', 'DEADLINE_RESUMED'] as const;
+const EVENTS = ['REPORT_RECEIVED', 'WARD_CHANGED', 'WARD_OWNER_ASSIGNED', 'WARD_OWNER_UNASSIGNED', 'AI_REVIEW_REQUIRED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_PLAN_CHANGED', 'WORK_STARTED', 'WORK_ON_HOLD', 'WORK_RESUMED', 'RESOLUTION_SUBMITTED', 'VERIFICATION_REVIEW_REQUIRED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED', 'REPORT_JOINED', 'REPORT_SEPARATED', 'PRIORITY_CHANGED', 'PRIORITY_RETURNED', 'SLA_WARNING', 'SLA_ESCALATED', 'DEADLINE_WARNED', 'DEADLINE_PASSED', 'DEADLINE_LATE', 'DEADLINE_VERY_LATE', 'DEADLINE_PAUSED', 'DEADLINE_RESUMED'] as const;
 type Integrity = { valid: boolean; checked: number };
 
 function History({ row, audit }: { row: IncidentRecord; audit: boolean }) {

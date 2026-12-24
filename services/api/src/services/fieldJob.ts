@@ -1,5 +1,7 @@
-import { Prisma, UserRole, WorkOrder } from '@prisma/client';
+import { Incident, IncidentStatus, Prisma, UserRole, WorkOrder } from '@prisma/client';
+import { logIncidentChange } from '../utils/audit';
 import { getDistanceInMeters } from '../utils/duplicate';
+import { emitLifecycle } from './workflowEvents';
 
 type Db = Prisma.TransactionClient;
 const DAY = 86_400_000;
@@ -20,10 +22,24 @@ export const heldSecondsUntil = (order: Pick<WorkOrder, 'heldAt' | 'heldSeconds'
 export const holdEnded = (order: Pick<WorkOrder, 'heldAt' | 'heldSeconds'>) => ({ heldAt: null, holdReason: null, heldByRole: null, heldSeconds: heldSecondsUntil(order) });
 
 /** Tells the person who lost the job. The new field worker hears about it from the lifecycle event. */
-export async function tellPreviousWorker(tx: Db, incident: { id: string; publicTrackingId: string }, workerId: string, key: string) {
+async function tellPreviousWorker(tx: Db, incident: { id: string; publicTrackingId: string }, workerId: string, key: string) {
   const user = await tx.user.findUnique({ where: { id: workerId }, select: { role: true } });
   if (user?.role !== UserRole.FIELD_WORKER) return;
   await tx.notification.createMany({ skipDuplicates: true, data: { userId: workerId, incidentId: incident.id, type: 'JOB_MOVED', title: `Job moved · ${incident.publicTrackingId}`, message: 'Someone else has this job now. You do not need to go there.', idempotencyKey: `job-moved:${incident.id}:${key}` } });
+}
+
+/** Gives a job to a field worker from the start. Whoever had it before is told. */
+export async function giveJob(tx: Db, { incident, worker, actor, dueAt, reason, key }: { incident: Incident; worker: { id: string }; actor: { id: string; role: UserRole }; dueAt: Date | null; reason: string; key: string }) {
+  const { departmentId } = incident;
+  const updated = await tx.incident.update({ where: { id: incident.id }, data: { assignedTo: worker.id, workerRef: worker.id, assignedBy: actor.id, assignedAt: new Date(), startedAt: null, departmentId, status: IncidentStatus.ASSIGNED } });
+  const job = { workerId: worker.id, dueAt, heldAt: null, holdReason: null, heldByRole: null, heldSeconds: 0 };
+  await tx.workOrder.upsert({ where: { incidentId: incident.id }, update: { ...job, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { ...job, incidentId: incident.id } });
+  await tx.assignmentHistory.create({ data: { incidentId: incident.id, workerId: worker.id, departmentId, action: 'WORKER_ASSIGNED', reason } });
+  await logIncidentChange(tx, incident.id, 'WORKER_ASSIGNED', actor.id, { previousStatus: incident.status, newStatus: IncidentStatus.ASSIGNED, previousWorkerId: incident.assignedTo, workerId: worker.id, departmentId, dueAt, reason });
+  await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORKER_ASSIGNED', state: IncidentStatus.ASSIGNED, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { workerId: worker.id, departmentId, dueAt: dueAt?.toISOString() ?? null, reason }, correlationId: key });
+  const active = incident.status === IncidentStatus.ASSIGNED || incident.status === IncidentStatus.IN_PROGRESS;
+  if (active && incident.assignedTo && incident.assignedTo !== worker.id) await tellPreviousWorker(tx, incident, incident.assignedTo, key);
+  return updated;
 }
 
 /** A repair photo counts as taken at the problem up to this distance. The web app shows the same limit. */

@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 9 — Deadlines and notifications (branch `rebuild/ui-first`)
+UI-first rebuild, Module 10 — People, roles and settings (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 9. All three design batches are approved.
+**Waiting for:** the user's review of Modules 3 to 10. All three design batches are approved.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -24,7 +24,7 @@ UI-first rebuild, Module 9 — Deadlines and notifications (branch `rebuild/ui-f
 - [ ] All other pages have the new shell and shared components but keep their old content until their module. Some still show invented figures: `/admin/analytics` ("18.5 hours", accuracy rates), and possibly others.
 - [ ] Hindi text needs a review by a fluent speaker.
 - [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
-- [ ] `/admin/geography` and `/admin/analytics` scroll sideways on phones. Fix in Modules 10 and 11.
+- [ ] `/admin/analytics` scrolls sideways on phones. Fix in Module 11.
 
 ### Module 1 — Sign-in and accounts (built, waiting for review)
 
@@ -142,6 +142,19 @@ Follow-ups: opening Civique from nothing without a signal needs a service worker
 - [x] `npm run test:integration:deadlines`. See ADR-025.
 
 Follow-ups: real email needs a mail service (`ACCOUNT_EMAIL_TRANSPORT`); guests who reported before this module get English emails; the settings for these rules are in Module 10.
+
+### Module 10 — People, roles and settings (built, waiting for review)
+
+- [x] `/admin/people`: everyone who works on problems, with search, role and access filters, open work and last sign-in. Invite with only what the role needs.
+- [x] `/admin/people/[id]`: details, work, repairs, account history; change role, sign out everywhere, reset two-step sign-in, turn access off with a takeover of open jobs, turn it on, send the invitation again.
+- [x] `/admin/people/roles`: what each role can do.
+- [x] `/admin/settings`: areas with a ward map that can be checked, replaced and brought back; departments; problem types; routing with exceptions and "Try it"; deadline rules; who is told; system.
+- [x] The report page offers only the types that are on, and the AI suggests only what it may.
+- [x] Every change is kept in a sealed history (`admin_events`).
+- [x] Closed holes: anyone with access to people could read or change the work profile of someone in another area; a new report switched a problem type on again.
+- [x] `npm run test:integration:people` and `test:integration:settings`. See ADR-026.
+
+Follow-ups: one ward per person (the design showed several); maps already open in a browser may show old borders for up to an hour; error texts from the server are English only; the page that shows the history of changes is Module 11.
 
 ### Found while building Module 4
 

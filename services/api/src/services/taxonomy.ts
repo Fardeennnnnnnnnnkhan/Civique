@@ -19,7 +19,8 @@ export async function ensureTaxonomyCategory(db: TaxonomyDb, key: string) {
   if (!name) return null;
   return db.category.upsert({
     where: { key: normalized },
-    update: { active: true, name },
+    // A type that the city admin turned off stays off.
+    update: normalized === 'OTHER' ? { active: true } : {},
     create: { key: normalized, name, description: `Civique citizen reporting category: ${name}`, active: true },
   });
 }

@@ -1,4 +1,4 @@
-import { STAFF_EVENTS, choicesOf, reporterLine, staffTitle } from '@civique/notices';
+import { STAFF_EVENTS, choicesOf, cityAlertsOf, citySends, reporterLine, staffTitle } from '@civique/notices';
 import { Pool, PoolClient } from 'pg';
 import { logEvent } from './log';
 import { retryDelaySeconds } from './queue';
@@ -65,8 +65,11 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
     };
     const mail = (key: string, payload: Record<string, unknown>) => client.query(`INSERT INTO jobs (type,payload,idempotency_key,max_attempts,updated_at) VALUES ('ACCOUNT_EMAIL',$1::jsonb,$2,10,NOW()) ON CONFLICT (idempotency_key) DO NOTHING`, [JSON.stringify(payload), key]);
 
+    const city = cityAlertsOf((await client.query<{ alerts: unknown }>(`SELECT alerts FROM city_settings WHERE city_id=$1::uuid`, [incident.city_id])).rows[0]?.alerts);
+    const cityStaff = citySends(city, 'staff', eventType), cityCitizens = citySends(city, 'citizens', eventType);
     for (const person of staff.rows) {
-      const choice = choicesOf(person.choices)[rule.topic];
+      const own = choicesOf(person.choices)[rule.topic];
+      const choice = { app: own.app && cityStaff.app, email: own.email && cityStaff.email };
       const title = staffTitle(eventType, person.locale) ?? incident.public_tracking_id;
       if (choice.app) await tell(person.id, title, [incident.public_tracking_id, words && `“${words}”`].filter(Boolean).join(': '), { ...(words ? { words } : {}), ...(dueAt ? { dueAt } : {}) });
       if (choice.email && person.email) await mail(`staff-email:${event.id}:${person.id}`, { template: 'STAFF_NOTICE', to: person.email, locale: person.locale, role: person.role, trackingNumber: incident.public_tracking_id, incidentId, title, ...(words ? { line: words } : {}) });
@@ -75,12 +78,12 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
     if (reporterLine(eventType)) {
       const accounts = citizens.rows.length ? await client.query<{ id: string; locale: string }>(`SELECT id,locale FROM users WHERE id=ANY($1::uuid[])`, [citizens.rows.map((row) => row.id)]) : { rows: [] };
       const locales = new Map(accounts.rows.map((row) => [row.id, row.locale]));
-      for (const { id, number } of citizens.rows) await tell(id, `${locales.get(id) === 'hi' ? 'आपकी शिकायत' : 'Your report'} ${number}`, reporterLine(eventType, locales.get(id))!, { number });
-      const guests = await client.query<{ report_id: string; contact_email: string; tracking_number: string; locale: string }>(`SELECT a.report_id,a.contact_email,a.tracking_number,a.locale FROM report_access a JOIN reports r ON r.id=a.report_id WHERE r.incident_id=$1::uuid AND a.contact_email IS NOT NULL AND ($2::uuid IS NULL OR r.id=$2::uuid)`, [incidentId, onlyReport]);
+      if (cityCitizens.app) for (const { id, number } of citizens.rows) await tell(id, `${locales.get(id) === 'hi' ? 'आपकी शिकायत' : 'Your report'} ${number}`, reporterLine(eventType, locales.get(id))!, { number });
+      const guests = !cityCitizens.email ? { rows: [] } : await client.query<{ report_id: string; contact_email: string; tracking_number: string; locale: string }>(`SELECT a.report_id,a.contact_email,a.tracking_number,a.locale FROM report_access a JOIN reports r ON r.id=a.report_id WHERE r.incident_id=$1::uuid AND a.contact_email IS NOT NULL AND ($2::uuid IS NULL OR r.id=$2::uuid)`, [incidentId, onlyReport]);
       for (const guest of guests.rows) await mail(`report-email:${event.id}:${guest.report_id}`, { template: 'REPORT_UPDATE', to: guest.contact_email, trackingNumber: guest.tracking_number, locale: guest.locale, line: reporterLine(eventType, guest.locale) });
       // Account holders choose which of these they want. One email each, even with several reports of the same problem.
       const wanted = eventType === 'AWAITING_CITIZEN_CONFIRMATION' ? 'email_action' : 'email_progress';
-      const holders = await client.query<{ id: string; email: string; locale: string; number: string; report_id: string }>(`
+      const holders = !cityCitizens.email ? { rows: [] } : await client.query<{ id: string; email: string; locale: string; number: string; report_id: string }>(`
         SELECT DISTINCT ON (u.id) u.id,u.email,u.locale,COALESCE(a.tracking_number,i.public_tracking_id) number,r.id report_id
         FROM reports r JOIN incidents i ON i.id=r.incident_id JOIN users u ON u.id=r.submitter_ref LEFT JOIN report_access a ON a.report_id=r.id LEFT JOIN notification_preferences p ON p.user_id=u.id
         WHERE r.incident_id=$1::uuid AND u.active AND u.email IS NOT NULL AND u.email_verified_at IS NOT NULL AND COALESCE(p.${wanted},true) AND ($2::uuid IS NULL OR r.id=$2::uuid) ORDER BY u.id,r.created_at`, [incidentId, onlyReport]);

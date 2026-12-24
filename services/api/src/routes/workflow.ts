@@ -8,7 +8,7 @@ import { emitLifecycle } from '../services/workflowEvents';
 import { previewRouting, recordRoutingDecision } from '../services/routing';
 import { MAY_PAUSE, pauseClock, resumeClock, setClock } from '../services/deadlines';
 import { persistIncidentPriority } from '../services/priorityEngine';
-import { finishBy, holdEnded, tellPreviousWorker } from '../services/fieldJob';
+import { finishBy, giveJob, holdEnded } from '../services/fieldJob';
 import { broadcastIncident } from '../utils/socket';
 import { logIncidentChange } from '../utils/audit';
 import { assertGenericTransitionAllowed, transitionIncident } from '../services/incidentTransitions';
@@ -147,13 +147,7 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
         await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORK_PLAN_CHANGED', state: now.status, actorId: actor.id, actorRole: actor.role, actorLabel: 'Official', visibility: 'OFFICIAL', metadata: { workerId: worker.id, dueAt: (dueAt ?? order.dueAt)?.toISOString() ?? null, reason }, correlationId });
         return now;
       }
-      const updated = await tx.incident.update({ where: { id: incident.id }, data: { assignedTo: worker.id, workerRef: worker.id, assignedBy: actor.id, assignedAt: new Date(), startedAt: null, departmentId, status: IncidentStatus.ASSIGNED } });
-      const job = { workerId: worker.id, dueAt, heldAt: null, holdReason: null, heldByRole: null, heldSeconds: 0 };
-      await tx.workOrder.upsert({ where: { incidentId: incident.id }, update: { ...job, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { ...job, incidentId: incident.id } });
-      await tx.assignmentHistory.create({ data: { incidentId: incident.id, workerId: worker.id, departmentId, action: 'WORKER_ASSIGNED', reason } });
-      await logIncidentChange(tx, incident.id, 'WORKER_ASSIGNED', actor.id, { previousStatus: now.status, newStatus: IncidentStatus.ASSIGNED, previousWorkerId: now.assignedTo, workerId: worker.id, departmentId, dueAt, reason });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORKER_ASSIGNED', state: IncidentStatus.ASSIGNED, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { workerId: worker.id, departmentId, dueAt: dueAt?.toISOString() ?? null, reason }, correlationId });
-      if (active && now.assignedTo && now.assignedTo !== worker.id) await tellPreviousWorker(tx, incident, now.assignedTo, idempotencyKey);
+      const updated = await giveJob(tx, { incident: { ...now, departmentId }, worker, actor, dueAt, reason, key: correlationId });
       return updated;
     }, { maxWait: 15000, timeout: 30000 });
     live(result);

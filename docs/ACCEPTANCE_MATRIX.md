@@ -190,6 +190,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Real email, screen reader, real phone | NOT TESTED |
 
+## Rebuild Module 10 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:people` | PASS: invitations, directory, scope, rank, takeover of jobs, new role, ward officer handover, sign out, two-step reset, sealed history |
+| `npm run test:integration:settings` | PASS: rights, types, routing, rules, who is told, departments, ward map checked, replaced and brought back, system |
+| All other integration suites, golden flow included | PASS |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 96 errors in pages that are not rebuilt yet, none in the new pages |
+| Browser at 360, 768 and 1440px: people, invite, person, roles, all seven settings sections, map replaced and brought back, Hindi | PASS, no console errors |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Real email, real mail service, screen reader | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.
