@@ -2,6 +2,32 @@
 
 ---
 
+## ADR-020: When a Problem Is Public, and What a Place Reveals
+
+### Date
+2026-12-24
+
+### Decision
+- A problem reported only by guests becomes public after an official has checked it. Reports from accounts are public at once. One rule (`PUBLIC_INCIDENTS`) serves the list, the detail, the summary, the event feed and the live updates.
+- Places are rounded to a grid of about 100 m before anything is measured or filtered with them. A map window (`bbox`) is widened to whole grid cells, and "nearby" distances start from the rounded place. The distance for joining a report is 180 m to make up for the rounding.
+- Live updates about a problem that is not public are not sent to the public.
+- The landing page shows 30-day figures only when at least 5 problems were reported and 5 fixed. Otherwise they are left out.
+- Officials see all problems in their own area on the same map page.
+
+### Reason
+Anyone could put a guest report on the public map unseen. Rounded coordinates alone did not protect the place: a very small map window, or distances from several points, gave the exact spot back.
+
+### Alternatives Considered
+- Hiding all unchecked reports: rejected, because account holders can be held to what they send, and the map would lag.
+- Random offsets instead of a grid: rejected, because repeated requests average them out.
+
+### Consequences
+- A guest's own report is not on the map at first. The help page and the lost-code answer say so.
+- "Nearby" distances can be off by up to about 80 m.
+- The accountability page still counts unchecked guest reports in its totals (Module 11).
+
+---
+
 ## ADR-019: AI Insights Are Optional Reading, and Urgency Does Not Score
 
 ### Date

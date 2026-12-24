@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiBarChart2, FiCheckSquare, FiClock, FiEye, FiFileText, FiHome, FiInbox, FiMap, FiSearch, FiSettings, FiShield, FiSliders, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiBarChart2, FiCheckSquare, FiClock, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiMap, FiSearch, FiSettings, FiShield, FiSliders, FiTool, FiUser, FiUsers } from 'react-icons/fi';
 import type en from '../messages/en.json';
 
 export type NavKey = keyof typeof en.nav;
@@ -12,7 +12,7 @@ export type ShellKind = 'official' | 'citizen' | 'worker';
  * so nothing links to them. Audit history joins Insights when Module 11 builds the page.
  */
 const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
-  citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/my-reports', icon: FiFileText }] }],
+  citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/my-reports', icon: FiFileText }, { key: 'help', href: '/help', icon: FiHelpCircle }] }],
   worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
   official: [
     { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/duplicates', icon: FiCheckSquare }, { key: 'map', href: '/map', icon: FiMap }] },
@@ -28,7 +28,7 @@ export function settingsPages(role: string): NavigationItem[] {
 }
 
 export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
-const GUEST: NavigationGroup[] = [{ items: [...NAVIGATION.citizen[0].items.slice(0, 2), { key: 'track', href: '/track', icon: FiSearch }] }];
+const GUEST: NavigationGroup[] = [{ items: [...NAVIGATION.citizen[0].items.slice(0, 2), { key: 'track', href: '/track', icon: FiSearch }, NAVIGATION.citizen[0].items[3]] }];
 export const navigationFor = (role: string, guest = false) => (guest ? GUEST : NAVIGATION[shellKind(role)]);
 
 /** The most specific menu item that contains this page. */

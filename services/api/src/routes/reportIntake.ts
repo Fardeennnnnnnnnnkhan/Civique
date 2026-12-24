@@ -16,7 +16,7 @@ import { CIVIQUE_TAXONOMY, ensureTaxonomyCategory } from '../services/taxonomy';
 import { assignLeastLoadedWardOfficer } from '../services/triageAssignment';
 import { emitLifecycle } from '../services/workflowEvents';
 import { logIncidentChange } from '../utils/audit';
-import { NEARBY_METERS, canLinkTo, findNearbyIncidents } from '../utils/duplicate';
+import { JOIN_METERS, canLinkTo, findNearbyIncidents } from '../utils/duplicate';
 import { resolveLocationToWard } from '../utils/geofence';
 import { classifyReportImage } from '../utils/ml';
 import { broadcastIncident } from '../utils/socket';
@@ -153,7 +153,7 @@ router.post('/', reportLimiter, guestOrCitizen,
           // Only the reporter can say it is the same problem. The server still checks that it can be.
           const [locked] = /^[0-9a-f-]{36}$/i.test(joinId) ? await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM incidents WHERE id=${joinId}::uuid FOR UPDATE` : [];
           const target = locked && await tx.incident.findUnique({ where: { id: locked.id } });
-          if (!target?.isPublic || !canLinkTo(target, { category, cityId: place.cityId, ...point }, NEARBY_METERS)) throw new Error('INVALID_DUPLICATE_SELECTION');
+          if (!target?.isPublic || !canLinkTo(target, { category, cityId: place.cityId, ...point }, JOIN_METERS)) throw new Error('INVALID_DUPLICATE_SELECTION');
           incidentId = target.id;
           await tx.incident.update({ where: { id: incidentId }, data: { reportCount: { increment: 1 }, beforePhotoUrls: { push: photoPath } } });
         } else {

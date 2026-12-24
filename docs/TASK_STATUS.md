@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 3 — Track and citizen account (branch `rebuild/ui-first`)
+UI-first rebuild, Module 4 — Public site and live map (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's test of Module 3. All three design batches are approved. Module 4 has not started.
+**Waiting for:** the user's review of Modules 3 and 4. All three design batches are approved. Module 5 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -49,7 +49,7 @@ Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and 
 
 Different from the old page on purpose: no separate title field, no made-up repair times per urgency, no invented AI values, no fixed department per type, no typing of coordinates, and an AI "reject" does not block sending.
 
-Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appear on the public map (Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
+Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appeared on the public map (fixed in Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
 
 ### Module 3 — Track and citizen account (built, waiting for review)
 
@@ -62,7 +62,25 @@ Follow-ups: guests cannot look up their report until `/track` (Module 3); unrevi
 - [x] Found while testing: simultaneous reports in one ward deadlocked, and most failed with an error. Fixed, with a test.
 - [x] `npm run test:integration:tracking` covers all of this.
 
-Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); notices and emails are English only (Module 9); the lost-code answer mentions the public map, which Module 4 rebuilds; people behind one mobile network address share the lookup limit.
+Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); notices and emails are English only (Module 9); people behind one mobile network address share the lookup limit.
+
+### Module 4 — Public site and live map (built, waiting for review)
+
+- [x] Landing page with one main action and a real map; `/map` with search, filters, a list that matches the pins, and a panel for one problem; `/help`, `/privacy` and `/accessibility`. English and Hindi.
+- [x] Every feature of the old map is kept: search, type and status filters, late problems, second map style, zoom, whole city, legend, tracking number with copy, live updates, and the link for officials.
+- [x] New on the map: a link to one problem (`/map?problem=`), problems at one spot share a pin, "I see this too", and "Open your report" for its reporter.
+- [x] A guest's report is public only after an official has checked it. Closed two ways to work out an exact spot, and live updates about problems that are not public. See ADR-020.
+- [x] No invented figures. 30-day figures appear only with at least 5 reported and 5 fixed.
+- [x] `npm run test:integration:public` proves that public answers hold no identity, exact place or private photo.
+
+Removed from the old map because it was not true: "24h Municipal Dispatch", claims about geotags and photos, a placeholder description, and made-up coordinates.
+
+Follow-ups: the design of `/accountability` (Module 11, it only got the menu); acknowledging, assigning and worker changes are not sent live, so the map reads again every minute; `/assets/:id` lists linked incident ids (switched off for now).
+
+### Found while building Module 4
+
+- [ ] One lifecycle event whose incident no longer exists stops the worker for good: `processOneOutboxEvent` throws before it marks the event, so notifications and jobs wait behind it. Seen with test data only.
+- [ ] `/admin/incidents/[id]` shows an invented "Ward 44 Officer (Assigned)" when nobody owns the incident (Module 5).
 
 ### Found while restoring the report page
 
@@ -80,7 +98,7 @@ A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only t
 ### Needs the user
 
 - [ ] Decide whether to use a street search service (`PLACE_SEARCH_URL`). What people type would be sent to it. Without one, only ward names can be searched. Not yet tried against a real service.
-- [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Both show as marked gaps in design batch 1.
+- [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Until then `/help`, `/accessibility` and `/privacy` say that they are not decided.
 - [ ] Google sign-in: create a free OAuth client in Google Cloud and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Not yet tried against the real Google.
 - [ ] Choose the mail service for account emails. Until then they are only written to a local folder.
 - [ ] Put the web app and API on one parent domain before a staging or pilot release.

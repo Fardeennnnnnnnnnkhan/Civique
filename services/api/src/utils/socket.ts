@@ -3,7 +3,8 @@ import { Server as HttpServer } from 'http';
 import { getAllowedOrigins } from './env';
 import { prisma } from '../db';
 import { needsTwoStepSetup, readCookie, userForAccessToken } from '../services/accountAccess';
-import { toPublicIncidentSummary } from './publicIncident';
+import { toPublicEventPayload, toPublicIncidentSummary } from './publicIncident';
+import { publicIds } from '../services/publicIncidents';
 import { Client } from 'pg';
 let io: SocketIOServer | null = null;
 
@@ -63,12 +64,13 @@ export function initSocket(server: HttpServer): SocketIOServer {
     socket.on('realtime:resume', async (lastSequence: unknown, callback?: (result: { events: unknown[]; latestSequence: string | null; error?: string }) => void) => {
       try {
         const after = parseRealtimeCursor(lastSequence);
-        const rows = await prisma.$queryRawUnsafe<Array<{ sequence: bigint; event_type: string; entity_id: string; payload: unknown; created_at: Date }>>(
-          `SELECT sequence, event_type, entity_id, payload, created_at FROM realtime_events WHERE sequence > $1 AND (is_public=true OR audience_user_id=$2::uuid) ORDER BY sequence ASC LIMIT 250`,
+        const rows = await prisma.$queryRawUnsafe<Array<{ sequence: bigint; event_type: string; entity_id: string; payload: unknown; created_at: Date; is_public: boolean }>>(
+          `SELECT sequence, event_type, entity_id, payload, created_at, is_public FROM realtime_events WHERE sequence > $1 AND (is_public=true OR audience_user_id=$2::uuid) ORDER BY sequence ASC LIMIT 250`,
           after, user?.id || null,
         );
+        const visible = await publicIds(rows.filter((row) => row.is_public).map((row) => row.entity_id));
         callback?.({
-          events: rows.map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: row.payload })),
+          events: rows.filter((row) => !row.is_public || visible.has(row.entity_id)).map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: row.is_public ? toPublicEventPayload(row.payload, row.entity_id) : row.payload })),
           latestSequence: rows.length ? rows[rows.length - 1].sequence.toString() : after.toString(),
         });
       } catch { callback?.({ events: [], latestSequence: null, error: 'REALTIME_RESUME_UNAVAILABLE' }); }
@@ -98,6 +100,8 @@ export function initSocket(server: HttpServer): SocketIOServer {
 export function getIO(): SocketIOServer { if (!io) throw new Error('Socket.io has not been initialized.'); return io; }
 export async function broadcastIncident(event: 'incident:created' | 'incident:updated', incident: any) {
   try {
+    // Everyone receives this, so an incident that is not public yet sends nothing.
+    if (!(await publicIds([incident.id])).size) return null;
     const payload = toPublicIncidentSummary(incident);
     const rows = await prisma.$queryRawUnsafe<Array<{ sequence: bigint; created_at: Date }>>(
       `INSERT INTO realtime_events (event_type, entity_id, payload, is_public) VALUES ($1, $2::uuid, $3::jsonb, true) RETURNING sequence, created_at`,

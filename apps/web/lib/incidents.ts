@@ -38,7 +38,7 @@ export const isAtRisk = (minutes: number | null) => minutes !== null && minutes 
 export function useCategoryLabel() {
   const t = useTranslations('category');
   return useCallback((category: string) => {
-    const known = CATEGORIES.find((item) => item === category);
+    const known = CATEGORIES.find((item) => item === category.replace(/^OTHER$/, 'OTHERS'));
     return known ? t(known) : category.replaceAll('_', ' ').toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
   }, [t]);
 }

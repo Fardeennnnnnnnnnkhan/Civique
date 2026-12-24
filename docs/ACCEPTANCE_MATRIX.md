@@ -24,7 +24,7 @@ A UI rendering, migration file, route, unit test, or historical completion note 
 | M3 Geography and Jurisdiction | PARTIAL | State/city/zone/ward models, versioned geography metadata, deterministic geometry/checksum validation, idempotent city-scoped import API, dataset history API, and responsive admin Geography page | Apply migration `0019_geography_imports`, approved boundary fixture resolution, import idempotency/checksum conflict tests, unsupported-area results, cross-city denial, accessibility, and hosted CI evidence |
 | M4 Secure Citizen Reporting | PARTIAL | Guest and signed-in report wizard in English and Hindi with an offline draft and safe retry, tested in a browser over a slow connection, explicit evidence/privacy consent UI, stable retry idempotency key, restore-safe taxonomy baseline/bootstrap, private originals/normalized derivatives, upload validation, canonical geography resolution, AI-failure-safe draft flow, and themed toast feedback | Apply migrations `0018`–`0020`, restored-database/storage E2E, hostile-file fixtures, out-of-service fixtures, anonymous tracking page (Module 3), public redaction, and a screen-reader check |
 | M5 Report and Incident Engine | PARTIAL | Report/Incident separation, idempotency, explicit guarded transition command, deterministic outbox replay keys, rollback-isolated transition/duplicate/scope integration suite, timeline/audit/outbox writes, and lifecycle UI integration | Execute the rollback-isolated suite against an explicitly approved disposable database; complete rejection/review and full golden-flow evidence |
-| M6 Public Map | PARTIAL | Privacy-grid public DTOs, removal of internal priority score, opt-in privacy-grid clusters, bbox validation, redacted public detail, responsive map UI, and accessible list alternative | Restored-database HTTP redaction, private media/identity leakage tests, cluster behavior, responsive accessibility, and browser evidence |
+| M6 Public Map | PARTIAL | Rebuilt landing and map in English and Hindi with a matching list, problem panel, live updates and own-area view for officials; one public visibility rule; places rounded before filtering and measuring; HTTP and live-socket tests for identity, exact place and private media; browser journeys at 360, 768 and 1440px | Screen reader and real phone, production-like data volume, clusters in the page (only the API has them) |
 | M7 Real-Time Events | PARTIAL | Authenticated/authorized rooms, strict cursors, sequenced durable events, event-id dedupe, gap backfill, reconnect map reconciliation | Disposable-database Socket.IO room denial, reconnect, multi-instance delivery, and retention/order tests |
 | M8 Administration and Workforce | PARTIAL | Scoped People directory/detail, workload/security summaries, invitations, audited suspension/reactivation | Protected custom RBAC, permission/scope grants, employee profiles, delegation, organization hierarchy, and full denial matrix |
 | M9 Department Routing | PARTIAL | Category/rule/decision models, preview and rule APIs, assignment validation | Full routing matrix, rollback/activation, cross-scope E2E and admin configuration UI |
@@ -111,6 +111,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up before and after | Identical |
 | Web lint | FAIL on the older backlog only: 150 errors; none in the new files |
 | Live AI, a real phone, a screen reader | NOT TESTED |
+
+## Rebuild Module 4 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:public` | PASS: visibility rule, no identity, exact place or private photo in any public answer, map window and nearby distances give no exact place, live updates only for public problems |
+| Access, accounts, reporting, tracking, m5, m16, m17, workflow, realtime, queue and classification suites | PASS |
+| Golden flow | FAILS as before at 3 scenarios: routing, assignment and AI verification are not audited (Modules 6 and 8) |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 135 errors in older pages, none in the new pages. `/map` is no longer exempt from the design rules |
+| Browser journeys: landing, map, problem, documents, citizen, official, Hindi, map unavailable | PASS, no console errors, at 360, 768 and 1440px |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Screen reader, real phone, live AI, real email | NOT TESTED |
 
 ## P0 Exit Evidence
 

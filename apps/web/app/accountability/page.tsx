@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { FiBarChart2, FiDownload, FiRefreshCw, FiShield } from 'react-icons/fi';
+import { PublicFrame } from '@/components/public/frame';
 import LoadingState from '../components/LoadingState';
 import { apiFetch, API_BASE } from '@/lib/api/client';
 
@@ -23,6 +24,10 @@ function MetricCard({ label, metric, suffix = '' }: { label: string; metric: Met
 }
 
 export default function AccountabilityPage() {
+  return <PublicFrame hadSession><Accountability /></PublicFrame>;
+}
+
+function Accountability() {
   const [data, setData] = useState<Scorecard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,7 +45,7 @@ export default function AccountabilityPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-8">
+      <div className="min-h-full bg-white flex items-center justify-center p-8">
         <LoadingState />
       </div>
     );
@@ -48,17 +53,17 @@ export default function AccountabilityPage() {
 
   if (error || !data) {
     return (
-      <main className="min-h-screen bg-white p-6">
+      <div className="min-h-full bg-white p-6">
         <div className="mx-auto max-w-3xl rounded-2xl border border-red-200 bg-red-50 p-6 text-sm font-bold text-red-900">
           {error || 'No public accountability data is available.'}
           <button onClick={load} className="ml-3 underline font-black">Retry</button>
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-white px-4 py-8 text-[#0f172a] sm:px-8">
+    <div className="min-h-full bg-white px-4 py-8 text-[#0f172a] sm:px-8">
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="rounded-3xl bg-[#143527] p-6 text-white shadow-xl sm:p-10 border border-[#eef1ea]">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -143,6 +148,6 @@ export default function AccountabilityPage() {
           Metric policy {data.metricVersion} · Minimum public cohort {data.methodology.minimumPublicCohort} · Generated {new Date(data.generatedAt).toLocaleString('en-IN')}
         </footer>
       </div>
-    </main>
+    </div>
   );
 }

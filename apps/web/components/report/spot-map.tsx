@@ -4,14 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap, Marker, Polygon } from 'leaflet';
 import { useTranslations } from 'next-intl';
 import type { Spot } from '@/lib/report/draft';
+import { TILES } from '@/lib/tiles';
 
 export type WardShape = { id: string; name: string; number: string | null; center: [number, number]; outline: Array<Array<[number, number]>> };
 export type City = { wards: WardShape[]; bounds: [[number, number], [number, number]]; placeSearch: boolean };
 
-const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY;
-const TILES = process.env.NEXT_PUBLIC_MAP_TILE_PROVIDER === 'carto' && cartoKey
-  ? { url: `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?api_key=${cartoKey}`, credit: '© OpenStreetMap © CARTO' }
-  : { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', credit: '© OpenStreetMap' };
 const PIN = '<svg width="36" height="46" viewBox="0 0 36 46" aria-hidden="true"><path d="M18 45C12 34 1 28 1 17a17 17 0 0 1 34 0c0 11-11 17-17 28z" fill="currentColor" stroke="white" stroke-width="2"/><circle cx="18" cy="17" r="6" fill="white"/></svg>';
 const STEPS: Record<string, [number, number]> = { ArrowUp: [0, -8], ArrowDown: [0, 8], ArrowLeft: [-8, 0], ArrowRight: [8, 0] };
 const CLOSE_UP = 17;

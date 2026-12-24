@@ -11,6 +11,7 @@ import type { City } from '@/components/report/spot-map';
 import { Alert, Button, ButtonLink, Dialog, EmptyState, Progress, Stepper, showToast } from '@/components/ui';
 import { apiFetch, apiUploadWithProgress, logout, mayBeSignedIn } from '@/lib/api/client';
 import type { ApiError } from '@/lib/api/client';
+import { CATEGORIES } from '@/lib/incidents';
 import { shortDateTime } from '@/lib/locale';
 import { useOnline } from '@/lib/online';
 import { clearDraft, isStarted, loadDraft, newDraft, questionsFor, saveDraft } from '@/lib/report/draft';
@@ -35,12 +36,18 @@ async function whoIsReporting(): Promise<ShellUser | null> {
   }
 }
 
+/** "I see this too" on the map brings the type along. */
+function typeFromLink(): Partial<Draft> {
+  const category = CATEGORIES.find((item) => item === new URLSearchParams(window.location.search).get('type'));
+  return category ? { category } : {};
+}
+
 export default function ReportPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [resumed, setResumed] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadDraft().then((saved) => { if (live) { setResumed(Boolean(saved && isStarted(saved))); setDraft(saved ?? newDraft()); } });
+    void loadDraft().then((saved) => { if (live) { setResumed(Boolean(saved && isStarted(saved))); setDraft(saved && isStarted(saved) ? saved : { ...(saved ?? newDraft()), ...typeFromLink() }); } });
     return () => { live = false; };
   }, []);
   return draft ? <Wizard start={draft} wasResumed={resumed} /> : <LoadingState fullscreen />;

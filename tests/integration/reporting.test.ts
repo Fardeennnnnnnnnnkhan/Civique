@@ -163,7 +163,7 @@ async function main() {
       const [offer] = await ask({});
       assert.deepEqual(offer, { id: guest.incidentId, trackingId: guest.trackingId, category: 'POTHOLE', status: 'OPEN', withinMeters: 50, reportCount: 1 });
       assert.equal((await ask({ category: 'GARBAGE' })).length, 0);
-      assert.equal((await ask({ latitude: first.lat + 0.0012 })).length, 0);
+      assert.equal((await ask({ latitude: first.lat + 0.002 })).length, 0);
     });
     await check('a nearby report is not merged unless the reporter says so', async () => {
       const result = await send(near);

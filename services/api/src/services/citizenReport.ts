@@ -13,7 +13,7 @@ export type StepKey = 'received' | 'checked' | 'assigned' | 'repair' | 'confirm'
 type Step = { key: StepKey; state: 'done' | 'current' | 'next'; at: Date | null };
 
 const REOPENING = ['INCIDENT_REOPENED', 'CITIZEN_DISPUTED'];
-const BY_OFFICIAL = ['CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'REPORT_CLOSED'];
+export const BY_OFFICIAL = ['CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'REPORT_CLOSED'];
 /** The AI and the automatic routing write the same event names without an official's role. */
 const byOfficial = (event: Event) => BY_OFFICIAL.includes(event.eventType) && event.actorRole !== null && event.actorRole !== UserRole.CITIZEN;
 
@@ -95,7 +95,7 @@ function summary(report: ReportRow, events: Event[]) {
 export async function citizenReports(userId: string) {
   const reports = await prisma.report.findMany({ where: { submitterRef: userId }, select: reportFields, orderBy: { createdAt: 'desc' } });
   const events = await eventsFor([...new Set(reports.flatMap((report) => report.incident?.id ?? []))]);
-  return reports.map((report) => ({ id: report.id, ...summary(report, events.get(report.incident?.id ?? '') ?? []) }));
+  return reports.map((report) => ({ id: report.id, incidentId: report.incident?.id ?? null, ...summary(report, events.get(report.incident?.id ?? '') ?? []) }));
 }
 
 /** One report. Ids and answers are only for account holders: a guest has no use for them yet. */

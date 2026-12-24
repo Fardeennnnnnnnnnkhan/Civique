@@ -7,7 +7,8 @@ import { logIncidentChange, verifyAuditChain } from '../utils/audit';
 import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
 import { createSignedMediaUrl, supabase } from '../utils/supabase';
-import { PUBLIC_STATUSES, clusterPublicIncidents, toPublicEventPayload, toPublicIncidentDetail, toPublicIncidentSummary } from '../utils/publicIncident';
+import { clusterPublicIncidents, publicWindow, toPublicEventPayload } from '../utils/publicIncident';
+import { PUBLIC_INCIDENTS, listIncidents, oneIncident, publicIds, publicSummary } from '../services/publicIncidents';
 import { incidentScope, scopeLabel } from '../utils/scope';
 import { enqueueJob } from '../jobs/queue';
 import { emitLifecycle } from '../services/workflowEvents';
@@ -27,9 +28,11 @@ router.get('/public/events', async (req: Request, res: Response) => {
   }
   try {
     const rows = await readRealtimeEvents(BigInt(rawAfter), rawLimit);
+    // An incident can stop being public after its event was stored.
+    const visible = await publicIds(rows.map((row) => row.entity_id));
     return res.json({
       success: true,
-      events: rows.map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: toPublicEventPayload(row.payload, row.entity_id) })),
+      events: rows.filter((row) => visible.has(row.entity_id)).map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: toPublicEventPayload(row.payload, row.entity_id) })),
       latestSequence: rows.length ? rows[rows.length - 1].sequence.toString() : rawAfter,
       hasMore: rows.length === rawLimit,
     });
@@ -51,113 +54,32 @@ router.get('/work-orders', authenticateJWT, requireRole([UserRole.FIELD_WORKER])
  */
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { status, category, bbox } = req.query;
-    const where: any = {};
-
-    // 1. Signed-in officials see their own area; everyone else sees public incidents.
+    const { status, category, bbox, cursor } = req.query;
+    // Signed-in officials see their own area; everyone else sees what is public.
     await identifyUser(req);
-
-    const isOfficial = Boolean(req.user && req.user.role !== UserRole.CITIZEN);
-    if (!isOfficial) where.isPublic = true;
-
-    // 2. Apply Role-Scoped Geographic or Departmental Filtering for Officials
-    if (req.user && req.user.role !== UserRole.CITIZEN) {
-      const dbUser = await prisma.user.findUnique({
-        where: { id: req.user.id },
-      });
-
-      if (dbUser) {
-        if (dbUser.role === UserRole.FIELD_WORKER) {
-          where.assignedTo = dbUser.id;
-        } else if (dbUser.role === UserRole.WARD_OFFICER) {
-          if (dbUser.wardId) {
-            where.wardId = dbUser.wardId;
-          }
-        } else if (dbUser.role === UserRole.ZONAL_OFFICER) {
-          if (dbUser.zoneId) {
-            where.zoneId = dbUser.zoneId;
-          }
-        } else if (dbUser.role === UserRole.DEPARTMENT_HEAD) {
-          if (dbUser.departmentId) {
-            where.departmentId = dbUser.departmentId;
-          }
-        } else if (dbUser.role === UserRole.CITY_ADMIN || dbUser.role === UserRole.COMMISSIONER) {
-          if (dbUser.cityId) {
-            where.cityId = dbUser.cityId;
-          }
-        }
-      }
-    }
+    const actor = req.user && req.user.role !== UserRole.CITIZEN ? await loadPolicyActor(prisma, req.user.id) : null;
+    const filters: Prisma.IncidentWhereInput[] = [actor ? incidentScope(actor) : PUBLIC_INCIDENTS];
 
     if (status) {
-      if (typeof status === 'string' && Object.values(IncidentStatus).includes(status as IncidentStatus)) {
-        where.status = status as IncidentStatus;
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_FILTER',
-            message: `Invalid status filter. Must be one of: ${Object.values(IncidentStatus).join(', ')}`,
-          },
-        });
-      }
+      if (typeof status !== 'string' || !Object.values(IncidentStatus).includes(status as IncidentStatus)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid status filter. Must be one of: ${Object.values(IncidentStatus).join(', ')}` } });
+      filters.push({ status: status as IncidentStatus });
     }
-
-    if (category) {
-      where.category = category as string;
-    }
-
-    if (bbox && typeof bbox === 'string') {
+    if (typeof category === 'string' && category) filters.push({ category });
+    if (typeof bbox === 'string' && bbox) {
       const coords = bbox.split(',').map(Number);
-      if (coords.length === 4 && coords.every((c) => !isNaN(c))) {
-        const [minLng, minLat, maxLng, maxLat] = coords;
-        if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90 || minLng >= maxLng || minLat >= maxLat || (maxLng - minLng) > 20 || (maxLat - minLat) > 20) return res.status(400).json({ success: false, error: { code: 'BBOX_TOO_LARGE', message: 'Map viewport is invalid or too large.' } });
-        where.longitude = { gte: minLng, lte: maxLng };
-        where.latitude = { gte: minLat, lte: maxLat };
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_BBOX',
-            message: 'Bounding box (bbox) must be format minLng,minLat,maxLng,maxLat numbers.',
-          },
-        });
-      }
+      if (coords.length !== 4 || coords.some((value) => !Number.isFinite(value))) return res.status(400).json({ success: false, error: { code: 'INVALID_BBOX', message: 'Bounding box (bbox) must be format minLng,minLat,maxLng,maxLat numbers.' } });
+      const [minLng, minLat, maxLng, maxLat] = coords;
+      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90 || minLng >= maxLng || minLat >= maxLat || (maxLng - minLng) > 20 || (maxLat - minLat) > 20) return res.status(400).json({ success: false, error: { code: 'BBOX_TOO_LARGE', message: 'Map viewport is invalid or too large.' } });
+      filters.push(publicWindow(coords));
     }
+    if (cursor !== undefined && (typeof cursor !== 'string' || !UUID_PATTERN.test(cursor))) return res.status(400).json({ success: false, error: { code: 'INVALID_CURSOR', message: 'The cursor is not valid.' } });
 
-    if (!status && !isOfficial) where.status = { in: PUBLIC_STATUSES };
-    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
-    const incidents = await prisma.incident.findMany({
-      where,
-      select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, ward: { select: { id: true, name: true } }, reportCount: true, createdAt: true },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      take: limit + 1,
-    });
-    const hasMore = incidents.length > limit;
-    const page = incidents.slice(0, limit) as any[];
-    if (page.length) {
-      const workflow = await prisma.$queryRaw<Array<{ id: string; triageOwnerId: string | null; unassignedReason: string | null; triageAssignedAt: Date | null }>>`SELECT id,triage_owner_id "triageOwnerId",unassigned_reason "unassignedReason",triage_assigned_at "triageAssignedAt" FROM incidents WHERE id=ANY(${page.map((item) => item.id)}::uuid[])`;
-      const workflowMap = new Map(workflow.map((item) => [item.id, item]));
-      page.forEach((item) => Object.assign(item, workflowMap.get(item.id)));
-    }
-
-    return res.json({
-      success: true,
-      incidents: page.map(toPublicIncidentSummary),
-      clusters: req.query.cluster === 'true' ? clusterPublicIncidents(page) : undefined,
-      pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id : null },
-    });
-  } catch (error: any) {
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 50, 1), 100);
+    const { rows, incidents, pagination } = await listIncidents({ AND: filters }, limit, cursor);
+    return res.json({ success: true, incidents, clusters: req.query.cluster === 'true' ? clusterPublicIncidents(rows) : undefined, pagination });
+  } catch (error) {
     console.error('Failed to query incidents:', error);
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while fetching incidents.',
-      },
-    });
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The incidents could not be loaded.' } });
   }
 });
 
@@ -515,10 +437,27 @@ router.get('/analytics', authenticateJWT, requireRole([
   }
 });
 
-router.get('/public/:id', async (req: Request, res: Response) => {
-  const incident = await prisma.incident.findFirst({ where: { id: req.params.id, isPublic: true, status: { in: PUBLIC_STATUSES } }, select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, ward: { select: { id: true, name: true } }, reportCount: true, createdAt: true, assignedAt: true, completedAt: true, resolvedAt: true } });
-  if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Public incident not found.' } });
-  return res.json({ success: true, data: { incident: toPublicIncidentDetail(incident) } });
+router.get('/public/summary', async (_req: Request, res: Response) => {
+  try { return res.json({ success: true, data: await publicSummary() }); }
+  catch (error) {
+    console.error('Failed to count public incidents:', error);
+    return res.status(503).json({ success: false, error: { code: 'SUMMARY_UNAVAILABLE', message: 'The figures are not available right now.' } });
+  }
+});
+
+/** One problem without identity, exact place, words or photo. An official also finds the ones in their area that are not public yet. */
+router.get('/public/:id', async (req: AuthenticatedRequest, res: Response) => {
+  const missing = () => res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Public incident not found.' } });
+  if (!UUID_PATTERN.test(req.params.id)) return missing();
+  try {
+    await identifyUser(req);
+    const actor = req.user && req.user.role !== UserRole.CITIZEN ? await loadPolicyActor(prisma, req.user.id) : null;
+    const incident = await oneIncident({ AND: [{ id: req.params.id }, actor ? { OR: [PUBLIC_INCIDENTS, incidentScope(actor)] } : PUBLIC_INCIDENTS] });
+    return incident ? res.json({ success: true, data: { incident } }) : missing();
+  } catch (error) {
+    console.error('Failed to read a public incident:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The problem could not be loaded.' } });
+  }
 });
 
 /** Public, privacy-suppressed accountability scorecard. No identity, coordinates, or small cohorts are returned. */

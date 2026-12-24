@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 3 — Track and citizen account. Built and waiting for the user's test. All design batches (Modules 1 to 11) are approved; Module 4 is next.
+- **Current module:** Module 4 — Public site and live map. Modules 3 and 4 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 5 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -123,6 +123,8 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - “Authenticity” is expressed as manipulation-risk/evidence signals, never definitive truth or falsity.
 - Public derivatives require privacy redaction independent of the classification result.
 - On `/report` the AI's answer is optional reading (`describeInsights` allow-list) and questions always exist: built-in ones come from `GET /reports/questions`. The citizen's urgency is information for officials and never enters the priority score. See ADR-019.
+- Public data goes through `services/publicIncidents.ts` only. `PUBLIC_INCIDENTS` decides what is public; a problem reported only by guests waits for an official. Round a place (`approximateCoordinate`, `publicWindow`) before filtering or measuring with it. See ADR-020.
+- Public pages live in `apps/web/components/public`, inside `PublicFrame`. `useProblems` loads up to 500 problems and reads them again on live events and every minute. The list mirrors the pins, so pins are not keyboard stops. Map picture sources are in `lib/tiles.ts`.
 
 ## Security Decisions
 

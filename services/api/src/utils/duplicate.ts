@@ -1,7 +1,12 @@
 import { IncidentStatus, Prisma, PrismaClient } from '@prisma/client';
+import { approximateCoordinate } from './publicIncident';
 
 /** How close an open problem must be before a citizen is asked "Is it one of these?" */
 export const NEARBY_METERS = 100;
+/** Nearby problems are found by their public place, which can be up to 76 m from the exact one. */
+const PUBLIC_PLACE_ERROR = 80;
+/** A reporter may join any problem that was offered to them. */
+export const JOIN_METERS = NEARBY_METERS + PUBLIC_PLACE_ERROR;
 /** How far apart an official may still link two reports of the same problem. */
 export const OFFICIAL_LINK_METERS = 250;
 export const CLOSED_STATUSES: IncidentStatus[] = [IncidentStatus.RESOLVED, IncidentStatus.REJECTED, IncidentStatus.DUPLICATE];
@@ -32,11 +37,15 @@ export function canLinkTo(target: Place & { status: IncidentStatus }, report: Pl
     && getDistanceInMeters(target.latitude, target.longitude, report.latitude, report.longitude) <= withinMeters;
 }
 
-/** Open public problems of the same type and city around a point, nearest first. Nothing is linked here: a person decides. */
+/**
+ * Open problems of the same type and city around a point, nearest first. Nothing is linked here: a person decides.
+ * Anyone may ask this, so distances use the public place: measuring from the exact one would give it away.
+ */
 export async function findNearbyIncidents(db: PrismaClient | Prisma.TransactionClient, report: Place, withinMeters = NEARBY_METERS) {
-  // A bounding box keeps the query small. The exact distance decides.
-  const latDelta = withinMeters / 111_320;
-  const lngDelta = withinMeters / (111_320 * Math.max(Math.cos((report.latitude * Math.PI) / 180), 0.1));
+  // A bounding box keeps the query small. The distance decides.
+  const reach = withinMeters + PUBLIC_PLACE_ERROR;
+  const latDelta = reach / 111_320;
+  const lngDelta = reach / (111_320 * Math.max(Math.cos((report.latitude * Math.PI) / 180), 0.1));
   const found = await db.incident.findMany({
     where: {
       category: { in: sameCategory(report.category, 'OTHER') ? ['OTHER', 'OTHERS'] : [report.category] },
@@ -50,7 +59,8 @@ export async function findNearbyIncidents(db: PrismaClient | Prisma.TransactionC
     take: 250,
     select: { id: true, publicTrackingId: true, category: true, cityId: true, status: true, latitude: true, longitude: true, reportCount: true },
   });
-  return found.filter((incident) => canLinkTo(incident, report, withinMeters))
+  return found.map((incident) => ({ ...incident, latitude: approximateCoordinate(incident.latitude), longitude: approximateCoordinate(incident.longitude) }))
+    .filter((incident) => canLinkTo(incident, report, withinMeters))
     .map((incident) => ({ ...incident, distanceMeters: getDistanceInMeters(report.latitude, report.longitude, incident.latitude, incident.longitude) }))
     .sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
