@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 5 — Official workspace (branch `rebuild/ui-first`)
+UI-first rebuild, Module 6 — Incident record (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3, 4 and 5. All three design batches are approved. Module 6 has not started.
+**Waiting for:** the user's review of Modules 3 to 6. All three design batches are approved. Module 7 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -84,12 +84,30 @@ Follow-ups: the design of `/accountability` (Module 11, it only got the menu); a
 - [x] Each role sees only its own area: lists, counts, export, one record, duplicate matches and live update rooms. An official without an area sees nothing.
 - [x] Joining two reports of one problem moves everything to the open incident and closes the empty one as a duplicate. It can be undone. See ADR-021.
 - [x] Closing without a repair asks for a reason, which the citizen reads. The API refuses fewer than 5 characters.
-- [x] `/admin/incidents/[id]` keeps its buttons and sections and shows only real data. Its full redesign is Module 6.
+- [x] `/admin/incidents/[id]` keeps its buttons and sections and shows only real data. Redesigned in Module 6.
 - [x] `npm run test:integration:workspace`. The older reporting suite expected an exact distance where Module 4 gives one from the public place; its expectation is corrected.
 
 Shown differently from the old pages: the queue lists incidents, and the reports of each are in its preview; a duplicate match says "very likely" or "possible" instead of a score in percent.
 
-Follow-ups: `GET /reports` still returns officials an unlimited list with citizen names and phone numbers, and no page uses it now; the top-bar search reads only 100 incidents; `/admin/incidents/[id]` is English only until Module 6; a burst of live notices can cover a dialog's buttons on a phone (Module 8).
+Follow-ups: the top-bar search reads only 100 incidents. The other follow-ups are done in Module 6.
+
+### Module 6 — Incident record (built, waiting for review)
+
+- [x] `/admin/incidents/[id]` in English and Hindi: one sentence that says where the problem stands, one next action for each state, and four sections: overview, photos, work and history.
+- [x] One side panel for each decision: type, department, field worker with a finish-by day, priority with its reasons, and checking the repair. The incident queue uses the same assignment panel.
+- [x] Put a job on hold with a reason, go on, change the plan, or give the job to someone else. The deadline keeps running.
+- [x] Officials and field workers no longer receive the reporter's name, phone number or account id.
+- [x] Sending to a department and assigning are in the audit chain.
+- [x] Words about a danger count only after an official has checked the report. A priority set by hand ends on its date.
+- [x] Changing the type also changes the department, unless it was chosen by hand.
+- [x] Accepting, assigning and checking a repair now reach the public map live.
+- [x] `npm run test:integration:incident`. The worker's event test has a script too: `npm run test:integration:outbox`. See ADR-022.
+
+Shown differently from the old page: field workers are sorted by ward, department and open jobs instead of two filters; the audit check and download appear only for the roles that may use them.
+
+Added to the design: officials can also put a job on hold, not only the field worker.
+
+Follow-ups: field workers still send a repair through the old English form, and their Today page does not show a hold or finish-by day (Module 7); checking a repair does not show the AI's opinion (Module 8); after the last escalation step the job is still handed to the commissioner (Module 9); notices are English only (Module 9).
 
 ### Found while building Module 4
 
@@ -98,16 +116,16 @@ Follow-ups: `GET /reports` still returns officials an unlimited list with citize
 
 ### Found while restoring the report page
 
-- [ ] Words such as "danger" or "accident" in the description add 20 priority points, also when the text came from the AI (Module 6).
+- [x] Words such as "danger" or "accident" in the description added 20 priority points, also when the text came from the AI. Fixed in Module 6.
 - [ ] `routes/incidents.ts` falls back to 98 for `authenticityRate`, an invented figure (Module 11).
 
 ### Known defects shown by the golden-flow test
 
 - [x] AI classification could not be saved (missing `chain_sequence`). Fixed in Module 2.
-- [ ] Routing and assignment are not written to the audit chain. Fix in Module 6.
+- [x] Routing and assignment were not written to the audit chain. Fixed in Module 6.
 - [ ] The worker's AI verification is not written to the audit chain. Fix in Module 8.
 
-A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only the audit entries above are missing.
+A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only the audit entry above is missing.
 
 ### Needs the user
 

@@ -61,9 +61,9 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
     // linked to an existing Incident. Previously only WARD_OWNER_ASSIGNED was
     // routed to the owner, so duplicate/corroborating reports notified the
     // citizen but silently skipped the responsible Ward Officer.
-    const ownerEvents = new Set(['REPORT_RECEIVED','WARD_OWNER_ASSIGNED','AI_REVIEW_REQUIRED','CLASSIFICATION_ACCEPTED','DEPARTMENT_ROUTED','WORKER_ASSIGNED','WORK_STARTED','RESOLUTION_SUBMITTED','VERIFICATION_REVIEW_REQUIRED','CITIZEN_CONFIRMED','CITIZEN_DISPUTED','INCIDENT_REOPENED','SLA_WARNING','SLA_ESCALATED']);
+    const ownerEvents = new Set(['REPORT_RECEIVED','WARD_OWNER_ASSIGNED','AI_REVIEW_REQUIRED','CLASSIFICATION_ACCEPTED','DEPARTMENT_ROUTED','WORKER_ASSIGNED','WORK_STARTED','WORK_ON_HOLD','WORK_RESUMED','RESOLUTION_SUBMITTED','VERIFICATION_REVIEW_REQUIRED','CITIZEN_CONFIRMED','CITIZEN_DISPUTED','INCIDENT_REOPENED','SLA_WARNING','SLA_ESCALATED']);
     const headEvents = new Set(['DEPARTMENT_ROUTED','WORKER_ASSIGNED','RESOLUTION_SUBMITTED','CITIZEN_CONFIRMED','CITIZEN_DISPUTED','INCIDENT_REOPENED']);
-    const workerEvents = new Set(['WORKER_ASSIGNED','CITIZEN_CONFIRMED','CITIZEN_DISPUTED','INCIDENT_REOPENED']);
+    const workerEvents = new Set(['WORKER_ASSIGNED','WORK_PLAN_CHANGED','WORK_ON_HOLD','WORK_RESUMED','CITIZEN_CONFIRMED','CITIZEN_DISPUTED','INCIDENT_REOPENED']);
     const news = REPORTER_NEWS[eventType];
     if (news) add(citizens.rows);
     const reporters = new Map(citizens.rows.map((row) => [row.id, row.number]));
@@ -124,7 +124,7 @@ async function recordFailure(client: PoolClient, event: Outbox, error: unknown):
 }
 
 function titleFor(type: string, trackingId: string) {
-  const names: Record<string, string> = { REPORT_RECEIVED: 'Report received', WARD_OWNER_ASSIGNED: 'Ward owner assigned', AI_REVIEW_REQUIRED: 'AI review required', CLASSIFICATION_ACCEPTED: 'Classification accepted', DEPARTMENT_ROUTED: 'Department routed', WORKER_ASSIGNED: 'Worker assigned', WORK_STARTED: 'Work started', RESOLUTION_SUBMITTED: 'Resolution submitted', VERIFICATION_REVIEW_REQUIRED: 'Verification review required', AWAITING_CITIZEN_CONFIRMATION: 'Please review the resolution', CITIZEN_CONFIRMED: 'Resolution confirmed', CITIZEN_DISPUTED: 'Resolution disputed', INCIDENT_REOPENED: 'Incident reopened', REPORT_CLOSED: 'Report closed' };
+  const names: Record<string, string> = { REPORT_RECEIVED: 'Report received', WARD_OWNER_ASSIGNED: 'Ward owner assigned', AI_REVIEW_REQUIRED: 'AI review required', CLASSIFICATION_ACCEPTED: 'Classification accepted', DEPARTMENT_ROUTED: 'Department routed', WORKER_ASSIGNED: 'Worker assigned', WORK_STARTED: 'Work started', WORK_ON_HOLD: 'Job on hold', WORK_RESUMED: 'Job goes on', WORK_PLAN_CHANGED: 'New plan for your job', RESOLUTION_SUBMITTED: 'Resolution submitted', VERIFICATION_REVIEW_REQUIRED: 'Verification review required', AWAITING_CITIZEN_CONFIRMATION: 'Please review the resolution', CITIZEN_CONFIRMED: 'Resolution confirmed', CITIZEN_DISPUTED: 'Resolution disputed', INCIDENT_REOPENED: 'Incident reopened', REPORT_CLOSED: 'Report closed' };
   return `${names[type] || 'Incident updated'} · ${trackingId}`;
 }
 function messageFor(type: string, trackingId: string, category: string) { return `${trackingId} (${category}) has a new lifecycle event: ${type.replaceAll('_', ' ').toLowerCase()}.`; }

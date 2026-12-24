@@ -11,9 +11,14 @@ import { clusterPublicIncidents, publicWindow, toPublicEventPayload } from '../u
 import { PUBLIC_INCIDENTS, listIncidents, oneIncident, publicIds, publicSummary } from '../services/publicIncidents';
 import { incidentScope, scopeLabel } from '../utils/scope';
 import { enqueueJob } from '../jobs/queue';
-import { emitLifecycle } from '../services/workflowEvents';
-import { evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
-import { loadPolicyActor } from '../services/policies';
+import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
+import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
+import { canTriage, loadPolicyActor } from '../services/policies';
+import { previewRouting } from '../services/routing';
+import { heldSecondsUntil, holdEnded } from '../services/fieldJob';
+import { withoutReporter } from '../utils/reporterPrivacy';
+import { duplicateDistanceMeters } from '../services/duplicateIntelligence';
+import { APPEAL_WINDOW_DAYS } from '../services/resolutionVerificationPolicy';
 import { PERMISSIONS } from '../services/rbac';
 import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
 import { countReviewTasks } from '../services/reviews';
@@ -534,7 +539,7 @@ router.get('/:id/priority-explanation', authenticateJWT, requireRole([UserRole.W
     const incident = actor && await prisma.incident.findFirst({ where: { id: req.params.id, ...incidentScope(actor) }, include: { reports: { orderBy: { createdAt: 'desc' }, take: 1 } } });
     if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Incident was not found in your scope.' } });
     const latest = incident.reports[0];
-    const evaluation = evaluateIncidentPriority(incident, latest);
+    const evaluation = evaluateIncidentPriority(incident, latest, await checkedByOfficial(prisma, incident));
     const overrides = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>('SELECT id,previous_level "previousLevel",override_level "overrideLevel",reason,expires_at "expiresAt",created_at "createdAt" FROM priority_overrides WHERE incident_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY created_at DESC LIMIT 1', incident.id);
     return res.json({ success: true, data: { incidentId: incident.id, currentPriority: incident.priority, currentScore: incident.priorityScore, evaluation, activeOverride: overrides[0] || null } });
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_EXPLANATION_FAILED', message: error.message || 'Unable to calculate priority explanation.' } }); }
@@ -554,6 +559,7 @@ router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WAR
       const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>('INSERT INTO priority_overrides (incident_id,previous_level,override_level,reason,expires_at,actor_id) VALUES ($1::uuid,$2::"PriorityLevel",$3::"PriorityLevel",$4,$5,$6::uuid) RETURNING id', incident.id, incident.priority, level, reason, expiry, actor.id);
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { priority: level as PriorityLevel, priorityScore: level === 'CRITICAL' ? 100 : level === 'HIGH' ? 75 : level === 'MEDIUM' ? 50 : 20 } });
       await logIncidentChange(tx, incident.id, 'PRIORITY_OVERRIDDEN', actor.id, { previousLevel: incident.priority, level, reason, expiresAt: expiry, policyVersion: priorityPolicyVersion() });
+      await appendTimeline(tx, { incidentId: incident.id, eventType: 'PRIORITY_CHANGED', actorRole: actor.role, visibility: 'OFFICIAL', metadata: { level, reason, until: expiry?.toISOString() ?? null }, correlationId: `priority:${rows[0].id}` });
       return { incident: updated, overrideId: rows[0]?.id };
     });
     return res.json({ success: true, data: result });
@@ -576,6 +582,7 @@ router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requireRo
       await tx.$executeRaw`UPDATE priority_overrides SET revoked_at=NOW(),reason=reason || ${` [Revoked: ${reason}]`} WHERE id=${req.params.overrideId}::uuid`;
       const evaluation = await persistIncidentPriority(tx, incident.id);
       await logIncidentChange(tx, incident.id, 'PRIORITY_OVERRIDE_REVOKED', actor.id, { overrideId: req.params.overrideId, revokedLevel: overrides[0].overrideLevel, previousLevel: incident.priority, level: evaluation?.level ?? incident.priority, reason, policyVersion: priorityPolicyVersion() });
+      await appendTimeline(tx, { incidentId: incident.id, eventType: 'PRIORITY_RETURNED', actorRole: actor.role, visibility: 'OFFICIAL', metadata: { level: evaluation?.level ?? incident.priority, reason }, correlationId: `priority-returned:${req.params.overrideId}` });
       return { revoked: true, incidentId: incident.id, priority: evaluation?.level ?? incident.priority, priorityScore: evaluation?.score ?? incident.priorityScore };
     });
     return res.json({ success: true, data: result });
@@ -617,8 +624,8 @@ const toAnalysis = (analysis: { category: string | null; confidence: Prisma.Deci
 router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const scopedUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!scopedUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official access required.' } });
+    const scopedUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, active: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
+    if (!scopedUser?.active) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official access required.' } });
     const incident = await prisma.incident.findFirst({
       where: { id, ...incidentScope(scopedUser) },
       include: {
@@ -630,7 +637,9 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
           include: { aiAnalyses: { orderBy: { createdAt: 'desc' }, take: 1, select: { category: true, confidence: true, status: true, result: true } } },
         },
         assignee: { select: { id: true, email: true, role: true } },
-        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true } },
+        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true, latitude: true, longitude: true } },
+        workOrder: { select: { status: true, assignedAt: true, startedAt: true, completedAt: true, dueAt: true, heldAt: true, holdReason: true, heldByRole: true, heldSeconds: true } },
+        assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } },
       },
     });
 
@@ -644,14 +653,25 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
       });
     }
 
-    const reports = await Promise.all(incident.reports.map(async ({ aiAnalyses: [analysis], ...report }) => ({ ...report, analysis: analysis ? toAnalysis(analysis) : null, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
+    const reports = await Promise.all(incident.reports.map(async ({ aiAnalyses: [analysis], ...report }) => ({ ...withoutReporter(report), analysis: analysis ? toAnalysis(analysis) : null, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
     const afterPhotoUrls = await Promise.all(incident.afterPhotoUrls.map((path) => path.startsWith('http') ? path : createSignedMediaUrl(path).catch(() => null)));
     const [workflow] = await prisma.$queryRaw<Array<{ triageOwnerId: string | null; triageOwnerEmail: string | null; unassignedReason: string | null; citizenConfirmationDeadline: Date | null }>>`SELECT i.triage_owner_id "triageOwnerId",u.email "triageOwnerEmail",i.unassigned_reason "unassignedReason",i.citizen_confirmation_deadline "citizenConfirmationDeadline" FROM incidents i LEFT JOIN users u ON u.id=i.triage_owner_id WHERE i.id=${incident.id}::uuid`;
-    const timeline = await prisma.$queryRaw<Array<{ sequence: bigint; eventType: string; lifecycleState: string | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>`SELECT sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=${incident.id}::uuid ORDER BY sequence`;
+    const timeline = await prisma.$queryRaw<Array<{ sequence: bigint; eventType: string; lifecycleState: string | null; actorRole: UserRole | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>`SELECT sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_role "actorRole",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=${incident.id}::uuid ORDER BY sequence`;
     const department = incident.departmentId ? await prisma.department.findUnique({ where: { id: incident.departmentId }, select: { id: true, name: true } }) : null;
+    // The history names people the way every other list does. Events keep only the id, because citizens' answers are built from them too.
+    const workerIds = [...new Set(timeline.flatMap((event) => { const id = (event.metadata as { workerId?: unknown } | null)?.workerId; return typeof id === 'string' ? [id] : []; }))];
+    const workerNames = new Map((await prisma.user.findMany({ where: { id: { in: workerIds } }, select: { id: true, email: true } })).map((user) => [user.id, user.email]));
+    const usual = scopedUser.role === UserRole.FIELD_WORKER ? null : (await previewRouting(prisma, incident)).department;
+    const { workOrder: order, assignmentHistory: [lastPlan], resolutionSubmissions, ...facts } = incident;
+    const submissions = resolutionSubmissions.map(({ latitude, longitude, ...submission }) => ({ ...submission, metersAway: latitude === null || longitude === null ? null : Math.round(duplicateDistanceMeters(incident, { latitude, longitude })) }));
     return res.json({
       success: true,
-      data: { incident: { ...incident, ...workflow, department, triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString() })) } },
+      data: { incident: { ...facts, ...workflow, department, resolutionSubmissions: submissions,
+        usualDepartment: usual ? { id: usual.id, name: usual.name } : null,
+        job: order ? { ...order, heldSeconds: heldSecondsUntil(order), note: lastPlan?.reason ?? null } : null,
+        appealUntil: incident.status === IncidentStatus.RESOLVED && incident.resolvedAt ? new Date(incident.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,
+        // Reading an incident and deciding about it are two rights: another officer of the ward may own it.
+        mayDecide: scopedUser.role !== UserRole.FIELD_WORKER && canTriage(scopedUser, incident), triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString(), workerEmail: workerNames.get((event.metadata as { workerId?: string } | null)?.workerId ?? '') ?? null })) } },
     });
   } catch (error: any) {
     console.error('Failed to query incident details:', error);
@@ -716,7 +736,7 @@ router.post('/:id/start', authenticateJWT, requireRole([
           startedAt: new Date(),
         },
       });
-      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { status: 'IN_PROGRESS', startedAt: new Date() } });
+      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(workOrder), status: 'IN_PROGRESS', startedAt: new Date() } });
 
       await logIncidentChange(
         tx,
@@ -904,7 +924,7 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
       if (duplicate) throw new Error('DUPLICATE_EVIDENCE');
       const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng } });
       await tx.$executeRaw`UPDATE resolution_submissions SET evidence_original_path=${originalPath},evidence_mime_type=${validatedEvidence.mimeType},evidence_width=${validatedEvidence.width ?? null},evidence_height=${validatedEvidence.height ?? null},idempotency_key=${idempotencyKey.trim()} WHERE id=${submission.id}::uuid`;
-      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
+      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(activeOrder), status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
       await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 6 });
 
       await logIncidentChange(

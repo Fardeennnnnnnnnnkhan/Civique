@@ -17,6 +17,8 @@ export async function appendTimeline(db: Db, input: {
 export async function emitLifecycle(db: Db, input: {
   incidentId: string; reportId?: string | null; eventType: string; state?: IncidentStatus;
   actorRole?: UserRole; actorLabel?: string; metadata?: Prisma.InputJsonValue; correlationId: string;
+  /** `OFFICIAL` keeps a step out of everything citizens and the public see. */
+  visibility?: 'CITIZEN' | 'OFFICIAL';
 }) {
   await appendTimeline(db, { ...input, lifecycleState: input.state });
   await enqueueOutbox(db, {

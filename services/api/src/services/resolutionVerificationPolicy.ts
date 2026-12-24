@@ -1,7 +1,7 @@
 export type VerificationOutcome = 'VERIFIED' | 'REVIEW_REQUIRED' | 'REJECTED';
 export type VerificationPolicyResult = { outcome: VerificationOutcome; signals: { key: string; passed: boolean; explanation: string }[] };
 
-const APPEAL_WINDOW_DAYS = 7;
+export const APPEAL_WINDOW_DAYS = 7;
 
 export function canAdministrativeClose(input: { status: string; confirmationDeadline?: Date | string | null; verificationStatus?: string | null; now?: Date }): boolean {
   const now = input.now ?? new Date();

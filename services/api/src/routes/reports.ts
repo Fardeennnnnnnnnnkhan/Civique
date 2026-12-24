@@ -6,6 +6,7 @@ import { createSignedMediaUrl } from '../utils/supabase';
 import { AuthenticatedRequest, authenticateJWT } from '../middleware/auth';
 import { evaluateModelCanary, getActiveAiModel } from '../services/aiIntakePolicy';
 import { incidentScope } from '../utils/scope';
+import { withoutReporter } from '../utils/reporterPrivacy';
 import { citizenReport, citizenReports } from '../services/citizenReport';
 
 const router = Router();
@@ -56,7 +57,9 @@ router.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response
       },
       orderBy: {
         createdAt: 'desc'
-      }
+      },
+      // No page lists reports for officials any more; the queue has paging and filters.
+      take: 100
     }) as any[];
 
     if (reports.length) {
@@ -83,7 +86,7 @@ router.get('/', authenticateJWT, async (req: AuthenticatedRequest, res: Response
 
     return res.json({
       success: true,
-      reports: reports.map(({ photoUrl: _privateStoragePath, ...report }) => report)
+      reports: reports.map(({ photoUrl: _privateStoragePath, ...report }) => withoutReporter(report))
     });
   } catch (error: any) {
     console.error('Failed to query reports:', error);
@@ -272,7 +275,7 @@ router.get('/:id', authenticateJWT, async (req: AuthenticatedRequest, res: Respo
 
     return res.json({
       success: true,
-      report
+      report: withoutReporter(report)
     });
   } catch (error: any) {
     console.error('Failed to fetch report detail:', error);

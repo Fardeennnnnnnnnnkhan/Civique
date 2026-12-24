@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 5 — Official workspace. Modules 3, 4 and 5 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 6 is next.
+- **Current module:** Module 6 — Incident record. Modules 3 to 6 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 7 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -81,6 +81,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## API Decisions
 
+- Every report the API gives to officials or field workers goes through `withoutReporter` (`services/api/src/utils/reporterPrivacy.ts`). `mayDecide` on `GET /incidents/:id` says if this official may act; the commands check it again.
+- A hold and the finish-by day live on `work_orders` (migration `20261225090000_job_plan_and_hold`, `services/fieldJob.ts`). Steps that citizens must not see use `visibility: 'OFFICIAL'` in `emitLifecycle`. See ADR-022.
+- The record page: `lib/incident-record.ts` decides the state and next action, `components/civique/incident-sheets.tsx` holds one panel per decision.
 - Review tasks are worked out from the current state of incidents by `services/api/src/services/reviews.ts`. Nothing writes to the `review_tasks` table (ADR-021).
 - The official queue (`/incidents/admin-queue`, `/admin-queue/export`, `/overview`) is page based and shares one filter, `queueFilter` in `officialQueue.ts`. Add a filter there, never in one endpoint only.
 - `incidentScope(user)` denies by default. Live rooms follow it too (`canJoinRoom` in `utils/socket.ts`).

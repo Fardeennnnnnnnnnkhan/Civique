@@ -138,6 +138,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Department head and zonal officer in a browser, screen reader, real phone, live AI, real email | NOT TESTED |
 
+## Rebuild Module 6 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:incident` | PASS: no reporter identity for officials or field workers, danger words, department after a type change, finish-by day, hold and resume, plan and reassignment, override end, history, audit chain, right to decide |
+| Access, accounts, reporting, tracking, public, workspace, outbox, m5, m16, m17, workflow, realtime, queue and classification suites | PASS |
+| Golden flow | FAILS at 2 scenarios instead of 3: only the AI verification is not audited (Module 8). Routing and assignment are now audited |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 113 errors in older pages, none in the incident record. The page is no longer exempt from the design rules |
+| Browser: every decision from type to closing, both answers to a repair, field worker, administrator, department head, Hindi | PASS, no console errors, at 360, 768 and 1440px |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Zonal officer in a browser, screen reader, real phone, live AI, real email | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

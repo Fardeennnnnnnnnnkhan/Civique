@@ -249,3 +249,10 @@ body:has(.cq-bottombar) .cq-toasts{bottom:84px!important}body:has(.cq-sticky) .c
 .cq-pairpin span{width:18px;height:18px;border:3px solid var(--background);box-shadow:0 0 0 1px var(--foreground)}.cq-mapcanvas path.cq-pairline{stroke:var(--foreground);stroke-width:2;stroke-dasharray:4 4;fill:none}
 .cq-checkrow{display:flex;gap:10px;align-items:flex-start}.cq-checkrow>svg{margin-top:2px;flex:none;color:var(--cf-success)}
 @media (max-width:719px){.cq-taskicon{display:none}.cq-minimap{height:170px}}
+
+/* The incident record */
+.cq-stateline{font-size:17px;line-height:25px;font-weight:600;max-width:62ch;overflow-wrap:anywhere}
+.cq-points{display:grid;gap:10px}.cq-points li{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 28px;gap:12px;align-items:center}.cq-points span span{display:block}.cq-points i{height:10px;border-radius:0 4px 4px 0;background:var(--chart-1)}.cq-points b{text-align:right;font-variant-numeric:tabular-nums}
+/* An open panel or dialog keeps its buttons free: notices sit above them, and a phone shows only the newest. */
+body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
+@media (max-width:719px){body:has(.cq-sheet,.cq-dialog) .cq-toasts>*:not(:first-child){display:none}}

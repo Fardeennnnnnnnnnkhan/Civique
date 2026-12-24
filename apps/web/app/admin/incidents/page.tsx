@@ -6,7 +6,8 @@ import { useTranslations } from 'next-intl';
 import { FiCopy, FiDownload, FiEye, FiLayers, FiRefreshCw, FiUserCheck } from 'react-icons/fi';
 import { Alert, Button, DataTable, EmptyState, INCIDENT_STATUSES, PRIORITIES, PageHeader, PriorityBadge, SkeletonList, StatusBadge, TABLE_START, Tabs, showToast } from '@/components/ui';
 import type { Column, TableQuery } from '@/components/ui';
-import { AssignSheet, Deadline, IncidentPreview } from '@/components/civique/incident-parts';
+import { Deadline, IncidentPreview } from '@/components/civique/incident-parts';
+import { JobSheet } from '@/components/civique/incident-sheets';
 import { apiDownload } from '@/lib/api/client';
 import { VIEWS, canAssign, incidentTitle, isClosed, personName, queueQuery, useCategoryLabel, useIncidentQueue, useNow } from '@/lib/incidents';
 import type { QueueIncident } from '@/lib/incidents';
@@ -78,7 +79,7 @@ function IncidentQueue() {
           rowMenu={(row) => [{ icon: FiEye, label: t('preview'), onSelect: () => setPreview(row) }, { icon: FiUserCheck, label: t('assign'), disabled: !canAssign(row), onSelect: () => setAssigning(row) }, { icon: FiLayers, label: t('compare'), disabled: !['REPORTED', 'AI_REVIEW', 'OPEN', 'DUPLICATE'].includes(row.status), onSelect: () => router.push(`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`) }, { icon: FiCopy, label: t('copy'), onSelect: () => copy(row.publicTrackingId) }]} />
       </div>
       {preview && <IncidentPreview key={preview.id} row={preview} now={now} onClose={() => setPreview(null)} onAssign={() => { setAssigning(preview); setPreview(null); }} />}
-      {assigning && <AssignSheet key={assigning.id} row={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); void refresh(); }} />}
+      {assigning && <JobSheet key={assigning.id} row={assigning} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); void refresh(); }} />}
     </div>
   );
 }

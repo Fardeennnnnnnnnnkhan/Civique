@@ -13,6 +13,7 @@ export const REQUIRED_COLUMNS = [
   'users.deleted_at',
   'user_sessions.device',
   'notification_preferences.email_progress',
+  'work_orders.held_at',
 ] as const;
 
 export const REQUIRED_TABLES = [

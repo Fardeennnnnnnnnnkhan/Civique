@@ -470,13 +470,14 @@ router.get('/workers', authenticateJWT, requireRole([
           },
         },
         departmentId: true,
+        _count: { select: { workOrders: { where: { status: { in: ['ASSIGNED', 'IN_PROGRESS'] } } } } },
       },
       orderBy: { email: 'asc' },
     });
 
     return res.json({
       success: true,
-      data: { workers },
+      data: { workers: workers.map(({ _count, ...worker }) => ({ ...worker, openJobs: _count.workOrders })) },
     });
   } catch (error: any) {
     console.error('Failed to query field workers:', error);

@@ -16,7 +16,6 @@ const eslintConfig = defineConfig([
       "app/{signin,signup,login}/**",
       "app/{accountability,civic-health,socio}/**",
       "app/admin/{analytics,assets,geography,integrations,moderation,people,predictions,priority,roles,tenants}/**",
-      "app/admin/incidents/[[]id[]]/**",
       "app/components/{CitizenHeader,OperationsModal}.tsx",
     ],
     rules: {

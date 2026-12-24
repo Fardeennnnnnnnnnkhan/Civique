@@ -2,6 +2,35 @@
 
 ---
 
+## ADR-022: The Reporter Stays Unnamed, Holds Do Not Stop the Clock, and Words Count After a Check
+
+### Date
+2026-12-24
+
+### Decision
+- Officials and field workers never receive who sent a report. `withoutReporter` removes the name, phone number and account id from every report the API gives them, and says only if the person has an account and can answer.
+- A job has a finish-by day. It can be put on hold with a reason, by the field worker who has it or by an official in charge. The incident's own deadline keeps running. Citizens and the public do not see holds or plans.
+- Choosing the same field worker again changes the plan, keeps the progress and ends a hold. Choosing someone else starts the job again and tells the person who lost it.
+- Words about a danger add their 20 priority points only after an official has confirmed the type or accepted the problem. Before that, the calculation lists them with 0 points.
+- The priority is calculated again when an official confirms the type or accepts. An override with an end date now really ends.
+- Changing the type also changes the department, unless an official chose the department by hand.
+- Sending to a department and assigning are in the audit chain.
+
+### Reason
+The privacy page says that officials working on a report do not see the person's name, but the API sent it. A citizen, or the AI writing for one, could raise the priority with one word. An override kept its level after its end date.
+
+### Alternatives Considered
+- Stopping the deadline during a hold: rejected in design batch 2, because late work would look on time. Pausing a deadline is a separate right (Module 9).
+- Dropping the points for danger: rejected, because real dangers should come first once a person has read them.
+
+### Consequences
+- Migration `20261225090000_job_plan_and_hold` must be applied; it only adds.
+- New reports that mention a danger start with a lower priority than before. Stored scores change when they are next calculated.
+- Reasons for a type or another department need at least 5 characters.
+- `assign-worker` no longer reads `wardId` and `departmentId`. They could move an incident to another ward.
+
+---
+
 ## ADR-021: Review Tasks Are Worked Out, and Joining Moves the Whole Incident
 
 ### Date

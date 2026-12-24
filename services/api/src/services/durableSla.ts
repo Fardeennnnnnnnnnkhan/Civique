@@ -1,6 +1,7 @@
 import { IncidentStatus, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { logIncidentChange } from '../utils/audit';
+import { endExpiredOverrides } from './priorityEngine';
 import { addWorkingHours, workingMillisecondsBetween } from './slaCalendar';
 
 const ACTIVE = [IncidentStatus.REPORTED, IncidentStatus.AI_REVIEW, IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED, IncidentStatus.ASSIGNED, IncidentStatus.IN_PROGRESS, IncidentStatus.REOPENED, IncidentStatus.DISPUTED];
@@ -74,6 +75,7 @@ export function startDurableSlaJob() {
     isRunning = true;
     try {
       await evaluateDurableSla();
+      await endExpiredOverrides(prisma);
     } catch (error: any) {
       // Log concise error without dumping full stack during pool contention
       console.warn('[SLA] Background evaluation paused:', error?.message || error?.code || 'Connection busy');
