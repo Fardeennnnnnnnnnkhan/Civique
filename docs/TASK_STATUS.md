@@ -79,7 +79,7 @@ Follow-ups: the design of `/accountability` (Module 11, it only got the menu); a
 
 ### Found while building Module 4
 
-- [ ] One lifecycle event whose incident no longer exists stops the worker for good: `processOneOutboxEvent` throws before it marks the event, so notifications and jobs wait behind it. Seen with test data only.
+- [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
 - [ ] `/admin/incidents/[id]` shows an invented "Ward 44 Officer (Assigned)" when nobody owns the incident (Module 5).
 
 ### Found while restoring the report page

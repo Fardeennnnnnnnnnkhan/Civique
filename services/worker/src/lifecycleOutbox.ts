@@ -1,6 +1,17 @@
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
+import { logEvent } from './log';
+import { retryDelaySeconds } from './queue';
 
 type Outbox = { id: string; topic: string; payload: Record<string, unknown>; attempts: number };
+
+/**
+ * An event that fails this often, over about 8 minutes, is set aside: it keeps `published_at` NULL and its `last_error`.
+ * Set `attempts` back to 0 to try it again.
+ */
+export const MAX_OUTBOX_ATTEMPTS = 10;
+
+/** When a failed event may be tried again. Kept in memory: a restart only shortens the wait, never the attempt limit. */
+const retryAt = new Map<string, number>();
 
 /** What people who reported a problem hear, by email and inside Civique, and when. Internal steps are left out. */
 const REPORTER_NEWS: Record<string, string> = {
@@ -15,13 +26,21 @@ const REPORTER_NEWS: Record<string, string> = {
   REPORT_CLOSED: 'An official closed your report without a repair. Open it to see why.',
 };
 
+/**
+ * Publishes the oldest event that is due. Returns false when there is none.
+ * A failing event is recorded and returns true, so it never holds up the events and jobs behind it.
+ */
 export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
+  for (const [id, at] of retryAt) if (at <= Date.now()) retryAt.delete(id);
   const client = await pool.connect();
+  let event: Outbox | undefined;
   try {
     await client.query('BEGIN');
-    const selected = await client.query<Outbox>(`SELECT id, topic, payload, attempts FROM outbox_events WHERE published_at IS NULL AND topic='lifecycle.notification' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1`);
-    const event = selected.rows[0];
+    const selected = await client.query<Outbox>(`SELECT id, topic, payload, attempts FROM outbox_events WHERE published_at IS NULL AND topic='lifecycle.notification' AND attempts < $1 AND id <> ALL($2::uuid[]) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1`, [MAX_OUTBOX_ATTEMPTS, [...retryAt.keys()]]);
+    event = selected.rows[0];
     if (!event) { await client.query('COMMIT'); return false; }
+    // On failure only the work below is undone. The row stays locked until its attempt is recorded.
+    await client.query('SAVEPOINT publish');
     const incidentId = String(event.payload.incidentId || '');
     const eventType = String(event.payload.eventType || '');
     const incidentResult = await client.query<{ public_tracking_id: string; category: string; triage_owner_id: string | null; department_id: string | null; city_id: string | null }>(`SELECT public_tracking_id,category,triage_owner_id,department_id,city_id FROM incidents WHERE id=$1::uuid`, [incidentId]);
@@ -83,9 +102,23 @@ export async function processOneOutboxEvent(pool: Pool): Promise<boolean> {
     await client.query('COMMIT');
     return true;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      if (event) { await recordFailure(client, event, error); return true; }
+    } catch { /* The database itself is failing, so the attempt does not count. Report the first error. */ }
+    await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally { client.release(); }
+}
+
+async function recordFailure(client: PoolClient, event: Outbox, error: unknown): Promise<void> {
+  const failure = error instanceof Error ? error : new Error(String(error));
+  const attempt = event.attempts + 1;
+  const setAside = attempt >= MAX_OUTBOX_ATTEMPTS;
+  await client.query('ROLLBACK TO SAVEPOINT publish');
+  await client.query(`UPDATE outbox_events SET attempts=$2, last_error=$3 WHERE id=$1::uuid`, [event.id, attempt, `${failure.name}: ${failure.message}`.replace(/[\r\n\t]+/g, ' ').slice(0, 1000)]);
+  await client.query('COMMIT');
+  if (!setAside) retryAt.set(event.id, Date.now() + retryDelaySeconds(attempt) * 1000);
+  logEvent({ module: 'outbox', operation: 'publish', eventId: event.id, attempt, status: setAside ? 'DEAD_LETTER' : 'RETRY_WAIT', errorType: failure.name });
 }
 
 function titleFor(type: string, trackingId: string) {

@@ -33,7 +33,7 @@ async function run() {
     assert.strictEqual(outbox.rowCount, 1);
     await processReportClassification(pool, job, { download: async () => { throw new Error('should not redownload'); }, classify: async () => { throw new Error('should not reclassify'); } });
   } finally {
-    await pool.query('DELETE FROM outbox_events WHERE idempotency_key=$1', [`report-classified:${reportId}`]);
+    await pool.query(`DELETE FROM outbox_events WHERE payload->>'incidentId'=$1`, [incidentId]);
     await pool.query('DELETE FROM incidents WHERE id=$1', [incidentId]);
     await pool.end();
   }

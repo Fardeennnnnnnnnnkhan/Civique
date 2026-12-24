@@ -109,7 +109,10 @@ async function poll(): Promise<void> {
        WHERE status='CITIZEN_CONFIRMATION' AND citizen_confirmation_deadline <= NOW()
        ON CONFLICT (incident_id,type) DO NOTHING`,
     );
-    await processOneOutboxEvent(pool);
+    // Jobs do not depend on the outbox, so they continue even when it cannot be read.
+    await processOneOutboxEvent(pool).catch((error) => {
+      logEvent({ module: 'outbox', operation: 'poll', status: 'ERROR', errorType: safeErrorType(error) });
+    });
     const job = await claimJob(pool, workerId, config.leaseMs);
     if (job) {
       activeJob = runClaimedJob(job);
