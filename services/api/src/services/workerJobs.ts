@@ -19,7 +19,7 @@ const firstReport = { orderBy: { createdAt: 'asc' as const }, take: 1, select: {
 export async function openJobs(workerId: string) {
   const orders = await prisma.workOrder.findMany({
     where: { workerId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } },
-    include: { incident: { select: { ...place, priority: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, assignedTo: true, reports: firstReport, assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } }, timelineEvents: { ...sentBack, take: 1 } } } },
+    include: { incident: { select: { ...place, priority: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, deadlinePausedAt: true, assignedTo: true, reports: firstReport, assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } }, timelineEvents: { ...sentBack, take: 1 } } } },
     orderBy: { assignedAt: 'desc' }, take: 100,
   });
   return Promise.all(orders.map(async ({ incident, ...order }) => {

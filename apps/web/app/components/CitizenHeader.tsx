@@ -80,7 +80,7 @@ export default function CitizenHeader() {
       <div className="flex items-center gap-3">
         {user ? (
           <div className="flex items-center gap-3">
-            {user.id && <NotificationBell userId={user.id} />}
+            {user.id && <NotificationBell userId={user.id} role="CITIZEN" />}
             <div className="relative">
               <button
                 type="button"

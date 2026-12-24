@@ -6,6 +6,7 @@ import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middlewar
 import { assertTriageAccess, loadPolicyActor } from '../services/policies';
 import { emitLifecycle } from '../services/workflowEvents';
 import { previewRouting, recordRoutingDecision } from '../services/routing';
+import { MAY_PAUSE, pauseClock, resumeClock, setClock } from '../services/deadlines';
 import { persistIncidentPriority } from '../services/priorityEngine';
 import { finishBy, holdEnded, tellPreviousWorker } from '../services/fieldJob';
 import { broadcastIncident } from '../utils/socket';
@@ -35,7 +36,7 @@ router.post('/:id/acknowledge', authenticateJWT, async (req: AuthenticatedReques
       if (incident.status !== IncidentStatus.OPEN) throw Object.assign(new Error('Only an OPEN incident can be acknowledged'), { code: 'INVALID_STATE' });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { status: IncidentStatus.ACKNOWLEDGED } });
       await logIncidentChange(tx, incident.id, 'INCIDENT_ACKNOWLEDGED', actor.id, { previousStatus: incident.status, newStatus: 'ACKNOWLEDGED' });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'INCIDENT_ACKNOWLEDGED', state: IncidentStatus.ACKNOWLEDGED, actorRole: actor.role, actorLabel: 'Ward officer', correlationId: `acknowledge:${incident.id}` });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'INCIDENT_ACKNOWLEDGED', state: IncidentStatus.ACKNOWLEDGED, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', correlationId: `acknowledge:${incident.id}` });
       await persistIncidentPriority(tx, incident.id);
       return tx.incident.findUniqueOrThrow({ where: { id: updated.id } });
     }, { maxWait: 15000, timeout: 30000 });
@@ -58,7 +59,7 @@ router.post('/:id/confirm-classification', authenticateJWT, async (req: Authenti
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { category, status: IncidentStatus.OPEN } });
       await tx.report.updateMany({ where: { incidentId: incident.id }, data: { categoryConfirmed: category } });
       await logIncidentChange(tx, incident.id, 'CLASSIFICATION_CONFIRMED', actor.id, { previousCategory: incident.category, category, reason });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'CLASSIFICATION_ACCEPTED', state: IncidentStatus.OPEN, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { category, override: incident.category !== category, reason }, correlationId: `classification-confirmed:${incident.id}:${category}` });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'CLASSIFICATION_ACCEPTED', state: IncidentStatus.OPEN, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { category, override: incident.category !== category, reason }, correlationId: `classification-confirmed:${incident.id}:${category}` });
       // Another type usually belongs to another department. A department an official chose by hand stays.
       if (incident.category !== category || !incident.departmentId) {
         const before = await previewRouting(tx, { category: incident.category, cityId: incident.cityId, wardId: incident.wardId });
@@ -66,8 +67,9 @@ router.post('/:id/confirm-classification', authenticateJWT, async (req: Authenti
           const decision = await recordRoutingDecision(tx, { incidentId: incident.id, category, cityId: incident.cityId, wardId: incident.wardId, previousDepartmentId: incident.departmentId });
           if (decision.department && decision.department.id !== incident.departmentId) {
             await tx.incident.update({ where: { id: incident.id }, data: { departmentId: decision.department.id } });
+            await setClock(tx, { ...incident, departmentId: decision.department.id }, { start: incident.createdAt });
             await logIncidentChange(tx, incident.id, 'DEPARTMENT_ROUTED', actor.id, { previousDepartmentId: incident.departmentId, departmentId: decision.department.id, manual: false, reason: decision.reason });
-            await emitLifecycle(tx, { incidentId: incident.id, eventType: 'DEPARTMENT_ROUTED', state: updated.status, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { departmentId: decision.department.id, departmentName: decision.department.name, byRule: true }, correlationId: `route:${incident.id}:${decision.department.id}:${Date.now()}` });
+            await emitLifecycle(tx, { incidentId: incident.id, eventType: 'DEPARTMENT_ROUTED', state: updated.status, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { departmentId: decision.department.id, departmentName: decision.department.name, byRule: true }, correlationId: `route:${incident.id}:${decision.department.id}:${Date.now()}` });
           }
         }
       }
@@ -96,10 +98,11 @@ router.post('/:id/route', authenticateJWT, async (req: AuthenticatedRequest, res
       if (!selectedDepartmentId) throw Object.assign(new Error('No deterministic route exists; select a department and provide a reason'), { code: 'INVALID_STATE' });
       if (departmentId && reason.length < 5) throw Object.assign(new Error('Write a reason of at least 5 characters for another department.'), { code: 'INVALID_STATE' });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { departmentId: selectedDepartmentId } });
+      if (selectedDepartmentId !== incident.departmentId) await setClock(tx, updated, { start: incident.createdAt });
       if (departmentId) await tx.$executeRaw`INSERT INTO routing_decisions (incident_id,category_key,department_id,previous_department_id,reason,fallback_used,actor_id) VALUES (${incident.id}::uuid,${incident.category},${departmentId}::uuid,${incident.departmentId}::uuid,${reason},true,${actor.id}::uuid)`;
       const department = await tx.department.findUniqueOrThrow({ where: { id: selectedDepartmentId }, select: { name: true } });
       await logIncidentChange(tx, incident.id, 'DEPARTMENT_ROUTED', actor.id, { previousDepartmentId: incident.departmentId, departmentId: selectedDepartmentId, manual: Boolean(departmentId), reason: reason || decision.reason });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'DEPARTMENT_ROUTED', state: updated.status, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { departmentId: selectedDepartmentId, departmentName: department.name, ...(reason ? { reason } : { byRule: true }) }, correlationId: `route:${incident.id}:${selectedDepartmentId}:${Date.now()}` });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'DEPARTMENT_ROUTED', state: updated.status, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { departmentId: selectedDepartmentId, departmentName: department.name, ...(reason ? { reason } : { byRule: true }) }, correlationId: `route:${incident.id}:${selectedDepartmentId}:${Date.now()}` });
       return updated;
     }, { maxWait: 15000, timeout: 30000 });
     live(result);
@@ -141,7 +144,7 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
         await tx.workOrder.update({ where: { id: order.id }, data: { ...holdEnded(order), ...(dueAt ? { dueAt } : {}) } });
         await tx.assignmentHistory.create({ data: { incidentId: incident.id, workerId: worker.id, departmentId, action: 'PLAN_CHANGED', reason } });
         await logIncidentChange(tx, incident.id, 'WORK_PLAN_CHANGED', actor.id, { workerId: worker.id, previousDueAt: order.dueAt, dueAt: dueAt ?? order.dueAt, endedHold: Boolean(order.heldAt), reason });
-        await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORK_PLAN_CHANGED', state: now.status, actorRole: actor.role, actorLabel: 'Official', visibility: 'OFFICIAL', metadata: { workerId: worker.id, dueAt: (dueAt ?? order.dueAt)?.toISOString() ?? null, reason }, correlationId });
+        await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORK_PLAN_CHANGED', state: now.status, actorId: actor.id, actorRole: actor.role, actorLabel: 'Official', visibility: 'OFFICIAL', metadata: { workerId: worker.id, dueAt: (dueAt ?? order.dueAt)?.toISOString() ?? null, reason }, correlationId });
         return now;
       }
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { assignedTo: worker.id, workerRef: worker.id, assignedBy: actor.id, assignedAt: new Date(), startedAt: null, departmentId, status: IncidentStatus.ASSIGNED } });
@@ -149,13 +152,31 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
       await tx.workOrder.upsert({ where: { incidentId: incident.id }, update: { ...job, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { ...job, incidentId: incident.id } });
       await tx.assignmentHistory.create({ data: { incidentId: incident.id, workerId: worker.id, departmentId, action: 'WORKER_ASSIGNED', reason } });
       await logIncidentChange(tx, incident.id, 'WORKER_ASSIGNED', actor.id, { previousStatus: now.status, newStatus: IncidentStatus.ASSIGNED, previousWorkerId: now.assignedTo, workerId: worker.id, departmentId, dueAt, reason });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORKER_ASSIGNED', state: IncidentStatus.ASSIGNED, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { workerId: worker.id, departmentId, dueAt: dueAt?.toISOString() ?? null, reason }, correlationId });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'WORKER_ASSIGNED', state: IncidentStatus.ASSIGNED, actorId: actor.id, actorRole: actor.role, actorLabel: 'Ward officer', metadata: { workerId: worker.id, departmentId, dueAt: dueAt?.toISOString() ?? null, reason }, correlationId });
       if (active && now.assignedTo && now.assignedTo !== worker.id) await tellPreviousWorker(tx, incident, now.assignedTo, idempotencyKey);
       return updated;
     }, { maxWait: 15000, timeout: 30000 });
     live(result);
     res.json({ success: true, data: { incident: result } });
   } catch (error: any) { res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
+});
+
+/** Stops the clock of a problem until a day, or starts it again. A ward officer may not do this. */
+router.post('/:id/deadline/:command(pause|resume)', authenticateJWT, requireRole(MAY_PAUSE), async (req: AuthenticatedRequest, res: Response) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+  const pause = req.params.command === 'pause';
+  const day = pause ? finishBy(req.body?.until) : null;
+  if (pause && reason.length < 5) return res.status(400).json({ success: false, error: { code: 'REASON_REQUIRED', message: 'Write why it has to wait, in at least 5 characters.' } });
+  // The clock starts again in the morning of that day, so today would not pause anything.
+  const until = day ? new Date(day.getTime() - 86_399_000) : null;
+  if (pause && (!until || until <= new Date())) return res.status(400).json({ success: false, error: { code: 'INVALID_DATE', message: 'Choose a day from tomorrow to a year ahead.' } });
+  try {
+    if (!uuid.test(req.params.id)) throw Object.assign(new Error('Incident not found'), { code: 'NOT_FOUND' });
+    const actor = await loadPolicyActor(prisma, req.user!.id);
+    const incident = pause ? await pauseClock(actor, req.params.id, reason, until!) : await resumeClock(actor, req.params.id);
+    live(incident);
+    return res.json({ success: true, data: { incidentId: incident.id, slaDeadline: incident.slaDeadline, deadlinePausedAt: incident.deadlinePausedAt } });
+  } catch (error: any) { return res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
 });
 
 /** A job waits, with the reason, or goes on. The field worker who has it or an official in charge may say so. The deadline keeps running. */
@@ -184,7 +205,7 @@ router.post('/:id/:command(hold|resume)', authenticateJWT, requireRole([UserRole
       const eventType = hold ? 'WORK_ON_HOLD' : 'WORK_RESUMED';
       const workOrder = await tx.workOrder.update({ where: { id: order.id }, data: hold ? { heldAt: new Date(), holdReason: reason, heldByRole: actor.role } : holdEnded(order) });
       await logIncidentChange(tx, incident.id, eventType, actor.id, { workerId: order.workerId, ...(reason ? { reason } : {}), ...(hold ? {} : { heldSeconds: workOrder.heldSeconds }) });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType, state: incident.status, actorRole: actor.role, actorLabel: actor.role === UserRole.FIELD_WORKER ? 'Assigned field worker' : 'Official', visibility: 'OFFICIAL', metadata: { ...(reason ? { reason } : {}) }, correlationId });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType, state: incident.status, actorId: actor.id, actorRole: actor.role, actorLabel: actor.role === UserRole.FIELD_WORKER ? 'Assigned field worker' : 'Official', visibility: 'OFFICIAL', metadata: { ...(reason ? { reason } : {}) }, correlationId });
       return { incidentId: incident.id, heldAt: workOrder.heldAt, holdReason: workOrder.holdReason, heldSeconds: workOrder.heldSeconds };
     }, { maxWait: 15000, timeout: 30000 });
     return res.json({ success: true, data: result });
@@ -243,7 +264,7 @@ router.post('/:id/verification-review', authenticateJWT, requireRole([UserRole.W
       await tx.resolutionSubmission.update({ where: { id: submission.id }, data: { verificationStatus: outcome === 'APPROVE' ? 'VERIFIED_BY_OFFICIAL' : 'REJECTED_BY_OFFICIAL', verificationResult: { ...(submission.verificationResult as Prisma.JsonObject | null), manual: true, outcome, reason, reviewedBy: actor.id }, verifiedAt: new Date() } });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { status, citizenConfirmationDeadline: outcome === 'APPROVE' ? new Date(Date.now() + 48 * 3600000) : null } });
       await logIncidentChange(tx, incident.id, outcome === 'APPROVE' ? 'RESOLUTION_OFFICIALLY_VERIFIED' : 'RESOLUTION_OFFICIALLY_REJECTED', actor.id, { submissionId: submission.id, reason, newStatus: status });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: outcome === 'APPROVE' ? 'AWAITING_CITIZEN_CONFIRMATION' : 'INCIDENT_REOPENED', state: status, actorRole: actor.role, actorLabel: 'Authorized verification reviewer', metadata: { submissionId: submission.id, reason }, correlationId: 'official-verification:' + submission.id + ':' + outcome });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: outcome === 'APPROVE' ? 'AWAITING_CITIZEN_CONFIRMATION' : 'INCIDENT_REOPENED', state: status, actorId: actor.id, actorRole: actor.role, actorLabel: 'Authorized verification reviewer', metadata: { submissionId: submission.id, reason }, correlationId: 'official-verification:' + submission.id + ':' + outcome });
       return updated;
     });
     live(result);
@@ -265,7 +286,7 @@ router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.
       if (!canAdministrativeClose({ status: incident.status, confirmationDeadline: incident.citizenConfirmationDeadline, verificationStatus: incident.resolutionSubmissions[0]?.verificationStatus })) throw Object.assign(new Error('Citizen confirmation window is still open or verified evidence is missing'), { code: 'INVALID_STATE' });
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { status: IncidentStatus.RESOLVED, resolvedAt: new Date(), citizenConfirmationDeadline: null } });
       await logIncidentChange(tx, incident.id, 'ADMINISTRATIVE_CLOSURE', actor.id, { reason, appealWindowDays: 7 });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'CITIZEN_CONFIRMED', state: IncidentStatus.RESOLVED, actorRole: actor.role, actorLabel: 'Authorized administrative closure', metadata: { reason, administrative: true }, correlationId: 'administrative-close:' + incident.id });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType: 'CITIZEN_CONFIRMED', state: IncidentStatus.RESOLVED, actorId: actor.id, actorRole: actor.role, actorLabel: 'Authorized administrative closure', metadata: { reason, administrative: true }, correlationId: 'administrative-close:' + incident.id });
       return updated;
     });
     live(result);

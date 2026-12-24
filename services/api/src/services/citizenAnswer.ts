@@ -5,6 +5,7 @@ import { prisma } from '../db';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
 import { logIncidentChange } from '../utils/audit';
 import { createSignedMediaUrl, supabase } from '../utils/supabase';
+import { setClock } from './deadlines';
 import { isWithinAppealWindow } from './resolutionVerificationPolicy';
 import { emitLifecycle } from './workflowEvents';
 
@@ -60,6 +61,7 @@ export async function saveAnswer({ who, incidentId, kind, category, words, photo
         if (!isWithinAppealWindow(incident.resolvedAt)) throw fail('APPEAL_WINDOW_EXPIRED', 'The 7 days to open it again are over. Please send a new report.');
         const [appeal] = await tx.$queryRaw<Array<{ id: string }>>`INSERT INTO resolution_appeals (incident_id,citizen_id,report_id,reason,category,photo_path,idempotency_key) VALUES (${incidentId}::uuid,${accountId}::uuid,${reportId}::uuid,${words},${category},${photoPath},${key}) RETURNING id`;
         const saved = await change(IncidentStatus.REOPENED), { status } = saved;
+        await setClock(tx, saved, { start: new Date(), newRound: true });
         await logIncidentChange(tx, incidentId, 'RESOLUTION_APPEALED', actor, { reason: words, category, appealId: appeal.id, newStatus: status });
         await emitLifecycle(tx, { incidentId, eventType: 'INCIDENT_REOPENED', state: status, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen appeal', metadata: { notes: words, category, appealId: appeal.id }, correlationId: `appeal:${appeal.id}` });
         used = true;
@@ -68,6 +70,8 @@ export async function saveAnswer({ who, incidentId, kind, category, words, photo
       if (incident.status !== IncidentStatus.CITIZEN_CONFIRMATION) throw fail('INVALID_STATE', 'Someone has already answered, or the repair is not ready to be answered.');
       await tx.$executeRaw`INSERT INTO resolution_decisions (incident_id,citizen_id,report_id,action,notes,category,photo_path,idempotency_key) VALUES (${incidentId}::uuid,${accountId}::uuid,${reportId}::uuid,${kind}::"ResolutionDecisionAction",${words || null},${category},${photoPath},${key})`;
       const saved = await change(kind === 'CONFIRM' ? IncidentStatus.RESOLVED : IncidentStatus.REOPENED), { status } = saved;
+      // The earlier deadline belonged to the earlier repair.
+      if (kind === 'DISPUTE') await setClock(tx, saved, { start: new Date(), newRound: true });
       const eventType = kind === 'CONFIRM' ? 'CITIZEN_CONFIRMED' : 'CITIZEN_DISPUTED';
       await logIncidentChange(tx, incidentId, eventType, actor, { notes: words, category, newStatus: status });
       await emitLifecycle(tx, { incidentId, eventType, state: status, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen', metadata: { notes: words, category }, correlationId: `citizen-decision:${key}` });

@@ -66,7 +66,7 @@ function Details({ account, onSaved }: Part) {
   const save = async () => {
     setBusy(true);
     try {
-      onSaved((await change({ displayName: name })).account);
+      onSaved((await change({ displayName: name, locale: toLocale(language) })).account);
       if (language !== locale) { saveLocale(toLocale(language)); router.refresh(); }
       showToast(t('saved'));
     } catch { showToast(t('failed'), 'danger'); } finally { setBusy(false); }

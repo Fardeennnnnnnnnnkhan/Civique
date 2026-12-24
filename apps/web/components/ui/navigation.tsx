@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -34,8 +34,14 @@ export function Breadcrumb({ items }: { items: Array<{ label: string; href?: str
 
 /** Parts of one record, or saved views of one list. */
 export function Tabs({ label, items, value, onChange }: { label: string; items: Array<{ id: string; label: string; count?: number }>; value: string; onChange: (id: string) => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  /* On a phone the row scrolls. The chosen tab is always in sight. */
+  useEffect(() => {
+    const row = bar.current, tab = row?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (row && tab) row.scrollLeft = Math.max(0, tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2);
+  }, [value]);
   return (
-    <div className="cq-ui cq-tabs" role="tablist" aria-label={label} onKeyDown={(event) => {
+    <div ref={bar} className="cq-ui cq-tabs" role="tablist" aria-label={label} onKeyDown={(event) => {
       const at = items.findIndex((item) => item.id === value);
       const next = ({ ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1 } as Record<string, number>)[event.key];
       if (next === undefined) return;

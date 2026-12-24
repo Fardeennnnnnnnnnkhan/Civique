@@ -83,6 +83,7 @@ export function ReportView({ report, back, aside, onChanged }: { report: ReportP
         {stage === 'rejected' && <div className="cq-row mt-1.5"><ButtonLink href="/report">{t('newReport')}</ButtonLink></div>}
       </div>
       {stage === 'rejected' && <Alert tone="neutral" title={t('whyClosed')}>{report.closedReason ? `“${report.closedReason}”` : t('noReason')}</Alert>}
+      {report.pausedUntil && <Alert tone="neutral" title={t('pausedTitle', { date: shortDate(report.pausedUntil, locale) })}>{t('pausedText')}</Alert>}
       {late && targetDate && <Alert tone="warning" title={t('lateTitle', { date: shortDate(targetDate, locale) })}>{t('lateText')}</Alert>}
       {report.yourAnswer && <Card title={answer('yours')}><div className="cq-stack" data-gap="2">{report.yourAnswer.category && <p className="cq-strong">{answer(`wrong.${report.yourAnswer.category as 'CAME_BACK'}`)}</p>}<p className="break-words">“{report.yourAnswer.words}”</p></div></Card>}
       <AfterClosing report={report} onAppeal={() => setAnswering('appeal')} />

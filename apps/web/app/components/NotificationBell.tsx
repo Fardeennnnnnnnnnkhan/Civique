@@ -4,20 +4,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { FiBell } from 'react-icons/fi';
-import { Button, EmptyState, ErrorState, IconButton, Popover, SkeletonList, showToast } from '@/components/ui';
+import { Button, ButtonLink, EmptyState, ErrorState, IconButton, Popover, SkeletonList, showToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import { useNow } from '@/lib/incidents';
+import { useNoticeText } from '@/lib/notices';
+import type { Notice } from '@/lib/notices';
 import { socket } from '../utils/socket';
 
-type Notification = { id: string; title: string; message: string; link?: string | null; read: boolean; createdAt: string };
-type Page = { notifications?: Notification[]; unreadCount?: number; pagination?: { hasMore?: boolean; nextCursor?: string | null } };
+type Page = { notifications?: Notice[]; unreadCount?: number; pagination?: { hasMore?: boolean; nextCursor?: string | null } };
 
-export default function NotificationBell({ userId }: { userId: string }) {
+export default function NotificationBell({ userId, role }: { userId: string; role: string }) {
+  const words = useNoticeText(role);
   const t = useTranslations('notifications');
   const format = useFormatter();
   const router = useRouter();
   const now = useNow();
-  const [items, setItems] = useState<Notification[]>([]);
+  const [items, setItems] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -37,20 +39,21 @@ export default function NotificationBell({ userId }: { userId: string }) {
   useEffect(() => {
     void load();
     // The live message only announces it. The list has the date and the link.
-    const receive = (item: Pick<Notification, 'title' | 'message'>) => {
+    const receive = (item: Pick<Notice, 'type' | 'title' | 'message' | 'data'> & { category?: string; trackingId?: string }) => {
       void load();
-      showToast(<><p>{item.title}</p><p className="cq-small cq-muted">{item.message}</p></>);
+      const { title, detail } = words({ ...item, incident: item.category && item.trackingId ? { category: item.category, publicTrackingId: item.trackingId } : null });
+      showToast(<><p>{title}</p><p className="cq-small cq-muted">{detail}</p></>);
     };
     socket.connect();
     socket.on('notification:received', receive);
     return () => { socket.off('notification:received', receive); socket.disconnect(); };
-  }, [userId, load]);
+  }, [userId, load, words]);
 
   const markAll = () => apiFetch('/notifications/read-all', { method: 'POST', body: '{}' })
     .then(() => { setItems((before) => before.map((item) => ({ ...item, read: true }))); setUnread(0); })
     .catch(() => setState('error'));
 
-  const choose = (item: Notification) => {
+  const choose = (item: Notice) => {
     setOpen(false);
     if (!item.read) {
       // Opening the record matters more than the read mark; a failed mark stays unread and can be retried.
@@ -66,8 +69,9 @@ export default function NotificationBell({ userId }: { userId: string }) {
       <div className="cq-row px-4 pt-3.5 pb-1.5" data-between><strong>{t('title')}</strong>{unread > 0 && <Button type="button" size="sm" variant="ghost" onClick={markAll}>{t('markAll')}</Button>}</div>
       {state === 'loading' ? <SkeletonList rows={3} /> : state === 'error' && !items.length ? <ErrorState onRetry={() => load()} />
         : !items.length ? <EmptyState icon={FiBell} title={t('empty')}>{t('emptyText')}</EmptyState>
-        : <div className="max-h-96 overflow-y-auto"><ul className="cq-list">{items.map((item) => <li key={item.id}><button type="button" className="cq-listrow px-4 py-3" onClick={() => choose(item)}><span className="cq-grow"><span className="cq-strong block">{item.title}</span><span className="cq-small block">{item.message}</span><span className="cq-small cq-muted">{format.relativeTime(new Date(item.createdAt), now)}</span></span>{!item.read && <i className="size-2.25 shrink-0 rounded-full bg-highlight"><span className="cq-sr">{t('unread')}</span></i>}</button></li>)}</ul>
+        : <div className="max-h-96 overflow-y-auto"><ul className="cq-list">{items.map((item) => { const { title, detail } = words(item); return <li key={item.id}><button type="button" className="cq-listrow px-4 py-3" onClick={() => choose(item)}><span className="cq-grow"><span className={item.read ? 'block' : 'cq-cardtitle block'}>{title}{!item.read && <span className="sr-only"> ({t('unread')})</span>}</span><span className="cq-small cq-muted">{detail}</span></span><time className="cq-small cq-muted" dateTime={item.createdAt}>{format.relativeTime(new Date(item.createdAt), now)}</time></button></li>; })}</ul>
           {cursor && <div className="p-2 text-center"><Button type="button" size="sm" variant="ghost" onClick={() => load(cursor)}>{t('older')}</Button></div>}</div>}
+      <div className="p-2 text-center"><ButtonLink href="/notifications" size="sm" variant="ghost" onClick={() => setOpen(false)}>{t('seeAll')}</ButtonLink></div>
     </Popover>
   );
 }

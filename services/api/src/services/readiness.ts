@@ -16,6 +16,8 @@ export const REQUIRED_COLUMNS = [
   'work_orders.held_at',
   'resolution_submissions.place_check',
   'resolution_decisions.category',
+  'incidents.deadline_paused_at',
+  'notifications.data',
 ] as const;
 
 export const REQUIRED_TABLES = [

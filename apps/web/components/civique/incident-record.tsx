@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { FiArrowUpCircle, FiCalendar, FiCamera, FiCheck, FiCheckCircle, FiCopy, FiCornerUpRight, FiDownload, FiInbox, FiInfo, FiMoreHorizontal, FiPause, FiPlay, FiRotateCcw, FiSearch, FiSlash, FiTag, FiTool, FiTrendingUp, FiUserCheck } from 'react-icons/fi';
+import { FiArrowUpCircle, FiCalendar, FiCamera, FiCheck, FiCheckCircle, FiClock, FiCopy, FiCornerUpRight, FiDownload, FiInbox, FiInfo, FiMoreHorizontal, FiPause, FiPlay, FiRotateCcw, FiSearch, FiSlash, FiTag, FiTool, FiTrendingUp, FiUserCheck } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
 import type { ShellUser } from '@/app/components/Shell';
 import { Alert, Badge, Button, ButtonLink, Card, DropdownMenu, EmptyState, IconButton, PageHeader, PriorityBadge, StatusBadge, Tabs, Timeline, showToast } from '@/components/ui';
@@ -15,6 +15,7 @@ import { shortDate, shortDateTime } from '@/lib/locale';
 import { CitizenPhoto, Deadline, PhotoAdvice } from './incident-parts';
 import { JobSheet, PrioritySheet, RouteSheet, TypeSheet } from './incident-sheets';
 import { PairMap } from './pair-map';
+import { PauseSheet, resumeDeadline } from './pause-sheet';
 import { ReasonDialog } from './reason-dialog';
 
 const READS_AUDIT = ['COMMISSIONER', 'CITY_ADMIN', 'SUPER_ADMIN'];
@@ -25,10 +26,11 @@ const written = (event?: TimelineEvent) => { const text = event?.metadata?.notes
 export function IncidentRecordView({ row, user, stale, onChanged }: { row: IncidentRecord; user: ShellUser; stale: boolean; onChanged: () => Promise<void> }) {
   const t = useTranslations('record');
   const incidents = useTranslations('incidents');
+  const deadlines = useTranslations('deadlines');
   const label = useCategoryLabel();
   const locale = useLocale();
   const now = useNow();
-  const [open, setOpen] = useState<Decision | ''>('');
+  const [open, setOpen] = useState<Decision | 'pause' | ''>('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   // One key per opened page, so rejecting twice cannot run twice.
@@ -86,6 +88,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
           ] : []),
           ...(row.mayDecide && holding ? [state === 'hold' ? { icon: FiPlay, label: t('resume'), onSelect: () => run('resume') } : { icon: FiPause, label: t('hold'), onSelect: () => setOpen('hold') }] : []),
           ...(row.mayDecide && !isClosed(row) ? ['-' as const, { icon: FiSlash, label: incidents('reject'), destructive: true, disabled: !may('reject'), onSelect: () => setOpen('reject') }, '-' as const] : []),
+          ...(row.mayPause && !isClosed(row) && state !== 'citizen' && state !== 'noAnswer' ? [row.deadlinePause ? { icon: FiPlay, label: deadlines('resume'), onSelect: () => void resumeDeadline(row.id, deadlines('resumedDone')).then(() => onChanged(), (error: Error) => setProblem(error.message)) } : { icon: FiClock, label: deadlines('pause'), disabled: !row.slaDeadline, onSelect: () => setOpen('pause') }] : []),
           { icon: FiCopy, label: incidents('copy'), onSelect: copy },
           { icon: FiRotateCcw, label: t('refresh'), onSelect: () => void onChanged() },
         ]} />
@@ -96,6 +99,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       </div>
       {problem && <Alert tone="danger">{problem}</Alert>}
       {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
+      {row.deadlinePause && <Alert tone="neutral" title={row.deadlinePause.until ? deadlines('pausedUntil', { date: shortDate(row.deadlinePause.until, locale) }) : deadlines('tab.paused')}>{row.deadlinePause.reason && `“${row.deadlinePause.reason}”`}</Alert>}
       {!row.mayDecide && !isClosed(row) && <Alert tone="neutral" title={t('notYours')}>{row.triageOwner?.email ? t('notYoursOwner', { name: personName(row.triageOwner.email) }) : t('notYoursText')}</Alert>}
       {state === 'duplicate' && <Alert tone="neutral" title={incidents('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{incidents('duplicateText')}</span><span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`}>{incidents('duplicateOpen')}</ButtonLink></span></span></Alert>}
       <RecordTabs row={row} state={state} audit={READS_AUDIT.includes(user.role)} />
@@ -104,6 +108,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       {open === 'route' && <RouteSheet {...common} />}
       {open === 'priority' && <PrioritySheet {...common} />}
       {open === 'job' && <JobSheet row={row} subject={title} onClose={() => setOpen('')} onDone={() => { setOpen(''); setProblem(''); void onChanged(); }} />}
+      {open === 'pause' && <PauseSheet id={row.id} subject={title} onClose={() => setOpen('')} onDone={() => { setOpen(''); void onChanged(); }} />}
       {open === 'hold' && <ReasonDialog title={t('holdTitle')} description={t('holdText')} label={t('holdWhy')} hint={t('kept')} placeholder={t('holdExample')} confirm={t('hold')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('hold', { reason }); done(t('held')); }} />}
       {open === 'reject' && <ReasonDialog destructive title={incidents('rejectTitle')} description={incidents('rejectText', { count: row.reportCount })} label={incidents('rejectLabel')} hint={incidents('rejectHint')} placeholder={incidents('rejectExample')} confirm={incidents('reject')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('transition', { to: 'REJECTED', reason, idempotencyKey: `reject:${key}` }); done(incidents('rejected')); }} />}
       {open === 'close' && <ReasonDialog title={incidents('closeTitle')} description={incidents('closeText')} label={incidents('closeLabel')} hint={incidents('keptHint')} confirm={incidents('closeConfirm')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('administrative-close', { reason }); done(incidents('closedUnanswered')); }} />}
@@ -211,9 +216,9 @@ function Work({ row }: { row: IncidentRecord }) {
 
 const EVENT_ICON: Record<string, IconType> = {
   REPORT_RECEIVED: FiInbox, WARD_OWNER_ASSIGNED: FiUserCheck, CLASSIFICATION_ACCEPTED: FiTag, INCIDENT_ACKNOWLEDGED: FiCheck, DEPARTMENT_ROUTED: FiCornerUpRight, WORKER_ASSIGNED: FiUserCheck, WORK_PLAN_CHANGED: FiCalendar, WORK_STARTED: FiPlay, WORK_ON_HOLD: FiPause, WORK_RESUMED: FiPlay,
-  RESOLUTION_SUBMITTED: FiCamera, AWAITING_CITIZEN_CONFIRMATION: FiCheck, CITIZEN_CONFIRMED: FiCheckCircle, CITIZEN_DISPUTED: FiRotateCcw, INCIDENT_REOPENED: FiRotateCcw, REPORT_CLOSED: FiSlash, REPORT_JOINED: FiCopy, REPORT_SEPARATED: FiCopy, PRIORITY_CHANGED: FiTrendingUp, PRIORITY_RETURNED: FiTrendingUp, SLA_ESCALATED: FiArrowUpCircle,
+  RESOLUTION_SUBMITTED: FiCamera, AWAITING_CITIZEN_CONFIRMATION: FiCheck, CITIZEN_CONFIRMED: FiCheckCircle, CITIZEN_DISPUTED: FiRotateCcw, INCIDENT_REOPENED: FiRotateCcw, REPORT_CLOSED: FiSlash, REPORT_JOINED: FiCopy, REPORT_SEPARATED: FiCopy, PRIORITY_CHANGED: FiTrendingUp, PRIORITY_RETURNED: FiTrendingUp, SLA_ESCALATED: FiArrowUpCircle, DEADLINE_WARNED: FiClock, DEADLINE_PASSED: FiArrowUpCircle, DEADLINE_LATE: FiArrowUpCircle, DEADLINE_VERY_LATE: FiArrowUpCircle, DEADLINE_PAUSED: FiPause, DEADLINE_RESUMED: FiPlay,
 };
-const EVENTS = ['REPORT_RECEIVED', 'WARD_OWNER_ASSIGNED', 'WARD_OWNER_UNASSIGNED', 'AI_REVIEW_REQUIRED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_PLAN_CHANGED', 'WORK_STARTED', 'WORK_ON_HOLD', 'WORK_RESUMED', 'RESOLUTION_SUBMITTED', 'VERIFICATION_REVIEW_REQUIRED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED', 'REPORT_JOINED', 'REPORT_SEPARATED', 'PRIORITY_CHANGED', 'PRIORITY_RETURNED', 'SLA_WARNING', 'SLA_ESCALATED'] as const;
+const EVENTS = ['REPORT_RECEIVED', 'WARD_OWNER_ASSIGNED', 'WARD_OWNER_UNASSIGNED', 'AI_REVIEW_REQUIRED', 'CLASSIFICATION_ACCEPTED', 'INCIDENT_ACKNOWLEDGED', 'DEPARTMENT_ROUTED', 'WORKER_ASSIGNED', 'WORK_PLAN_CHANGED', 'WORK_STARTED', 'WORK_ON_HOLD', 'WORK_RESUMED', 'RESOLUTION_SUBMITTED', 'VERIFICATION_REVIEW_REQUIRED', 'AWAITING_CITIZEN_CONFIRMATION', 'CITIZEN_CONFIRMED', 'CITIZEN_DISPUTED', 'INCIDENT_REOPENED', 'REPORT_CLOSED', 'REPORT_JOINED', 'REPORT_SEPARATED', 'PRIORITY_CHANGED', 'PRIORITY_RETURNED', 'SLA_WARNING', 'SLA_ESCALATED', 'DEADLINE_WARNED', 'DEADLINE_PASSED', 'DEADLINE_LATE', 'DEADLINE_VERY_LATE', 'DEADLINE_PAUSED', 'DEADLINE_RESUMED'] as const;
 type Integrity = { valid: boolean; checked: number };
 
 function History({ row, audit }: { row: IncidentRecord; audit: boolean }) {
@@ -238,7 +243,7 @@ function History({ row, audit }: { row: IncidentRecord; audit: boolean }) {
     const { metadata } = event;
     const about = [
       event.eventType === 'CLASSIFICATION_ACCEPTED' && metadata?.category && label(metadata.category), event.eventType === 'DEPARTMENT_ROUTED' && metadata?.departmentName,
-      event.workerEmail && personName(event.workerEmail), metadata?.dueAt && t('finishByDate', { date: shortDate(metadata.dueAt, locale) }), metadata?.level && priority(metadata.level as 'LOW'), metadata?.until && t('untilDate', { date: shortDate(metadata.until, locale) }),
+      event.workerEmail && personName(event.workerEmail), metadata?.toldRole && roles(metadata.toldRole as 'WARD_OFFICER'), !event.eventType.startsWith('DEADLINE_') && metadata?.dueAt && t('finishByDate', { date: shortDate(metadata.dueAt, locale) }), metadata?.level && priority(metadata.level as 'LOW'), metadata?.until && t('untilDate', { date: shortDate(metadata.until, locale) }),
     ].filter(Boolean).join(', ');
     const who = event.actorRole && !event.eventType.startsWith('WARD_OWNER_') ? event.actorRole === 'CITIZEN' ? t('citizen') : roles(event.actorRole as 'WARD_OFFICER') : t('system');
     const why = written(event);

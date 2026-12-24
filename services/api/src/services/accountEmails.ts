@@ -53,3 +53,6 @@ export async function officialArea(db: Db, user: { cityId?: string | null; zoneI
   ]);
   return [department?.name, ward?.name ?? zone?.name, city?.name].filter(Boolean).join(', ');
 }
+
+/** Without a mail service, production sends nothing. The settings and the choices page say so instead of pretending. */
+export const mailIsReady = (env: NodeJS.ProcessEnv = process.env) => (env.ACCOUNT_EMAIL_TRANSPORT === 'resend' ? Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) : env.NODE_ENV !== 'production');

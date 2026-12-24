@@ -15,6 +15,7 @@ import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
 import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { canTriage, loadPolicyActor } from '../services/policies';
 import { answerForStaff } from '../services/citizenAnswer';
+import { MAY_PAUSE, runDeadlines } from '../services/deadlines';
 import { previewRouting } from '../services/routing';
 import { checkPlace, happenedAt, heldSecondsUntil, holdEnded } from '../services/fieldJob';
 import { withoutReporter } from '../utils/reporterPrivacy';
@@ -641,6 +642,7 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
         resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true, latitude: true, longitude: true, placeCheck: true, siteSafe: true } },
         workOrder: { select: { status: true, assignedAt: true, startedAt: true, completedAt: true, dueAt: true, heldAt: true, holdReason: true, heldByRole: true, heldSeconds: true } },
         assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } },
+        slaState: { select: { pausedReason: true, resumeOn: true } },
       },
     });
 
@@ -663,7 +665,7 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
     const workerIds = [...new Set(timeline.flatMap((event) => { const id = (event.metadata as { workerId?: unknown } | null)?.workerId; return typeof id === 'string' ? [id] : []; }))];
     const workerNames = new Map((await prisma.user.findMany({ where: { id: { in: workerIds } }, select: { id: true, email: true } })).map((user) => [user.id, user.email]));
     const usual = scopedUser.role === UserRole.FIELD_WORKER ? null : (await previewRouting(prisma, incident)).department;
-    const { workOrder: order, assignmentHistory: [lastPlan], resolutionSubmissions, ...facts } = incident;
+    const { workOrder: order, assignmentHistory: [lastPlan], resolutionSubmissions, slaState, ...facts } = incident;
     const answer = await answerForStaff(incident.id);
     const submissions = resolutionSubmissions.map(({ latitude, longitude, ...submission }) => ({ ...submission, metersAway: latitude === null || longitude === null ? null : Math.round(duplicateDistanceMeters(incident, { latitude, longitude })) }));
     return res.json({
@@ -673,6 +675,8 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
         job: order ? { ...order, heldSeconds: heldSecondsUntil(order), note: lastPlan?.reason ?? null } : null,
         appealUntil: incident.status === IncidentStatus.RESOLVED && incident.resolvedAt ? new Date(incident.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,
         // Reading an incident and deciding about it are two rights: another officer of the ward may own it.
+        mayPause: MAY_PAUSE.includes(scopedUser.role) && canTriage(scopedUser, incident),
+        deadlinePause: slaState && incident.deadlinePausedAt ? { reason: slaState.pausedReason, until: slaState.resumeOn } : null,
         mayDecide: scopedUser.role !== UserRole.FIELD_WORKER && canTriage(scopedUser, incident), triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString(), workerEmail: workerNames.get((event.metadata as { workerId?: string } | null)?.workerId ?? '') ?? null })) } },
     });
   } catch (error: any) {
@@ -756,7 +760,7 @@ router.post('/:id/start', authenticateJWT, requireRole([
           startedAt,
         }
       );
-      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}:${workOrder.assignedAt.getTime()}` });
+      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorId: actor.id, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}:${workOrder.assignedAt.getTime()}` });
 
       return { incident: updatedIncident, changed: true };
     }, {
@@ -952,7 +956,7 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
           distanceMeters: place.meters,
         }
       );
-      await emitLifecycle(tx, { incidentId: id, eventType: 'RESOLUTION_SUBMITTED', state: IncidentStatus.AI_VERIFICATION, actorRole: actor.role, actorLabel: 'Assigned field worker', metadata: { submissionId: submission.id }, correlationId: `resolution-submitted:${submission.id}` });
+      await emitLifecycle(tx, { incidentId: id, eventType: 'RESOLUTION_SUBMITTED', state: IncidentStatus.AI_VERIFICATION, actorId: actor.id, actorRole: actor.role, actorLabel: 'Assigned field worker', metadata: { submissionId: submission.id }, correlationId: `resolution-submitted:${submission.id}` });
 
       return { incident: updatedIncident, submissionId: submission.id };
     }, {
@@ -1009,34 +1013,10 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
   }
 });
 
-/**
- * POST /api/v1/incidents/sla-scan
- * Triggers a manual synchronous scan for SLA breaches.
- */
-router.post('/sla-scan', authenticateJWT, requireRole([
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN,
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD
-]), async (req: Request, res: Response) => {
-  try {
-    const { runSlaScan } = require('../jobs/slaEscalation');
-    const stats = await runSlaScan();
-    return res.json({
-      success: true,
-      data: stats
-    });
-  } catch (error: any) {
-    console.error('Failed to trigger manual SLA scan:', error);
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while executing SLA scan.'
-      }
-    });
-  }
+/** Kept for old callers. The clocks are checked every minute anyway. */
+router.post('/sla-scan', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN]), async (_req: Request, res: Response) => {
+  try { return res.json({ success: true, data: await runDeadlines() }); }
+  catch (error) { console.error('Failed to check the deadlines:', error); return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to check the deadlines.' } }); }
 });
 
 export default router;

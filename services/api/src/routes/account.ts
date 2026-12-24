@@ -23,11 +23,13 @@ router.get('/', authenticateJWT, async (req: AuthenticatedRequest, res, next) =>
 });
 
 router.patch('/', authenticateJWT, async (req: AuthenticatedRequest, res, next) => {
-  const parsed = z.object({ displayName: z.string().trim().max(120).optional(), emailProgress: z.boolean().optional(), emailAction: z.boolean().optional() }).strict().safeParse(req.body);
+  const parsed = z.object({ displayName: z.string().trim().max(120).optional(), emailProgress: z.boolean().optional(), emailAction: z.boolean().optional(), locale: z.enum(['en', 'hi']).optional() }).strict().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, 'VALIDATION_ERROR', 'Check the details and try again.');
   try {
     const userId = req.user!.id;
-    const { displayName, ...mail } = parsed.data;
+    const { displayName, locale, ...mail } = parsed.data;
+    // The language of emails and notices follows the last choice in the app.
+    if (locale) await prisma.user.update({ where: { id: userId }, data: { locale } });
     if (displayName !== undefined) await prisma.user.update({ where: { id: userId }, data: { displayName: displayName || null } });
     if (Object.keys(mail).length) await prisma.notificationPreference.upsert({ where: { userId }, update: mail, create: { userId, ...mail } });
     return res.json({ success: true, data: { account: await settings(userId) } });

@@ -8,9 +8,10 @@ import type { QueueIncident } from '@/lib/incidents';
 import type { Analysis, SentReport } from '@/lib/incident-record';
 import { shortDateTime } from '@/lib/locale';
 
-export function Deadline({ row, now }: { row: Pick<QueueIncident, 'status' | 'slaDeadline'>; now: number }) {
+export function Deadline({ row, now }: { row: Pick<QueueIncident, 'status' | 'slaDeadline' | 'deadlinePausedAt'>; now: number }) {
   const t = useTranslations('sla');
   const minutes = minutesLeft(row, now);
+  if (row.deadlinePausedAt) return <SlaClock paused />;
   return minutes === null ? <span className="cq-small cq-muted">{t('none')}</span> : <SlaClock minutes={minutes} />;
 }
 

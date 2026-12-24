@@ -207,6 +207,8 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
         contactEmail: reporter ? undefined : draft.email.trim(), duplicateIncidentId: draft.joined?.id, followUpAnswers: answers.length ? JSON.stringify(answers) : undefined, consentVersion: 'civique-report-consent-v1',
       };
       for (const [name, value] of Object.entries(fields)) if (value) form.set(name, value);
+      // Emails about this report come in the same language.
+      form.set('language', locale);
       form.set('image', draft.photo!, 'photo.jpg');
       const receipt = await apiUploadWithProgress<Receipt>(`/reports${reporter ? '?as=account' : ''}`, form, { 'Idempotency-Key': draft.key }, setSending);
       saveReceipt(receipt);

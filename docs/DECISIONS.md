@@ -2,6 +2,34 @@
 
 ---
 
+## ADR-025: One Clock per Problem, and Telling Someone Never Takes the Job Away
+
+### Date
+2026-12-24
+
+### Decision
+- A problem has one deadline: the hours of the responsible department, counted from the first report around the clock, without Sundays and holidays. Critical problems do not rest. It is set again when the department changes, and starts anew when people say a repair is not good.
+- The ward officer and field worker are warned before the deadline. Then the department head is told, the zonal officer when it is 24 hours late, and the commissioner at 48 hours. Each step is told once per round. A missing role is skipped upwards. The status and the field worker do not change.
+- A department head or someone above can pause a deadline until a day, with a reason. A paused problem is late nowhere. Citizens learn that it waits, not why. The clock starts again by itself.
+- Which event is told to whom, by which way and in which words is defined once, in `@civique/notices`. Nobody is told about their own step. People choose per kind; a deadline always arrives in the app.
+- Notices and emails are written in the language the person last chose, guests in the language of their report.
+- A short email on working mornings says what waits.
+
+### Reason
+Two clocks ran beside each other: one in the incident and one in working hours of a policy. After the last step the job was handed to the commissioner. Any department head could restart the deadline of any other area.
+
+### Alternatives Considered
+- Office hours only: rejected, because citizens read "48 hours" as two days.
+- Moving the loop to the worker: later. It runs in the API, is safe with several servers, and leaves a sign of life for the system page.
+
+### Consequences
+- Migration `20261228090000_deadlines_and_notices` must be applied; it only adds. Deadlines that exist keep their time.
+- `/sla/:id/pause` and `/resume` answer 410. Use `/incidents/:id/deadline/pause` and `/resume`.
+- When this starts for the first time, everyone is told about what is already late.
+- `ESCALATED` is only reached when an official does it by hand.
+
+---
+
 ## ADR-024: The AI Never Sends a Repair Back, and Guests Answer Too
 
 ### Date

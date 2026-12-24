@@ -2,6 +2,7 @@ import { IncidentStatus, Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { CLOSED_STATUSES } from '../utils/duplicate';
 import { incidentScope } from '../utils/scope';
+import { CLOCK_RUNS } from './deadlines';
 import type { ScopedUser } from '../utils/scope';
 
 /** Work counts as "at risk" from four hours before its deadline until it is closed. */
@@ -27,7 +28,7 @@ export function viewFilter(view: QueueView, now = new Date()): Prisma.IncidentWh
     all: open,
     triage: { status: { in: ['REPORTED', 'AI_REVIEW', 'OPEN'] } },
     unassigned: { ...open, assignedTo: null },
-    risk: { ...open, slaDeadline: { lte: new Date(now.getTime() + RISK_HOURS * 3_600_000) } },
+    risk: { status: { in: CLOCK_RUNS }, slaDeadline: { lte: new Date(now.getTime() + RISK_HOURS * 3_600_000) } },
     verify: { status: { in: ['RESOLUTION_SUBMITTED', 'AI_VERIFICATION'] } },
     closed: { status: { in: CLOSED_STATUSES } },
   } satisfies Record<QueueView, Prisma.IncidentWhereInput>)[view];
@@ -74,7 +75,7 @@ export function queueFilter(actor: ScopedUser, query: Omit<QueueQuery, 'sort' | 
 }
 
 const rowFields = {
-  id: true, publicTrackingId: true, category: true, status: true, priority: true, reportCount: true, slaDeadline: true, createdAt: true, departmentId: true, assignedTo: true,
+  id: true, publicTrackingId: true, category: true, status: true, priority: true, reportCount: true, slaDeadline: true, deadlinePausedAt: true, createdAt: true, departmentId: true, assignedTo: true,
   ward: { select: { id: true, name: true } }, assignee: { select: { email: true } }, reports: { select: { title: true }, orderBy: { createdAt: 'asc' }, take: 1 },
 } satisfies Prisma.IncidentSelect;
 const toRow = ({ reports, assignee, ...incident }: Prisma.IncidentGetPayload<{ select: typeof rowFields }>) => ({ ...incident, title: reports[0]?.title ?? null, assigneeEmail: assignee?.email ?? null });
@@ -124,7 +125,7 @@ export async function officialOverview(actor: ScopedUser, now = new Date()) {
   const [views, criticalUnassigned, overdue, oldestTriage, oldestEvidence, due, types] = await Promise.all([
     viewCounts(actor, now),
     prisma.incident.count({ where: within(viewFilter('unassigned', now), { priority: 'CRITICAL' }) }),
-    prisma.incident.count({ where: within(viewFilter('all', now), { slaDeadline: { lt: now } }) }),
+    prisma.incident.count({ where: within({ status: { in: CLOCK_RUNS } }, { slaDeadline: { lt: now } }) }),
     prisma.incident.findFirst({ where: within(viewFilter('triage', now)), orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     prisma.incident.findFirst({ where: within(viewFilter('verify', now), { completedAt: { not: null } }), orderBy: { completedAt: 'asc' }, select: { completedAt: true } }),
     queueRows(within(viewFilter('risk', now)), { sort: 'deadline', descending: false, page: 1, limit: 6 }),

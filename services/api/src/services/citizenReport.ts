@@ -73,7 +73,7 @@ async function eventsFor(incidentIds: string[]): Promise<Map<string, Event[]>> {
 const reportFields = {
   id: true, title: true, description: true, landmark: true, createdAt: true, photoUrl: true, categoryConfirmed: true, categorySuggested: true,
   access: { select: { trackingNumber: true, contactEmail: true } },
-  incident: { select: { id: true, publicTrackingId: true, category: true, status: true, slaBreached: true, slaDeadline: true, departmentId: true, reportCount: true, citizenConfirmationDeadline: true, resolvedAt: true, ward: { select: { name: true } } } },
+  incident: { select: { id: true, publicTrackingId: true, category: true, status: true, slaBreached: true, slaDeadline: true, departmentId: true, reportCount: true, citizenConfirmationDeadline: true, resolvedAt: true, deadlinePausedAt: true, slaState: { select: { resumeOn: true } }, ward: { select: { name: true } } } },
 } satisfies Prisma.ReportSelect;
 type ReportRow = Prisma.ReportGetPayload<{ select: typeof reportFields }>;
 
@@ -90,6 +90,8 @@ function summary(report: ReportRow, events: Event[]) {
     sentAt: report.createdAt,
     updatedAt: events.at(-1)?.createdAt ?? report.createdAt,
     targetDate: open && !['checking', 'confirm'].includes(stage) ? incident?.slaDeadline ?? null : null,
+    /** The repair has to wait until this day. Citizens learn that, not why. */
+    pausedUntil: open && incident?.deadlinePausedAt ? incident.slaState?.resumeOn ?? null : null,
     answerBy: stage === 'confirm' ? incident?.citizenConfirmationDeadline ?? null : null,
   };
 }

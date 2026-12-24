@@ -135,7 +135,7 @@ async function main() {
       const heard = async (user: Actor) => (await api.prisma.notification.findMany({ where: { userId: user.id, incidentId: id } })).map((row) => row.type);
       assert.ok((await heard(ravi)).includes('JOB_MOVED'));
       assert.ok((await heard(meena)).includes('WORKER_ASSIGNED'));
-      assert.ok((await heard(officer)).includes('WORK_ON_HOLD'));
+      assert.ok(!(await heard(officer)).includes('WORKER_ASSIGNED'), 'nobody is told about their own step');
       assert.ok(!(await heard(citizen)).some((type) => /HOLD|PLAN|RESUMED|MOVED/.test(type)));
     });
     await check('a priority set by hand has an end, and the calculated one returns', async () => {

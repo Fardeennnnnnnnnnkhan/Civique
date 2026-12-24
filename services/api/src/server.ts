@@ -8,11 +8,11 @@ async function startServer() {
     const app = require('./app').default;
     const http = require('http');
     const { initSocket } = require('./utils/socket');
-    const { startDurableSlaJob } = require('./services/durableSla');
+    const { startClockwork } = require('./services/clockwork');
 
     const server = http.createServer(app);
     initSocket(server);
-    startDurableSlaJob();
+    startClockwork();
 
     // Force ts-node-dev reload to pick up connection_limit env variable
     server.listen(PORT, () => {

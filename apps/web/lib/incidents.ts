@@ -13,6 +13,7 @@ export type QueueIncident = {
   priority: string;
   reportCount: number;
   slaDeadline?: string | null;
+  deadlinePausedAt?: string | null;
   createdAt: string;
   ward?: { id: string; name: string } | null;
   departmentId?: string | null;
@@ -29,8 +30,8 @@ const ASSIGNABLE = ['OPEN', 'ACKNOWLEDGED', 'REOPENED', 'ESCALATED'];
 export const isClosed = (row: { status: string }) => CLOSED.includes(row.status);
 export const canAssign = (row: { status: string }) => ASSIGNABLE.includes(row.status);
 
-/** Minutes to the deadline, negative when overdue. Null when there is none or the work is closed. */
-export const minutesLeft = (row: { status: string; slaDeadline?: string | null }, now: number) => (row.slaDeadline && !isClosed(row) ? (new Date(row.slaDeadline).getTime() - now) / 60000 : null);
+/** Minutes to the deadline, negative when overdue. Null when there is none, the work is closed, or the citizens are deciding. */
+export const minutesLeft = (row: { status: string; slaDeadline?: string | null }, now: number) => (row.slaDeadline && !isClosed(row) && row.status !== 'CITIZEN_CONFIRMATION' ? (new Date(row.slaDeadline).getTime() - now) / 60000 : null);
 
 export function useCategoryLabel() {
   const t = useTranslations('category');

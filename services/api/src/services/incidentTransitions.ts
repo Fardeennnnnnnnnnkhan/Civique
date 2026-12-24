@@ -53,7 +53,7 @@ export async function transitionIncident(tx: Prisma.TransactionClient, input: { 
   const updated = await tx.incident.update({ where: { id: input.incidentId }, data });
   await logIncidentChange(tx, input.incidentId, 'INCIDENT_STATUS_CHANGED', input.actorLabel, { previousStatus: incident.status, newStatus: input.to, ...(input.metadata || {}) });
   // The people who reported it must be able to see that it ended, and why.
-  if (input.to === IncidentStatus.REJECTED) await emitLifecycle(tx, { incidentId: input.incidentId, eventType: 'REPORT_CLOSED', state: input.to, actorRole: input.actorRole, actorLabel: 'Official', metadata: { reason: typeof input.metadata?.reason === 'string' ? input.metadata.reason : null }, correlationId: `report-closed:${commandKey ?? crypto.randomUUID()}` });
+  if (input.to === IncidentStatus.REJECTED) await emitLifecycle(tx, { incidentId: input.incidentId, eventType: 'REPORT_CLOSED', state: input.to, actorId: input.actorId, actorRole: input.actorRole, actorLabel: 'Official', metadata: { reason: typeof input.metadata?.reason === 'string' ? input.metadata.reason : null }, correlationId: `report-closed:${commandKey ?? crypto.randomUUID()}` });
   await tx.outboxEvent.create({ data: { topic: 'incident.status_changed', payload: { incidentId: input.incidentId, previousStatus: incident.status, status: input.to, actorId: input.actorId }, idempotencyKey: commandKey ? `incident-transition:${commandKey}` : `incident:${input.incidentId}:${incident.status}:${input.to}:${input.actorId}:${Date.now()}` } });
   return { ...updated, idempotentReplay: false };
 }

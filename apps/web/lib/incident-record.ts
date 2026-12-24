@@ -6,7 +6,7 @@ export type SentReport = {
   /** The person has an account and can answer after the repair. Who they are never reaches this page. */
   fromAccount: boolean; severity: string | null; followUpAnswers: Array<{ id: string; question: string; answer: string }> | null;
 };
-export type TimelineEvent = { sequence: string; eventType: string; actorRole: string | null; workerEmail: string | null; createdAt: string; metadata: { reason?: string; notes?: string; category?: string; departmentName?: string; level?: string; until?: string | null; dueAt?: string | null; administrative?: boolean } | null };
+export type TimelineEvent = { sequence: string; eventType: string; actorRole: string | null; workerEmail: string | null; createdAt: string; metadata: { reason?: string; notes?: string; category?: string; departmentName?: string; level?: string; until?: string | null; dueAt?: string | null; toldRole?: string | null; administrative?: boolean } | null };
 export type Job = { status: string; assignedAt: string; startedAt: string | null; completedAt: string | null; dueAt: string | null; heldAt: string | null; holdReason: string | null; heldByRole: string | null; heldSeconds: number; note: string | null };
 /** What a person who reported it said about a repair. Never who said it. */
 export type StaffAnswer = { kind: 'CONFIRM' | 'DISPUTE' | 'APPEAL'; category: 'NOTHING_DONE' | 'DONE_BADLY' | 'CAME_BACK' | 'WRONG_PLACE' | null; words: string | null; at: string; photoUrl: string | null };
@@ -16,7 +16,7 @@ export type IncidentRecord = Omit<QueueIncident, 'title' | 'assigneeEmail'> & {
   department: Place | null; usualDepartment: Place | null; triageOwner: { email: string | null } | null; assignee: { id: string; email: string; role: string } | null;
   /** Newest first. */
   reports: SentReport[]; afterPhotoUrls: string[]; resolutionSubmissions: Array<{ notes: string | null; verificationStatus: string; submittedAt: string; metersAway: number | null; placeCheck: 'NEAR' | 'FAR' | 'UNKNOWN' | null; siteSafe: boolean | null }>;
-  answer: StaffAnswer | null; job: Job | null; timeline: TimelineEvent[]; mayDecide: boolean;
+  answer: StaffAnswer | null; job: Job | null; mayPause: boolean; deadlinePause: { reason: string | null; until: string | null } | null; timeline: TimelineEvent[]; mayDecide: boolean;
 };
 
 export type RecordState = 'review' | 'open' | 'accepted' | 'assigned' | 'repairing' | 'hold' | 'late' | 'evidence' | 'citizen' | 'noAnswer' | 'disputed' | 'resolved' | 'rejected' | 'duplicate';

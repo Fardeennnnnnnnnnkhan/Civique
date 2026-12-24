@@ -178,6 +178,18 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Live AI, screen reader, real phone, real email | NOT TESTED |
 
+## Rebuild Module 9 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:deadlines` | PASS: hours per department, days off, critical, four steps told once each also when run twice at once, job stays, missing roles, pause and restart with rights, new round, choices, language, own steps, morning summary |
+| All other integration suites, golden flow included | PASS |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 112 errors in older pages, none in the new pages |
+| Browser at 360, 768 and 1440px: deadlines, pause, notifications, choices, bell, citizen, field worker, Hindi | PASS, no console errors |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Real email, screen reader, real phone | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

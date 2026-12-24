@@ -24,7 +24,7 @@ async function run() {
   const addEvent = async (incident: string, order: number) => {
     const id = crypto.randomUUID();
     eventIds.push(id);
-    await pool.query(`INSERT INTO outbox_events (id,topic,payload,created_at) VALUES ($1::uuid,'lifecycle.notification',$2::jsonb,TIMESTAMP '2000-01-01' + $3::int * INTERVAL '1 second')`, [id, JSON.stringify({ incidentId: incident, eventType: 'WARD_OWNER_ASSIGNED' }), order]);
+    await pool.query(`INSERT INTO outbox_events (id,topic,payload,created_at) VALUES ($1::uuid,'lifecycle.notification',$2::jsonb,TIMESTAMP '2000-01-01' + $3::int * INTERVAL '1 second')`, [id, JSON.stringify({ incidentId: incident, eventType: 'WORK_ON_HOLD' }), order]);
     return id;
   };
   const read = async (id: string) => (await pool.query<{ attempts: number; last_error: string | null; published: boolean }>(`SELECT attempts,last_error,published_at IS NOT NULL published FROM outbox_events WHERE id=$1::uuid`, [id])).rows[0];

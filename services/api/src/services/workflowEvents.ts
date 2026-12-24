@@ -19,11 +19,15 @@ export async function emitLifecycle(db: Db, input: {
   actorRole?: UserRole; actorLabel?: string; metadata?: Prisma.InputJsonValue; correlationId: string;
   /** `OFFICIAL` keeps a step out of everything citizens and the public see. */
   visibility?: 'CITIZEN' | 'OFFICIAL';
+  /** Who did it. Nobody is told about their own step. */
+  actorId?: string;
+  /** Exactly these people are told, instead of the usual ones. */
+  recipients?: string[];
 }) {
   await appendTimeline(db, { ...input, lifecycleState: input.state });
   await enqueueOutbox(db, {
     topic: 'lifecycle.notification',
-    payload: { incidentId: input.incidentId, reportId: input.reportId || null, eventType: input.eventType, state: input.state || null, correlationId: input.correlationId },
+    payload: { incidentId: input.incidentId, reportId: input.reportId || null, eventType: input.eventType, state: input.state || null, correlationId: input.correlationId, ...(input.actorId ? { actorId: input.actorId } : {}), ...(input.recipients ? { recipients: input.recipients } : {}) },
     idempotencyKey: `notify:${input.correlationId}`,
   });
 }

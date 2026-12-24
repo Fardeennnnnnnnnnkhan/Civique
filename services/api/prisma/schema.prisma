@@ -120,6 +120,7 @@ model User {
   notificationSms   Boolean  @default(true) @map("notification_sms")
   oversightNotifications Boolean @default(false) @map("oversight_notifications")
   deletedAt         DateTime? @map("deleted_at")
+  locale             String   @default("en")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -270,6 +271,7 @@ model ReportAccess {
   trackingNumber String   @unique @map("tracking_number")
   codeHash       String?  @map("code_hash")
   contactEmail   String?  @map("contact_email")
+  locale         String   @default("en")
   createdAt      DateTime @default(now()) @map("created_at")
   report         Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
 
@@ -346,6 +348,7 @@ model Incident {
   resolvedNotes    String?        @map("resolved_notes")
   slaDeadline      DateTime?      @map("sla_deadline")
   slaBreached      Boolean        @default(false) @map("sla_breached")
+  deadlinePausedAt DateTime?      @map("deadline_paused_at")
   isPublic         Boolean        @default(true) @map("is_public")
   assignedTo       String?        @map("assigned_to") @db.Uuid
   triageOwnerId    String?        @map("triage_owner_id") @db.Uuid
@@ -382,6 +385,7 @@ model Incident {
   reviewTasks           ReviewTask[]
   slaState              IncidentSla?
   slaEvents             SlaEscalationEvent[]
+  deadlineNotices       DeadlineNotice[]
 
   @@index([status, createdAt])
   @@index([cityId, status])
@@ -716,6 +720,10 @@ model SlaPolicy {
   tier2Hours        Int           @default(48) @map("tier2_hours")
   commissionerHours Int           @default(72) @map("commissioner_hours")
   workingCalendar   Json?         @map("working_calendar")
+  zoneLateHours     Int           @default(24) @map("zone_late_hours")
+  cityLateHours     Int           @default(48) @map("city_late_hours")
+  stopOnDaysOff     Boolean       @default(true) @map("stop_on_days_off")
+  holidays          Json          @default("[]")
   active            Boolean       @default(true)
   effectiveFrom     DateTime      @default(now()) @map("effective_from")
   effectiveUntil    DateTime?     @map("effective_until")
@@ -738,6 +746,11 @@ model IncidentSla {
   pausedReason    String?              @map("paused_reason")
   pausedSeconds   Int                  @default(0) @map("paused_seconds")
   currentTier     Int                  @default(0) @map("current_tier")
+  round           Int                  @default(1)
+  hours           Int?
+  skipsDaysOff    Boolean              @default(false) @map("skips_days_off")
+  resumeOn        DateTime?            @map("resume_on")
+  remainingSeconds Int?                @map("remaining_seconds")
   lastEvaluatedAt DateTime?            @map("last_evaluated_at")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
@@ -793,6 +806,7 @@ model Notification {
   incidentId String?  @map("incident_id") @db.Uuid
   read       Boolean  @default(false)
   idempotencyKey String? @unique @map("idempotency_key")
+  data       Json?
   createdAt  DateTime @default(now()) @map("created_at")
 
   // Relations
@@ -804,6 +818,20 @@ model Notification {
   @@map("notifications")
 }
 
+model DeadlineNotice {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  incidentId  String    @map("incident_id") @db.Uuid
+  round       Int
+  step        String
+  toldRole    UserRole? @map("told_role")
+  toldUserIds String[]  @default([]) @map("told_user_ids") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  incident    Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, round, step], map: "deadline_notices_once")
+  @@map("deadline_notices")
+}
+
 model NotificationPreference {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String   @unique @map("user_id") @db.Uuid
@@ -812,6 +840,7 @@ model NotificationPreference {
   sms       Boolean  @default(false)
   emailProgress Boolean @default(true) @map("email_progress")
   emailAction Boolean @default(true) @map("email_action")
+  choices   Json?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)

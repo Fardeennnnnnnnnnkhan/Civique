@@ -49,7 +49,13 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
   }, [kind]);
 
   const toggleSidebar = () => { localStorage.setItem(COLLAPSED_KEY, collapsed ? '0' : '1'); setCollapsed(!collapsed); };
-  const switchLanguage = () => { saveLocale(locale === 'en' ? 'hi' : 'en'); router.refresh(); };
+  const switchLanguage = () => {
+    const next = locale === 'en' ? 'hi' : 'en';
+    saveLocale(next);
+    // Emails and notices follow this choice. The page changes at once, also when saving it fails.
+    if (user) void apiFetch('/account', { method: 'PATCH', body: JSON.stringify({ locale: next }) }).catch(() => undefined);
+    router.refresh();
+  };
 
   return (
     <div className="cq-ui cq-shell" data-kind={kind}>
@@ -64,7 +70,7 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
           <span className="cq-grow" />
           <Button type="button" size="sm" variant="ghost" onClick={switchLanguage} lang={locale === 'en' ? 'hi' : 'en'} title={t('switchLanguage')}>{t('otherLanguage')}</Button>
           {guest ? <><ButtonLink href="/signin" size="sm" variant="secondary">{t('signIn')}</ButtonLink><ButtonLink href="/signup" size="sm" className="cq-hide-sm">{t('createAccount')}</ButtonLink></> : <>
-            <NotificationBell userId={user.id} />
+            <NotificationBell userId={user.id} role={user.role} />
             <DropdownMenu label={t('account', { name })} trigger={<button type="button" aria-label={t('account', { name })} className="cq-avatarbtn"><span className="cq-avatar">{name.slice(0, 2).toUpperCase()}</span></button>}
               items={[{ icon: FiUser, label: t('profile'), onSelect: () => router.push('/profile') }, '-', { icon: FiLogOut, label: t('signOut'), onSelect: onLogout }]} />
           </>}

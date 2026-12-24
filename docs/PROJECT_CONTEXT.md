@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 8 — Is it fixed? Modules 3 to 8 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 9 is next.
+- **Current module:** Module 9 — Deadlines and notifications. Modules 3 to 9 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; Module 10 is next.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
@@ -83,6 +83,8 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 - Every report the API gives to officials or field workers goes through `withoutReporter` (`services/api/src/utils/reporterPrivacy.ts`). `mayDecide` on `GET /incidents/:id` says if this official may act; the commands check it again.
 - A hold and the finish-by day live on `work_orders` (migration `20261225090000_job_plan_and_hold`, `services/fieldJob.ts`). Steps that citizens must not see use `visibility: 'OFFICIAL'` in `emitLifecycle`. See ADR-022.
+- Deadlines: `services/deadlines.ts` is the only place that sets `incidents.sla_deadline` (`setClock`, `pauseClock`, `resumeClock`). `services/clockwork.ts` runs every minute in the API: deadlines, expired priorities, morning summaries.
+- Notices: `packages/notices` defines events, audiences, choices and words. `emitLifecycle` takes `actorId` (is not told) and `recipients` (instead of the usual people). See ADR-025.
 - Answers about a repair go through `services/citizenAnswer.ts` for accounts and guests alike; `services/repairCheck.ts` gathers what an official needs. The AI worker only moves an incident to `CITIZEN_CONFIRMATION`, never back. See ADR-024.
 - Field work: `apps/web/lib/worker/outbox.ts` keeps and sends every step, `lib/worker/jobs.ts` shows the job as if waiting steps had arrived, and `GET /work-orders/open` answers with everything a job needs offline. `checkPlace` in `services/fieldJob.ts` holds the 150 m rule; `lib/worker/place.ts` repeats the number for the warning. See ADR-023.
 - The record page: `lib/incident-record.ts` decides the state and next action, `components/civique/incident-sheets.tsx` holds one panel per decision.

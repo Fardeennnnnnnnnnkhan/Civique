@@ -2,47 +2,32 @@ import { Router, Response } from 'express';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
-import { evaluateDurableSla, pauseIncidentSla, resumeIncidentSla } from '../services/durableSla';
+import { DEADLINE_TABS, deadlineHistory, listDeadlines, runDeadlines } from '../services/deadlines';
+import type { DeadlineTab } from '../services/deadlines';
+import { loadPolicyActor } from '../services/policies';
 
 const router = Router();
-const roles = [UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
+const officials = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
+const retired = (_req: AuthenticatedRequest, res: Response) => res.status(410).json({ success: false, error: { code: 'MOVED', message: 'Use /incidents/:id/deadline/pause or /resume.' } });
+const pageOf = (query: Record<string, unknown>) => ({ page: Math.min(Math.max(Math.trunc(Number(query.page)) || 1, 1), 10_000), limit: Math.min(Math.max(Math.trunc(Number(query.limit)) || 25, 1), 100) });
+const failed = (res: Response, error: unknown) => { console.error('Failed to load deadlines:', error); return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the deadlines.' } }); };
 
-router.post('/evaluate', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN]), async (_req, res) => res.json({ success: true, data: await evaluateDurableSla() }));
+/** Checks every clock now instead of at the next round. */
+router.post('/evaluate', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN]), async (_req, res) => { try { return res.json({ success: true, data: await runDeadlines() }); } catch (error) { return failed(res, error); } });
 
-router.post('/:incidentId/pause', authenticateJWT, requireRole([UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req, res) => {
-  try {
-    const actor = await prisma.user.findUnique({ where: { id: (req as AuthenticatedRequest).user!.id }, select: { role: true, cityId: true, zoneId: true, departmentId: true } });
-    const incident = await prisma.incident.findUnique({ where: { id: req.params.incidentId }, select: { cityId: true, zoneId: true, departmentId: true } });
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-    if (!reason || reason.length < 3) return res.status(400).json({ success: false, error: { code: 'REASON_REQUIRED', message: 'A pause reason of at least 3 characters is required.' } });
-    if (!actor || !incident || (actor.role !== UserRole.SUPER_ADMIN && ((actor.role === UserRole.CITY_ADMIN || actor.role === UserRole.COMMISSIONER) ? actor.cityId !== incident.cityId : actor.role === UserRole.ZONAL_OFFICER ? actor.zoneId !== incident.zoneId : actor.departmentId !== incident.departmentId))) return res.status(403).json({ success: false, error: { code: 'SCOPE_DENIED', message: 'You cannot pause an SLA outside your assigned scope.' } });
-    const sla = await pauseIncidentSla(req.params.incidentId, reason);
-    res.json({ success: true, sla });
-  } catch (error: any) {
-    res.status(error.message === 'SLA_NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.message || 'SLA_PAUSE_FAILED', message: 'Unable to pause the incident SLA.' } });
-  }
+router.get('/deadlines', authenticateJWT, requireRole(officials), async (req: AuthenticatedRequest, res: Response) => {
+  const tab = (req.query.tab ?? 'late') as DeadlineTab;
+  if (!DEADLINE_TABS.includes(tab)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: 'Invalid tab.' } });
+  const { page, limit } = pageOf(req.query);
+  try { return res.json({ success: true, data: await listDeadlines(await loadPolicyActor(prisma, req.user!.id), tab, page, limit) }); } catch (error) { return failed(res, error); }
+});
+router.get('/deadlines/history', authenticateJWT, requireRole(officials), async (req: AuthenticatedRequest, res: Response) => {
+  const { page, limit } = pageOf(req.query);
+  try { return res.json({ success: true, data: await deadlineHistory(await loadPolicyActor(prisma, req.user!.id), page, limit) }); } catch (error) { return failed(res, error); }
 });
 
-router.post('/:incidentId/resume', authenticateJWT, requireRole([UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req, res) => {
-  try {
-    const sla = await resumeIncidentSla(req.params.incidentId);
-    res.json({ success: true, sla });
-  } catch (error: any) {
-    res.status(error.message === 'SLA_NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.message || 'SLA_RESUME_FAILED', message: 'Unable to resume the incident SLA.' } });
-  }
-});
-
-router.get('/policies', authenticateJWT, requireRole(roles), async (req: AuthenticatedRequest, res: Response) => {
-  const actor = await prisma.user.findUnique({ where: { id: req.user!.id } });
-  const cityId = actor?.role === UserRole.SUPER_ADMIN && typeof req.query.cityId === 'string' ? req.query.cityId : actor?.cityId;
-  const policies = await (prisma as any).slaPolicy.findMany({ where: cityId ? { OR: [{ cityId }, { cityId: null }] } : {}, orderBy: [{ active: 'desc' }, { version: 'desc' }] });
-  res.json({ success: true, policies });
-});
-
-router.get('/incidents/:incidentId', authenticateJWT, requireRole(roles), async (req, res) => {
-  const sla = await (prisma as any).incidentSla.findUnique({ where: { incidentId: req.params.incidentId }, include: { policy: true, events: { orderBy: { tier: 'asc' } } } });
-  if (!sla) return res.status(404).json({ success: false, error: { code: 'SLA_NOT_FOUND', message: 'No durable SLA state exists for this incident.' } });
-  res.json({ success: true, sla });
-});
+// These did not check the area of the official. Their replacements do.
+router.post('/:incidentId/pause', authenticateJWT, retired);
+router.post('/:incidentId/resume', authenticateJWT, retired);
 
 export default router;

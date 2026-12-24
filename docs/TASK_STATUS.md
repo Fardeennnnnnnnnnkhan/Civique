@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 8 — Is it fixed? (branch `rebuild/ui-first`)
+UI-first rebuild, Module 9 — Deadlines and notifications (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 8. All three design batches are approved.
+**Waiting for:** the user's review of Modules 3 to 9. All three design batches are approved.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -62,7 +62,7 @@ Follow-ups: guests cannot look up their report until `/track` (Module 3); unrevi
 - [x] Found while testing: simultaneous reports in one ward deadlocked, and most failed with an error. Fixed, with a test.
 - [x] `npm run test:integration:tracking` covers all of this.
 
-Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); notices and emails are English only (Module 9); people behind one mobile network address share the lookup limit.
+Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); people behind one mobile network address share the lookup limit.
 
 ### Module 4 — Public site and live map (built, waiting for review)
 
@@ -107,7 +107,7 @@ Shown differently from the old page: field workers are sorted by ward, departmen
 
 Added to the design: officials can also put a job on hold, not only the field worker.
 
-Follow-ups: checking a repair does not show the AI's opinion (Module 8); after the last escalation step the job is still handed to the commissioner (Module 9); notices are English only (Module 9).
+Follow-ups: checking a repair does not show the AI's opinion (Module 8); notices are English only (fixed in Module 9).
 
 ### Module 7 — Field worker (built, waiting for review)
 
@@ -130,6 +130,18 @@ Follow-ups: opening Civique from nothing without a signal needs a service worker
 - [x] The AI no longer sends a repair back on its own, and its check is in the audit chain. **The golden flow passes completely for the first time.**
 - [x] The answer and photo reach the official and the field worker, without a name.
 - [x] `npm run test:integration:answer`. See ADR-024.
+
+### Module 9 — Deadlines and notifications (built, waiting for review)
+
+- [x] `/admin/deadlines`: late, due soon, paused, and who was told. Pause and start again there or on the incident.
+- [x] One clock per problem and one notice per step. A late job stays with its field worker.
+- [x] `/notifications` and "What you get" for staff, with emails per kind and a morning summary. The bell links there.
+- [x] Notices and all emails in English and Hindi.
+- [x] Citizens see until when a paused repair has to wait.
+- [x] Closed a hole: any department head could restart the deadline of another area.
+- [x] `npm run test:integration:deadlines`. See ADR-025.
+
+Follow-ups: real email needs a mail service (`ACCOUNT_EMAIL_TRANSPORT`); guests who reported before this module get English emails; the settings for these rules are in Module 10.
 
 ### Found while building Module 4
 

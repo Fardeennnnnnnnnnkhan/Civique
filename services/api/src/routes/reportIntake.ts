@@ -8,6 +8,7 @@ import { AuthenticatedRequest, authenticateJWT, identifyUser } from '../middlewa
 import { normalizeImageBuffer, uploadMiddleware } from '../middleware/upload';
 import { askable, buildAdaptiveQuestions, builtInQuestions, describeInsights, normalizeAiQuestions } from '../services/aiIntakePolicy';
 import { FollowUpAnswer, parseFollowUpAnswers } from '../services/followUpAnswers';
+import { setClock } from '../services/deadlines';
 import { persistIncidentPriority } from '../services/priorityEngine';
 import { hashSecretCode, nextTrackingNumber, secretCodeFor, storedGuestKey } from '../services/reportAccess';
 import { previewRouting, recordRoutingDecision } from '../services/routing';
@@ -163,11 +164,11 @@ router.post('/', reportLimiter, guestOrCitizen,
             data: {
               publicTrackingId: trackingNumber, category, status: IncidentStatus.AI_REVIEW, priority: 'MEDIUM', ...point, ...where,
               departmentId: department?.id ?? null,
-              slaDeadline: department ? new Date(Date.now() + department.defaultSlaHours * 3_600_000) : null,
               reportCount: 1, beforePhotoUrls: [photoPath],
             },
           });
           incidentId = incident.id;
+          await setClock(tx, incident, { start: incident.createdAt });
           await recordRoutingDecision(tx, { incidentId, category, cityId: place.cityId, wardId: place.wardId, previousDepartmentId: null }, routing);
           const owner = await assignLeastLoadedWardOfficer(tx, { incidentId, wardId: place.wardId, assignedById: userId });
           await emitLifecycle(tx, { incidentId, eventType: owner.officerId ? 'WARD_OWNER_ASSIGNED' : 'WARD_OWNER_UNASSIGNED', state: IncidentStatus.AI_REVIEW, actorRole: UserRole.CITIZEN, actorLabel: 'Civique routing', metadata: { officerId: owner.officerId, reason: owner.reason }, correlationId: `ward-owner:${incidentId}` });
@@ -184,7 +185,7 @@ router.post('/', reportLimiter, guestOrCitizen,
             severity: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(text(body.severity)) ? text(body.severity) : null,
             followUpAnswers: answers.length ? answers : undefined,
             consentVersion: CONSENT_VERSION, consentedAt: new Date(), idempotencyKey: storedKey, submissionStatus: 'RECEIVED',
-            access: { create: { trackingNumber, codeHash: userId ? null : hashSecretCode(trackingNumber, secretCodeFor(submissionKey)), contactEmail: contactEmail || null } },
+            access: { create: { trackingNumber, codeHash: userId ? null : hashSecretCode(trackingNumber, secretCodeFor(submissionKey)), contactEmail: contactEmail || null, locale: body.language === 'hi' ? 'hi' : 'en' } },
           },
         });
         await logIncidentChange(tx, incidentId, joinId ? 'REPORT_JOINED_BY_REPORTER' : 'INCIDENT_CREATED', userId ?? 'GUEST', { reportId: report.id, trackingNumber, category, wardId: place.wardId, aiStatus: 'PENDING' });

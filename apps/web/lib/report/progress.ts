@@ -1,7 +1,7 @@
 import type { LoadState } from '../incidents';
 
 export type Stage = 'review' | 'accepted' | 'assigned' | 'repairing' | 'late' | 'lateEscalated' | 'escalated' | 'checking' | 'confirm' | 'fixed' | 'reopened' | 'rejected' | 'duplicate';
-export type ReportSummary = { id: string; trackingId: string | null; title: string | null; category: string; ward: string | null; stage: Stage; sentAt: string; updatedAt: string; targetDate: string | null; answerBy: string | null };
+export type ReportSummary = { id: string; trackingId: string | null; title: string | null; category: string; ward: string | null; stage: Stage; sentAt: string; updatedAt: string; targetDate: string | null; /** The repair waits until this day. */ pausedUntil: string | null; answerBy: string | null };
 /** One report as the person who sent it sees it. The server builds it the same way for guests and account holders. */
 export type ReportProgress = Omit<ReportSummary, 'id'> & {
   description: string | null;

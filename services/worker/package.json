@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@civique/audit": "1.0.0",
+    "@civique/notices": "1.0.0",
     "dotenv": "^16.4.5",
     "pg": "^8.11.3"
   },

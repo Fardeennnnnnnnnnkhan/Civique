@@ -1,0 +1,8 @@
+{
+  "name": "@civique/notices",
+  "version": "1.0.0",
+  "description": "Which event is told to whom, by which way, and in which words. Plain JavaScript, so the API and the worker load it without a build step.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "private": true
+}
