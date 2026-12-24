@@ -158,6 +158,7 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
 router.post('/:id/:command(hold|resume)', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   const hold = req.params.command === 'hold';
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+  const key = typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.trim().slice(0, 100) : '';
   if (hold && reason.length < 5) return res.status(400).json({ success: false, error: { code: 'REASON_REQUIRED', message: 'Write why the job has to wait, in at least 5 characters.' } });
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -169,13 +170,17 @@ router.post('/:id/:command(hold|resume)', authenticateJWT, requireRole([UserRole
       if (!incident) throw Object.assign(new Error('Incident not found'), { code: 'NOT_FOUND' });
       if (actor.role !== UserRole.FIELD_WORKER) assertTriageAccess(actor, incident);
       const order = incident.workOrder;
+      const correlationId = `${req.params.command}:${key || `${order?.id}:${Date.now()}`}`;
+      // A phone that lost the answer sends the same step again.
+      const sent = key && order && await tx.incidentTimelineEvent.findUnique({ where: { correlationId }, select: { incidentId: true } });
+      if (sent && sent.incidentId === incident.id) return { incidentId: incident.id, heldAt: order.heldAt, holdReason: order.holdReason, heldSeconds: order.heldSeconds };
       const working = incident.status === IncidentStatus.ASSIGNED || incident.status === IncidentStatus.IN_PROGRESS;
       if (!order || !working || order.workerId !== incident.assignedTo) throw Object.assign(new Error('Nobody is working on this problem now.'), { code: 'INVALID_STATE' });
       if (Boolean(order.heldAt) === hold) throw Object.assign(new Error(hold ? 'This job is already on hold.' : 'This job is not on hold.'), { code: 'INVALID_STATE' });
       const eventType = hold ? 'WORK_ON_HOLD' : 'WORK_RESUMED';
       const workOrder = await tx.workOrder.update({ where: { id: order.id }, data: hold ? { heldAt: new Date(), holdReason: reason, heldByRole: actor.role } : holdEnded(order) });
       await logIncidentChange(tx, incident.id, eventType, actor.id, { workerId: order.workerId, ...(reason ? { reason } : {}), ...(hold ? {} : { heldSeconds: workOrder.heldSeconds }) });
-      await emitLifecycle(tx, { incidentId: incident.id, eventType, state: incident.status, actorRole: actor.role, actorLabel: actor.role === UserRole.FIELD_WORKER ? 'Assigned field worker' : 'Official', visibility: 'OFFICIAL', metadata: { ...(reason ? { reason } : {}) }, correlationId: `${req.params.command}:${order.id}:${Date.now()}` });
+      await emitLifecycle(tx, { incidentId: incident.id, eventType, state: incident.status, actorRole: actor.role, actorLabel: actor.role === UserRole.FIELD_WORKER ? 'Assigned field worker' : 'Official', visibility: 'OFFICIAL', metadata: { ...(reason ? { reason } : {}) }, correlationId });
       return { incidentId: incident.id, heldAt: workOrder.heldAt, holdReason: workOrder.holdReason, heldSeconds: workOrder.heldSeconds };
     }, { maxWait: 15000, timeout: 30000 });
     return res.json({ success: true, data: result });

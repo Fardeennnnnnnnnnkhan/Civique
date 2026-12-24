@@ -7,8 +7,8 @@ async function download(path: string): Promise<Buffer> { const key = process.env
 export async function processResolutionVerification(pool: Pool, job: Job): Promise<void> {
   const payload = job.payload as { submissionId?: string };
   if (!payload?.submissionId) throw new Error('INVALID_RESOLUTION_VERIFICATION_PAYLOAD');
-  const rowResult = await pool.query<{ id: string; incident_id: string; category: string; before_path: string; after_path: string; notes: string; latitude: number | null; longitude: number | null; incident_lat: number; incident_lng: number; capture_at: Date; assigned_to: string; worker_id: string }>(`
-    SELECT rs.id,rs.incident_id,i.category,r.photo_url before_path,rs.evidence_path after_path,rs.notes,rs.latitude,rs.longitude,i.latitude incident_lat,i.longitude incident_lng,rs.capture_at,i.assigned_to,rs.worker_id
+  const rowResult = await pool.query<{ id: string; incident_id: string; category: string; before_path: string; after_path: string; notes: string; place_check: string | null; distance_meters: number | null; capture_at: Date; assigned_to: string; worker_id: string }>(`
+    SELECT rs.id,rs.incident_id,i.category,r.photo_url before_path,rs.evidence_path after_path,rs.notes,rs.place_check,rs.distance_meters,rs.capture_at,i.assigned_to,rs.worker_id
     FROM resolution_submissions rs JOIN incidents i ON i.id=rs.incident_id JOIN reports r ON r.incident_id=i.id
     WHERE rs.id=$1::uuid AND rs.verification_status='PENDING' ORDER BY r.created_at LIMIT 1`, [payload.submissionId]);
   const row = rowResult.rows[0]; if (!row) return;
@@ -17,13 +17,15 @@ export async function processResolutionVerification(pool: Pool, job: Job): Promi
   const form = new FormData(); form.append('before', new Blob([before]), 'before.webp'); form.append('after', new Blob([after]), 'after.webp'); form.append('category', row.category); form.append('notes', row.notes);
   const response = await fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(Number(process.env.ML_TIMEOUT_MS || 60_000)) });
   const ai = await response.json() as any; if (!response.ok || ai.success !== true) throw new Error(`ML_VERIFICATION_${ai.error || response.status}`);
-  const gpsOk = row.latitude == null || row.longitude == null || (Math.abs(row.latitude - row.incident_lat) <= 0.05 && Math.abs(row.longitude - row.incident_lng) <= 0.05);
+  const gpsOk = row.place_check === 'NEAR';
   const provenanceOk = row.assigned_to === row.worker_id;
-  let outcome = String(ai.outcome); if (!gpsOk || !provenanceOk) outcome = 'REJECTED'; if (ai.authenticity?.verdict === 'SUSPICIOUS') outcome = 'REVIEW_REQUIRED';
+  let outcome = String(ai.outcome); if (!provenanceOk) outcome = 'REJECTED';
+  // Too far away, no place, or a doubtful photo: a person decides, whatever the AI says.
+  else if (!gpsOk || ai.authenticity?.verdict === 'SUSPICIOUS') outcome = 'REVIEW_REQUIRED';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`UPDATE resolution_submissions SET verification_status=$2,verification_result=$3::jsonb,verified_at=NOW() WHERE id=$1::uuid`, [row.id, outcome, JSON.stringify({ ai, rules: { gpsOk, provenanceOk } })]);
+    await client.query(`UPDATE resolution_submissions SET verification_status=$2,verification_result=$3::jsonb,verified_at=NOW() WHERE id=$1::uuid`, [row.id, outcome, JSON.stringify({ ai, rules: { gpsOk, provenanceOk, placeCheck: row.place_check, distanceMeters: row.distance_meters } })]);
     const status = outcome === 'VERIFIED' ? 'CITIZEN_CONFIRMATION' : outcome === 'REJECTED' ? 'REOPENED' : 'AI_VERIFICATION';
     await client.query(`UPDATE incidents SET status=$2::"IncidentStatus",citizen_confirmation_deadline=CASE WHEN $2='CITIZEN_CONFIRMATION' THEN NOW()+INTERVAL '48 hours' ELSE NULL END WHERE id=$1::uuid AND status='AI_VERIFICATION'`, [row.incident_id, status]);
     const eventType = outcome === 'VERIFIED' ? 'AWAITING_CITIZEN_CONFIRMATION' : outcome === 'REJECTED' ? 'INCIDENT_REOPENED' : 'VERIFICATION_REVIEW_REQUIRED';

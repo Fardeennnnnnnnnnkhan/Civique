@@ -170,7 +170,8 @@ export function RepairSheet({ row, first, subject, onClose, onDone }: Common & {
     <DecisionSheet title={t('checkRepair')} subject={subject} confirm={t('acceptRepair')} valid={isReason(reason)} onSave={decide('APPROVE')} other={{ label: t('refuseRepair'), valid: isReason(reason), run: decide('REJECT') }} onClose={onClose}>
       {(tried) => <>
         <section className="cq-stack" data-gap="2"><h3 className="cq-cardtitle">{t('before')}</h3><CitizenPhoto url={first?.photoUrl} /></section>
-        <section className="cq-stack" data-gap="2"><h3 className="cq-cardtitle">{t('after')}</h3><CitizenPhoto url={row.afterPhotoUrls.at(-1)} alt={t('afterAlt')} />{sent && <p className="cq-small cq-muted">{shortDateTime(sent.submittedAt, locale)}, {sent.metersAway === null ? t('placeUnknown') : t('away', { meters: sent.metersAway })}</p>}{sent?.notes && <p>{sent.notes}</p>}</section>
+        <section className="cq-stack" data-gap="2"><h3 className="cq-cardtitle">{t('after')}</h3><CitizenPhoto url={row.afterPhotoUrls.at(-1)} alt={t('afterAlt')} />{sent && <p className="cq-small cq-muted">{shortDateTime(sent.submittedAt, locale)}, {sent.metersAway === null ? t('placeUnknown') : t('away', { meters: sent.metersAway })}</p>}{sent?.notes && <p>{sent.notes}</p>}{sent?.siteSafe && <p className="cq-small cq-muted">{t('siteSafe')}</p>}</section>
+        {sent?.placeCheck === 'FAR' && <Alert tone="warning" title={t('farTitle')}>{t('farText')}</Alert>}{sent?.placeCheck === 'UNKNOWN' && <Alert tone="warning" title={t('noPlaceTitle')}>{t('noPlaceText')}</Alert>}
         <Reason value={reason} onChange={setReason} tried={tried} placeholder={t('repairExample')} />
       </>}
     </DecisionSheet>

@@ -606,6 +606,10 @@ model ResolutionSubmission {
   captureAt          DateTime @map("capture_at")
   latitude           Float?
   longitude          Float?
+  locationAccuracy   Float?   @map("location_accuracy")
+  distanceMeters     Int?     @map("distance_meters")
+  placeCheck         String?  @map("place_check")
+  siteSafe           Boolean? @map("site_safe")
   submittedAt        DateTime @default(now()) @map("submitted_at")
   verificationStatus String   @default("PENDING") @map("verification_status")
   verificationResult Json?    @map("verification_result")

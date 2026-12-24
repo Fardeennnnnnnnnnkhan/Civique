@@ -157,7 +157,7 @@ button.cq-control{border:1px solid var(--input);padding:0 16px;outline:none}butt
 /* Shell and templates */
 .cq-shell{height:100vh;height:100dvh;width:100%;display:flex;overflow:hidden;background:var(--background)}.cq-shellmain{flex:1;min-width:0;display:flex;flex-direction:column}
 .cq-page{flex:1;min-height:0;overflow:auto}.cq-content{padding:28px 32px 48px;max-width:1264px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}.cq-content[data-narrow]{max-width:680px;margin:0 auto}
-.cq-shell[data-kind=citizen] .cq-content:not([data-narrow]),.cq-shell[data-kind=worker] .cq-content{margin:0 auto;max-width:1120px}
+.cq-shell[data-kind=citizen] .cq-content:not([data-narrow]),.cq-shell[data-kind=worker] .cq-content:not([data-narrow]){margin:0 auto;max-width:1120px}
 .cq-pagehead{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}
 .cq-two{display:grid;gap:24px;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);align-items:start}
 .cq-pair{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -256,3 +256,8 @@ body:has(.cq-bottombar) .cq-toasts{bottom:84px!important}body:has(.cq-sticky) .c
 /* An open panel or dialog keeps its buttons free: notices sit above them, and a phone shows only the newest. */
 body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
 @media (max-width:719px){body:has(.cq-sheet,.cq-dialog) .cq-toasts>*:not(:first-child){display:none}}
+
+/* Field worker: photo before and after, side by side on a phone too */
+.cq-shell[data-kind=worker] .cq-content[data-narrow]{margin:0 auto;width:100%;align-content:start}.cq-stickyin{max-width:648px;margin:0 auto}
+.cq-shots{grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:start}.cq-shots .cq-photo{aspect-ratio:4/3;height:auto}.cq-shots .cq-photo>img{height:100%;max-height:none;object-fit:cover}.cq-shoot{width:100%;height:auto!important;aspect-ratio:4/3;flex-direction:column;white-space:normal;border-radius:var(--radius-md)!important;border-style:dashed}
+.cq-thumb>img{aspect-ratio:4/3;height:auto}.cq-thumb svg{width:20px;height:20px}

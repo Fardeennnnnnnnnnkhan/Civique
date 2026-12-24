@@ -16,7 +16,6 @@ import { CitizenPhoto, Deadline, PhotoAdvice } from './incident-parts';
 import { JobSheet, PrioritySheet, RepairSheet, RouteSheet, TypeSheet } from './incident-sheets';
 import { PairMap } from './pair-map';
 import { ReasonDialog } from './reason-dialog';
-import ResolutionSubmissionModal from './ResolutionSubmissionModal';
 
 const READS_AUDIT = ['COMMISSIONER', 'CITY_ADMIN', 'SUPER_ADMIN'];
 const NEXT_ICON: Partial<Record<Decision, IconType>> = { type: FiTag, accept: FiCheck, job: FiUserCheck, repair: FiCamera, close: FiCheckCircle };
@@ -29,7 +28,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
   const label = useCategoryLabel();
   const locale = useLocale();
   const now = useNow();
-  const [open, setOpen] = useState<Decision | 'send' | ''>('');
+  const [open, setOpen] = useState<Decision | ''>('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   // One key per opened page, so rejecting twice cannot run twice.
@@ -37,7 +36,6 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
   const state = stateOf(row, now);
   const first = row.reports.at(-1);
   const title = incidentTitle({ title: first?.title, category: row.category }, label);
-  const worker = user.role === 'FIELD_WORKER';
   const name = personName(row.assignee?.email) || t('someone');
   const last = (...types: string[]) => [...row.timeline].reverse().find((event) => types.includes(event.eventType));
 
@@ -76,10 +74,8 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
   const common = { row, subject: title, onClose: () => setOpen(''), onDone: done };
   return (
     <div className="cq-content">
-      <PageHeader crumbs={worker ? [{ label: t('today'), href: '/admin/worker' }, { label: row.publicTrackingId }] : [{ label: incidents('title'), href: '/admin/incidents' }, { label: row.publicTrackingId }]} title={title} actions={<>
+      <PageHeader crumbs={[{ label: incidents('title'), href: '/admin/incidents' }, { label: row.publicTrackingId }]} title={title} actions={<>
         {next && <Button type="button" icon={state === 'hold' ? FiCalendar : NEXT_ICON[next]} isLoading={saving} onClick={() => run(next)}>{t(state === 'hold' ? 'next.plan' : `next.${next as 'type' | 'accept' | 'job' | 'repair' | 'close'}`)}</Button>}
-        {worker && state === 'assigned' && <Button type="button" icon={FiPlay} isLoading={saving} onClick={() => void atOnce('start', t('started'))}>{t('start')}</Button>}
-        {worker && row.status === 'IN_PROGRESS' && <Button type="button" icon={FiCamera} onClick={() => setOpen('send')}>{t('sendRepair')}</Button>}
         <DropdownMenu label={t('more')} trigger={<IconButton type="button" bordered icon={FiMoreHorizontal} label={t('more')} />} items={[
           ...(row.mayDecide && !isClosed(row) ? [
             { icon: FiTag, label: t('changeType'), disabled: !may('type'), onSelect: () => setOpen('type') },
@@ -87,7 +83,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
             { icon: FiTrendingUp, label: t('seePriority'), onSelect: () => setOpen('priority') },
             { icon: FiUserCheck, label: t(holding ? 'planOrPerson' : 'assignWorker'), disabled: !may('job'), onSelect: () => setOpen('job') },
           ] : []),
-          ...((row.mayDecide || worker) && holding ? [state === 'hold' ? { icon: FiPlay, label: t('resume'), onSelect: () => run('resume') } : { icon: FiPause, label: t('hold'), onSelect: () => setOpen('hold') }] : []),
+          ...(row.mayDecide && holding ? [state === 'hold' ? { icon: FiPlay, label: t('resume'), onSelect: () => run('resume') } : { icon: FiPause, label: t('hold'), onSelect: () => setOpen('hold') }] : []),
           ...(row.mayDecide && !isClosed(row) ? ['-' as const, { icon: FiSlash, label: incidents('reject'), destructive: true, disabled: !may('reject'), onSelect: () => setOpen('reject') }, '-' as const] : []),
           { icon: FiCopy, label: incidents('copy'), onSelect: copy },
           { icon: FiRotateCcw, label: t('refresh'), onSelect: () => void onChanged() },
@@ -99,8 +95,8 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       </div>
       {problem && <Alert tone="danger">{problem}</Alert>}
       {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
-      {!row.mayDecide && !worker && !isClosed(row) && <Alert tone="neutral" title={t('notYours')}>{row.triageOwner?.email ? t('notYoursOwner', { name: personName(row.triageOwner.email) }) : t('notYoursText')}</Alert>}
-      {state === 'duplicate' && <Alert tone="neutral" title={incidents('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{incidents('duplicateText')}</span>{!worker && <span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`}>{incidents('duplicateOpen')}</ButtonLink></span>}</span></Alert>}
+      {!row.mayDecide && !isClosed(row) && <Alert tone="neutral" title={t('notYours')}>{row.triageOwner?.email ? t('notYoursOwner', { name: personName(row.triageOwner.email) }) : t('notYoursText')}</Alert>}
+      {state === 'duplicate' && <Alert tone="neutral" title={incidents('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{incidents('duplicateText')}</span><span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`}>{incidents('duplicateOpen')}</ButtonLink></span></span></Alert>}
       <RecordTabs row={row} state={state} audit={READS_AUDIT.includes(user.role)} onCheck={next === 'repair' ? () => setOpen('repair') : undefined} />
 
       {open === 'type' && <TypeSheet {...common} first={first} />}
@@ -111,7 +107,6 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       {open === 'hold' && <ReasonDialog title={t('holdTitle')} description={t('holdText')} label={t('holdWhy')} hint={t('kept')} placeholder={t('holdExample')} confirm={t('hold')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('hold', { reason }); done(t('held')); }} />}
       {open === 'reject' && <ReasonDialog destructive title={incidents('rejectTitle')} description={incidents('rejectText', { count: row.reportCount })} label={incidents('rejectLabel')} hint={incidents('rejectHint')} placeholder={incidents('rejectExample')} confirm={incidents('reject')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('transition', { to: 'REJECTED', reason, idempotencyKey: `reject:${key}` }); done(incidents('rejected')); }} />}
       {open === 'close' && <ReasonDialog title={incidents('closeTitle')} description={incidents('closeText')} label={incidents('closeLabel')} hint={incidents('keptHint')} confirm={incidents('closeConfirm')} onClose={() => setOpen('')} onConfirm={async (reason) => { await post('administrative-close', { reason }); done(incidents('closedUnanswered')); }} />}
-      {open === 'send' && <ResolutionSubmissionModal isOpen onClose={() => setOpen('')} incidentId={row.id} onSubmitted={() => done(t('repairSent'))} />}
     </div>
   );
 }

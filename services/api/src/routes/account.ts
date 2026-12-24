@@ -14,8 +14,8 @@ const copyLimiter = rateLimit({ windowMs: 60 * 60_000, max: 5, standardHeaders: 
 const citizensOnly = (req: AuthenticatedRequest, res: Response, next: NextFunction) => req.user!.role === UserRole.CITIZEN ? next() : fail(res, 403, 'CITIZEN_REQUIRED', 'An administrator manages official accounts.');
 
 async function settings(userId: string) {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, displayName: true, role: true, mfaEnabled: true, notificationPreferences: { select: { emailProgress: true, emailAction: true } }, _count: { select: { recoveryCodes: { where: { usedAt: null } } } } } });
-  return { email: user.email, displayName: user.displayName, role: user.role, twoStep: user.mfaEnabled, recoveryCodesLeft: user._count.recoveryCodes, emailProgress: user.notificationPreferences?.emailProgress ?? true, emailAction: user.notificationPreferences?.emailAction ?? true };
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, displayName: true, role: true, departmentId: true, ward: { select: { name: true } }, mfaEnabled: true, notificationPreferences: { select: { emailProgress: true, emailAction: true } }, _count: { select: { recoveryCodes: { where: { usedAt: null } } } } } });
+  return { email: user.email, displayName: user.displayName, role: user.role, department: user.departmentId ? (await prisma.department.findUnique({ where: { id: user.departmentId }, select: { name: true } }))?.name ?? null : null, ward: user.ward?.name ?? null, twoStep: user.mfaEnabled, recoveryCodesLeft: user._count.recoveryCodes, emailProgress: user.notificationPreferences?.emailProgress ?? true, emailAction: user.notificationPreferences?.emailAction ?? true };
 }
 
 router.get('/', authenticateJWT, async (req: AuthenticatedRequest, res, next) => {

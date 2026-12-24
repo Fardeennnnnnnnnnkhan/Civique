@@ -14,6 +14,7 @@ export const REQUIRED_COLUMNS = [
   'user_sessions.device',
   'notification_preferences.email_progress',
   'work_orders.held_at',
+  'resolution_submissions.place_check',
 ] as const;
 
 export const REQUIRED_TABLES = [

@@ -15,7 +15,7 @@ import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
 import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { canTriage, loadPolicyActor } from '../services/policies';
 import { previewRouting } from '../services/routing';
-import { heldSecondsUntil, holdEnded } from '../services/fieldJob';
+import { checkPlace, happenedAt, heldSecondsUntil, holdEnded } from '../services/fieldJob';
 import { withoutReporter } from '../utils/reporterPrivacy';
 import { duplicateDistanceMeters } from '../services/duplicateIntelligence';
 import { APPEAL_WINDOW_DAYS } from '../services/resolutionVerificationPolicy';
@@ -637,7 +637,7 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
           include: { aiAnalyses: { orderBy: { createdAt: 'desc' }, take: 1, select: { category: true, confidence: true, status: true, result: true } } },
         },
         assignee: { select: { id: true, email: true, role: true } },
-        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true, latitude: true, longitude: true } },
+        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true, latitude: true, longitude: true, placeCheck: true, siteSafe: true } },
         workOrder: { select: { status: true, assignedAt: true, startedAt: true, completedAt: true, dueAt: true, heldAt: true, holdReason: true, heldByRole: true, heldSeconds: true } },
         assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } },
       },
@@ -717,6 +717,10 @@ router.post('/:id/start', authenticateJWT, requireRole([
         throw new Error('INCIDENT_NOT_FOUND');
       }
 
+      // A phone that lost the answer sends the same start again.
+      const started = incident.status === IncidentStatus.IN_PROGRESS && incident.assignedTo === actor.id;
+      if (started) return { incident, changed: false };
+
       // Check status: must be ASSIGNED to start work
       if (incident.status !== IncidentStatus.ASSIGNED) {
         throw new Error('INVALID_STATUS_TRANSITION');
@@ -728,15 +732,16 @@ router.post('/:id/start', authenticateJWT, requireRole([
       }
       const workOrder = await (tx as any).workOrder.findUnique({ where: { incidentId: id } });
       if (!workOrder || workOrder.status !== 'ASSIGNED' || workOrder.workerId !== incident.assignedTo) throw new Error('STALE_ASSIGNMENT');
+      const startedAt = happenedAt(req.body?.happenedAt, workOrder.assignedAt);
 
       const updatedIncident = await tx.incident.update({
         where: { id },
         data: {
           status: IncidentStatus.IN_PROGRESS,
-          startedAt: new Date(),
+          startedAt,
         },
       });
-      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(workOrder), status: 'IN_PROGRESS', startedAt: new Date() } });
+      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(workOrder), status: 'IN_PROGRESS', startedAt } });
 
       await logIncidentChange(
         tx,
@@ -746,11 +751,12 @@ router.post('/:id/start', authenticateJWT, requireRole([
         {
           previousStatus: incident.status,
           newStatus: IncidentStatus.IN_PROGRESS,
+          startedAt,
         }
       );
-      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}` });
+      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}:${workOrder.assignedAt.getTime()}` });
 
-      return updatedIncident;
+      return { incident: updatedIncident, changed: true };
     }, {
       // Restored Supabase environments can have several-second round trips.
       // The default Prisma interactive timeout is too short for the audited
@@ -760,14 +766,14 @@ router.post('/:id/start', authenticateJWT, requireRole([
     });
 
     try {
-      broadcastIncident('incident:updated', result);
+      if (result.changed) void broadcastIncident('incident:updated', result.incident);
     } catch (wsErr) {
       console.error('Socket broadcast failed on start work:', wsErr);
     }
 
     return res.json({
       success: true,
-      incident: result,
+      incident: result.incident,
     });
   } catch (error: any) {
     console.error('Failed to start incident repair:', error);
@@ -882,7 +888,10 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
     }
     const activeOrder = await (prisma as any).workOrder.findUnique({ where: { incidentId: id } });
     if (!activeOrder || activeOrder.status !== 'IN_PROGRESS' || activeOrder.workerId !== incident.assignedTo) return res.status(409).json({ success: false, error: { code: 'STALE_ASSIGNMENT', message: 'No active work order exists for this resolution.' } });
-    if (parsedLat !== null && parsedLng !== null && (Math.abs(parsedLat - incident.latitude) > 0.05 || Math.abs(parsedLng - incident.longitude) > 0.05)) return res.status(400).json({ success: false, error: { code: 'GPS_OUT_OF_TOLERANCE', message: 'Evidence location is too far from the incident.' } });
+    // A wrong pin or a phone without a place must not stop a finished repair. A person checks those.
+    const accuracy = Number(req.body.accuracy);
+    const locationAccuracy = req.body.accuracy !== undefined && req.body.accuracy !== '' && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
+    const place = checkPlace(incident, { latitude: parsedLat, longitude: parsedLng, accuracy: locationAccuracy });
 
     const originalExt = validatedEvidence.original.mimeType === 'image/png' ? 'png' : validatedEvidence.original.mimeType === 'image/webp' ? 'webp' : 'jpg';
     const evidenceStem = crypto.randomBytes(24).toString('hex');
@@ -922,7 +931,7 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
       });
       const duplicate = await (tx as any).resolutionSubmission.findFirst({ where: { incidentId: id, evidenceSha256: validatedEvidence.sha256 } });
       if (duplicate) throw new Error('DUPLICATE_EVIDENCE');
-      const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng } });
+      const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng, locationAccuracy, distanceMeters: place.meters, placeCheck: place.check, siteSafe: req.body.siteSafe === undefined ? null : String(req.body.siteSafe) === 'true' } });
       await tx.$executeRaw`UPDATE resolution_submissions SET evidence_original_path=${originalPath},evidence_mime_type=${validatedEvidence.mimeType},evidence_width=${validatedEvidence.width ?? null},evidence_height=${validatedEvidence.height ?? null},idempotency_key=${idempotencyKey.trim()} WHERE id=${submission.id}::uuid`;
       await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(activeOrder), status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
       await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 6 });
@@ -937,6 +946,8 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
           newStatus: IncidentStatus.AI_VERIFICATION,
           evidencePath: uploadedPath,
           resolvedNotes: resolvedNotes || '',
+          placeCheck: place.check,
+          distanceMeters: place.meters,
         }
       );
       await emitLifecycle(tx, { incidentId: id, eventType: 'RESOLUTION_SUBMITTED', state: IncidentStatus.AI_VERIFICATION, actorRole: actor.role, actorLabel: 'Assigned field worker', metadata: { submissionId: submission.id }, correlationId: `resolution-submitted:${submission.id}` });

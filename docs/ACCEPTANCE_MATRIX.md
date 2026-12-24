@@ -151,6 +151,20 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Zonal officer in a browser, screen reader, real phone, live AI, real email | NOT TESTED |
 
+## Rebuild Module 7 Evidence (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:field` | PASS: own jobs only and no reporter, steps sent twice count once, 150 m check, far or unknown place goes to a person, returned jobs, history, moved and stopped jobs |
+| Access, accounts, reporting, tracking, public, workspace, incident, outbox, m5, m16, m17, workflow, realtime, queue and classification suites | PASS |
+| Golden flow | FAILS as after Module 6 at 2 scenarios: the AI verification is not audited (Module 8) |
+| Unit tests, typecheck, API, worker and web builds | PASS |
+| Web lint | 112 errors in older pages, none in the field worker pages |
+| Browser at 360, 768 and 1440px: today, job, hold, send near, too far and without a place, reload of a half-filled form, history, profile, Hindi | PASS, no console errors |
+| Browser without a network: start, photo and note, then sending once in order after reconnecting; a job that moved meanwhile | PASS |
+| Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
+| Real phone, camera and GPS, screen reader, live AI, real email | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

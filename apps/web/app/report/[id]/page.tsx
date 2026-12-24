@@ -25,7 +25,7 @@ export default function ReportPage() {
   const role = user?.role;
   const load = useCallback(() => {
     if (!role) return;
-    if (role === 'FIELD_WORKER') { router.replace('/admin/worker'); return; }
+    if (role === 'FIELD_WORKER') { router.replace(`/admin/worker?job=${id}`); return; }
     apiFetch<{ report: ReportProgress & { incident?: { id: string } | null } }>(`/reports/${id}`).then((data) => {
       if (role !== 'CITIZEN') { router.replace(`/admin/incidents/${data.report.incident?.id ?? data.report.incidentId ?? id}`); return; }
       setReport(data.report); setState('ready');

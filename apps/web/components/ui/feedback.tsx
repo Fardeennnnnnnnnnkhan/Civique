@@ -46,7 +46,7 @@ export function ErrorState({ kind = 'error', onRetry }: { kind?: 'error' | 'deni
   return <div className="cq-ui cq-state" role="alert"><span className={`cq-badgeicon cq-tone-${denied ? 'neutral' : 'danger'}`}><Icon as={denied ? FiLock : FiAlertCircle} /></span><h3 className="cq-section">{t(denied ? 'deniedTitle' : 'errorTitle')}</h3><p className="cq-muted">{t(denied ? 'deniedText' : 'errorText')}</p>{!denied && onRetry && <div className="cq-row"><Button type="button" variant="secondary" icon={FiRotateCw} onClick={onRetry}>{t('retry')}</Button></div>}</div>;
 }
 
-export function OfflineBanner({ pending = 0 }: { pending?: number }) {
+export function OfflineBanner({ pending = 0, saves }: { pending?: number; /** The page keeps changes and sends them later. */ saves?: boolean }) {
   const t = useTranslations('state');
-  return <div className="cq-ui cq-offline" role="status"><Icon as={FiWifiOff} small />{pending ? t('offlinePending', { count: pending }) : t('offline')}</div>;
+  return <div className="cq-ui cq-offline" role="status"><Icon as={FiWifiOff} small />{pending ? t('offlinePending', { count: pending }) : t(saves ? 'offlineSaves' : 'offline')}</div>;
 }

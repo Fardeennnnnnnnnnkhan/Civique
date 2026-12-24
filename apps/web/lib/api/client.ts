@@ -1,4 +1,4 @@
-import { clearDraft } from '../report/draft';
+import { clearDraft, forget } from '../report/draft';
 
 export type ApiError = Error & { status?: number; code?: string; challengeToken?: string };
 
@@ -151,7 +151,8 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
 
 export async function logout(allSessions = false) {
   // The next person on this device must not find an unfinished report.
-  await clearDraft();
+  // Repairs that wait for a signal stay: only their owner sees them, and they are sent after the next sign-in.
+  await Promise.all([clearDraft(), forget('worker-jobs')]);
   return apiFetch(`/auth/${allSessions ? 'logout-all' : 'logout'}`, { 
     method: 'POST', 
     body: JSON.stringify({}) 

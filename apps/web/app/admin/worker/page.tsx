@@ -1,5 +1,6 @@
-import { WorkerJobs } from '@/components/civique/worker-jobs';
+import { Suspense } from 'react';
+import { WorkerApp } from '@/components/civique/worker-jobs';
 
 export default function WorkerTodayPage() {
-  return <WorkerJobs />;
+  return <Suspense><WorkerApp /></Suspense>;
 }

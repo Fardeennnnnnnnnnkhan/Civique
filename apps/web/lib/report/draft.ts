@@ -74,6 +74,11 @@ function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRe
   });
 }
 
+/** Other things kept on this device, each under its own name. */
+export const keep = (slot: string, value: unknown) => run('readwrite', (store) => store.put(value, slot)).then(() => true, () => false);
+export const kept = <T,>(slot: string) => run<T | undefined>('readonly', (store) => store.get(slot)).catch(() => undefined);
+export const forget = (slot: string) => run('readwrite', (store) => store.delete(slot)).then(() => true, () => false);
+
 /** Private windows may refuse storage. Reporting still works, only without a saved draft. */
 export const saveDraft = (draft: Draft) => run('readwrite', (store) => store.put(draft, SLOT)).then(() => true, () => false);
 export const clearDraft = () => run('readwrite', (store) => store.delete(SLOT)).then(() => true, () => false);

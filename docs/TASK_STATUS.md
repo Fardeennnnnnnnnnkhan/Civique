@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 6 — Incident record (branch `rebuild/ui-first`)
+UI-first rebuild, Module 7 — Field worker (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 6. All three design batches are approved. Module 7 has not started.
+**Waiting for:** the user's review of Modules 3 to 7. All three design batches are approved. Module 8 has not started.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -107,7 +107,21 @@ Shown differently from the old page: field workers are sorted by ward, departmen
 
 Added to the design: officials can also put a job on hold, not only the field worker.
 
-Follow-ups: field workers still send a repair through the old English form, and their Today page does not show a hold or finish-by day (Module 7); checking a repair does not show the AI's opinion (Module 8); after the last escalation step the job is still handed to the commissioner (Module 9); notices are English only (Module 9).
+Follow-ups: checking a repair does not show the AI's opinion (Module 8); after the last escalation step the job is still handed to the commissioner (Module 9); notices are English only (Module 9).
+
+### Module 7 — Field worker (built, waiting for review)
+
+- [x] Today, one job, "Show the repair", "Waiting to send" and History, made for a phone, in English and Hindi. The profile shows role, department and ward.
+- [x] Works without a signal: start, hold, carry on and the repair are kept on the phone and sent once, in order.
+- [x] 150 m place check with the distance shown before sending. Too far away or no sure place: the repair is accepted and an official decides, with a warning in the check panel.
+- [x] A job that came back shows why, from the citizen or the official, and the officer's note.
+- [x] An unfinished repair form is kept on the phone.
+- [x] Fixed on the way: starting a job a second time was not recorded in the history, and a repair was refused when the pin on the map was wrong.
+- [x] `npm run test:integration:field`. See ADR-023.
+
+Different from the design: the photo can also be chosen from the phone, as before. A sent-back job is started again by its field worker after the officer assigns it.
+
+Follow-ups: opening Civique from nothing without a signal needs a service worker; directions open OpenStreetMap in the browser, not the phone's map app; the old English modal for people (`UserStatusModal`) waits for Module 10; after the last escalation step a job shows as "Stopped" until an official acts (Module 9).
 
 ### Found while building Module 4
 

@@ -13,7 +13,7 @@ export type IncidentRecord = Omit<QueueIncident, 'title' | 'assigneeEmail'> & {
   latitude: number; longitude: number; priorityScore: number; slaBreached: boolean; resolvedAt: string | null; appealUntil: string | null; citizenConfirmationDeadline: string | null;
   department: Place | null; usualDepartment: Place | null; triageOwner: { email: string | null } | null; assignee: { id: string; email: string; role: string } | null;
   /** Newest first. */
-  reports: SentReport[]; afterPhotoUrls: string[]; resolutionSubmissions: Array<{ notes: string | null; verificationStatus: string; submittedAt: string; metersAway: number | null }>;
+  reports: SentReport[]; afterPhotoUrls: string[]; resolutionSubmissions: Array<{ notes: string | null; verificationStatus: string; submittedAt: string; metersAway: number | null; placeCheck: 'NEAR' | 'FAR' | 'UNKNOWN' | null; siteSafe: boolean | null }>;
   job: Job | null; timeline: TimelineEvent[]; mayDecide: boolean;
 };
 

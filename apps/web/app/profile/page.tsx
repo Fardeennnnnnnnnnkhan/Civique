@@ -12,7 +12,7 @@ import { clearDraft } from '@/lib/report/draft';
 import { useSessionUser } from '@/lib/session-user';
 import Shell from '../components/Shell';
 
-type Account = { email: string; displayName: string | null; role: string; twoStep: boolean; recoveryCodesLeft: number; emailProgress: boolean; emailAction: boolean };
+type Account = { email: string; displayName: string | null; role: string; department: string | null; ward: string | null; twoStep: boolean; recoveryCodesLeft: number; emailProgress: boolean; emailAction: boolean };
 type Session = { id: string; device: string | null; createdAt: string; lastUsedAt: string | null; current: boolean };
 const SECTIONS = [
   { id: 'details', icon: FiUser, shows: () => true },
@@ -59,6 +59,7 @@ export default function ProfilePage() {
 
 function Details({ account, onSaved }: Part) {
   const t = useTranslations('profile');
+  const roles = useTranslations('role');
   const router = useRouter();
   const locale = useLocale();
   const [name, setName] = useState(account.displayName ?? ''), [language, setLanguage] = useState<string>(locale), [busy, setBusy] = useState(false), [sending, setSending] = useState(false);
@@ -76,6 +77,7 @@ function Details({ account, onSaved }: Part) {
     catch (error) { showToast((error as Error).message, 'danger'); } finally { setSending(false); }
   };
   return <Card title={t('details')} description={t(account.role === 'CITIZEN' ? 'detailsNote' : 'detailsNoteOfficial')}><form className="cq-stack" data-gap="6" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    {account.role !== 'CITIZEN' && <dl className="cq-dl"><div><dt>{t('role')}</dt><dd>{roles(account.role as 'FIELD_WORKER')}</dd></div>{account.department && <div><dt>{t('department')}</dt><dd>{account.department}</dd></div>}{account.ward && <div><dt>{t('ward')}</dt><dd>{account.ward}</dd></div>}</dl>}
     <FormField label={t('name')} optional><Input autoComplete="name" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></FormField>
     <FormField label={t('email')} hint={t('emailConfirmed')}><Input icon={FiMail} type="email" value={account.email} readOnly /></FormField>
     <RadioGroup label={t('language')} value={language} onChange={setLanguage} options={[{ value: 'en', label: 'English' }, { value: 'hi', label: 'हिन्दी' }]} />

@@ -2,6 +2,32 @@
 
 ---
 
+## ADR-023: Field Work Goes Through a List on the Phone, and a Doubtful Place Goes to a Person
+
+### Date
+2026-12-24
+
+### Decision
+- Start, hold, carry on and the repair photo are first saved on the phone and then sent, oldest first. Each step has its own key and the server counts it once. A clear refusal stays visible with "Try again" and "Remove"; anything else is tried again.
+- A repair photo is near when it was taken within 150 m and the phone is sure to within 150 m. Farther away, or without a sure place, it is still accepted, but the AI may not pass it on: an official decides.
+- All pages of a job live at one address (`/admin/worker`), so they open without a signal.
+- A field worker's history comes from the repairs they sent, not from the current job, so it stays when the job moves to someone else.
+- Waiting repairs stay on the phone after signing out. Only the same account sees and sends them.
+
+### Reason
+Field work happens where the signal is poor. The old rule let photos through from about 5 km away, passed photos without any place, and refused a finished repair when the pin was wrong.
+
+### Alternatives Considered
+- A service worker that sends in the background: later. It would also let the page open from nothing without a signal, but needs its own update and sign-in handling.
+- Refusing photos taken too far away: rejected, because a wrong pin is not the field worker's mistake.
+
+### Consequences
+- Migration `20261226090000_repair_place_check` must be applied; it only adds.
+- Repairs sent before this module and not yet checked by the AI go to a person.
+- The page must be opened once with a signal, and waiting steps leave only while Civique is open.
+
+---
+
 ## ADR-022: The Reporter Stays Unnamed, Holds Do Not Stop the Clock, and Words Count After a Check
 
 ### Date

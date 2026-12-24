@@ -69,7 +69,7 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
               items={[{ icon: FiUser, label: t('profile'), onSelect: () => router.push('/profile') }, '-', { icon: FiLogOut, label: t('signOut'), onSelect: onLogout }]} />
           </>}
         </header>
-        {!online && <OfflineBanner pending={pending} />}
+        {!online && <OfflineBanner pending={pending} saves={kind === 'worker'} />}
         <main id="content" tabIndex={-1} className="cq-page">{children}</main>
         {kind === 'worker' && <BottomBar items={items} />}
       </div>

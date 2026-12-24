@@ -1,5 +1,5 @@
-import { WorkerJobs } from '@/components/civique/worker-jobs';
+import { WorkerHistory } from '@/components/civique/worker-jobs';
 
 export default function WorkerHistoryPage() {
-  return <WorkerJobs finished />;
+  return <WorkerHistory />;
 }
