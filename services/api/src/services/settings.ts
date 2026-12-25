@@ -9,14 +9,14 @@ import type { Actor } from './people';
 import { markErrorsSeen, recentErrors } from './errors';
 import { countDue } from './retention';
 import { normalizeCategory, previewRouting } from './routing';
-import { FEATURES, featuresOf } from './site';
+import { FEATURES, featuresOf, workingCity } from './site';
 import type { Features } from './site';
 import { CIVIQUE_TAXONOMY } from './taxonomy';
 import { UNDO_DAYS } from './wardMap';
 
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
 type Db = Prisma.TransactionClient | typeof prisma;
-const KEYS = Object.keys(CIVIQUE_TAXONOMY);
+export const KEYS = Object.keys(CIVIQUE_TAXONOMY);
 /** Always offered, so nobody is left without a choice. */
 export const LOCKED_TYPE = 'OTHER';
 /** Short mark of what someone saw. Saving with an old mark means that someone else saved in between. */
@@ -68,9 +68,10 @@ async function contact(db: Db, cityId: string) { const saved = await db.citySett
 const features = async (db: Db, cityId: string) => featuresOf((await db.citySettings.findUnique({ where: { cityId } }))?.features);
 const alerts = async (db: Db, cityId: string) => cityAlertsOf((await db.citySettings.findUnique({ where: { cityId } }))?.alerts);
 
-/** The city whose settings this person changes. A super admin works on the first active city unless one is named. */
+/** The city whose settings this person changes, also before it opens. A super admin works on the city they chose, or else on the first one. */
 export async function settingsCity(actor: Actor, asked?: string) {
-  const city = await prisma.city.findFirst({ where: { active: true, ...(actor.role === UserRole.SUPER_ADMIN ? (asked ? { id: asked } : {}) : { id: actor.cityId ?? '00000000-0000-0000-0000-000000000000' }) }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
+  const chosen = actor.role === UserRole.SUPER_ADMIN ? asked ?? await workingCity(actor.id) : actor.cityId ?? '00000000-0000-0000-0000-000000000000';
+  const city = await prisma.city.findFirst({ where: chosen ? { id: chosen } : { active: true }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
   if (!city) throw fail('NOT_FOUND', 'This city was not found.');
   return city;
 }
@@ -94,6 +95,8 @@ async function change<T>(actor: Actor, cityId: string, action: string, mark: str
 const differences = (before: Record<string, unknown>, after: Record<string, unknown>) => Object.fromEntries(Object.keys(after).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => [key, { from: before[key] ?? null, to: after[key] ?? null }])) as Prisma.InputJsonObject;
 
 export const saveTypes = (actor: Actor, cityId: string, mark: string, wanted: Record<string, { active: boolean; aiSuggests: boolean }>) => change(actor, cityId, 'TYPES_SAVED', mark, types, async (tx, before) => {
+  // The types are the same in all cities, so one city does not change them for the others.
+  if (actor.role !== UserRole.SUPER_ADMIN && await tx.city.count({ where: { OR: [{ active: true }, { id: cityId }] } }) > 1) throw fail('FORBIDDEN', 'All cities share these types. Only the super admin may change them.');
   const old = Object.fromEntries((before as { types: Array<{ key: string; active: boolean; aiSuggests: boolean }> }).types.map(({ key, ...rest }) => [key, rest]));
   const next = Object.fromEntries(Object.entries(wanted).filter(([key]) => KEYS.includes(key) && key !== LOCKED_TYPE));
   for (const [key, value] of Object.entries(next)) await tx.category.upsert({ where: { key }, update: value, create: { key, name: CIVIQUE_TAXONOMY[key], ...value } });

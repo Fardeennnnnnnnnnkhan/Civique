@@ -7,7 +7,8 @@ import { AuthenticatedRequest, authenticateJWT, identifyUser, requireRole } from
 import { appeal, cases, cityUpdate, claims, comment, complain, decide, editComment, feed, follow, hidePerson, mark, myPage, onePost, publish, reviewAppeal, reviewClaim, setAlias, showPerson, withdraw } from '../services/community';
 import type { Reader } from '../services/community';
 import { loadPolicyActor } from '../services/policies';
-import { siteOf } from '../services/site';
+import { cityOf } from '../services/site';
+import { perPerson } from '../utils/limits';
 import { ACTIONS, REASONS } from '../services/socioPolicy';
 
 const router = Router();
@@ -26,15 +27,14 @@ const handle = <S extends z.ZodTypeAny>(schema: S, work: (req: AuthenticatedRequ
 const maybe = async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => { try { await identifyUser(req); next(); } catch (error) { next(error); } };
 const reader = (req: AuthenticatedRequest): Reader => (req.user ? { id: req.user.id, role: req.user.role as UserRole } : null);
 // Counted per person: many phones share one internet address.
-const citizen = [authenticateJWT, requireRole([UserRole.CITIZEN]), rateLimit({ windowMs: 60_000, max: 60, keyGenerator: (req) => (req as AuthenticatedRequest).user!.id, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'TOO_MANY', message: 'Please wait a minute.' } } })];
+const citizen = [authenticateJWT, requireRole([UserRole.CITIZEN]), rateLimit({ windowMs: 60_000, max: 60, keyGenerator: (req) => perPerson(req), standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'TOO_MANY', message: 'Please wait a minute.' } } })];
 const official = [authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];
 const ID = '([0-9a-fA-F-]{36})', nothing = z.object({}).passthrough(), uuid = z.string().uuid(), reason = z.string().trim().min(5).max(500), flag = z.enum(['true', 'false']).optional();
 const target = z.object({ postId: uuid.nullish().transform((value) => value ?? null), commentId: uuid.nullish().transform((value) => value ?? null) });
 const one = (value: { postId: string | null; commentId: string | null }) => { if (Boolean(value.postId) === Boolean(value.commentId)) throw Object.assign(new Error('This is gone already.'), { code: 'NOT_FOUND' }); return value; };
 
 router.get('/', maybe, handle(z.object({ sort: z.enum(['new', 'support']).default('new'), category: z.string().max(40).optional(), wardId: uuid.or(z.literal('')).optional(), state: z.enum(['open', 'fixed', '']).optional(), saved: flag, following: flag, search: z.string().trim().max(100).default(''), cursor: z.string().max(200).optional() }), async (req, query) => {
-  const { cityId } = await siteOf();
-  return feed(cityId!, reader(req), { ...query, category: query.category || null, wardId: query.wardId || null, state: query.state || null, saved: query.saved === 'true', following: query.following === 'true', cursor: query.cursor || null });
+  return feed((await cityOf(req))!, reader(req), { ...query, category: query.category || null, wardId: query.wardId || null, state: query.state || null, saved: query.saved === 'true', following: query.following === 'true', cursor: query.cursor || null });
 }));
 router.get('/me', ...citizen, handle(nothing, (req) => myPage(req.user!.id)));
 router.put('/me/alias', ...citizen, handle(z.object({ alias: z.string().trim().max(60) }), (req, { alias }) => setAlias(req.user!.id, alias)));

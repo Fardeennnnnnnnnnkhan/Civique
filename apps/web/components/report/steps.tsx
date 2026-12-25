@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
@@ -60,6 +61,7 @@ const SEARCH_PAUSE_MS = 450;
 
 export function PlaceStep({ draft, set, error, city, cityFailed, onRetryCity }: StepProps & { city: City | null; cityFailed: boolean; onRetryCity: () => void }) {
   const t = useTranslations('report');
+  const cityName = useCity();
   const { spot } = draft;
   const [gps, setGps] = useState<'' | 'looking' | 'blocked' | 'missing'>('');
   const [accuracy, setAccuracy] = useState(0);
@@ -119,7 +121,7 @@ export function PlaceStep({ draft, set, error, city, cityFailed, onRetryCity }: 
       <SpotMap city={city} spot={spot} focus={focus} onPlace={(lat, lng) => put(lat, lng)} />
       {cityFailed && <Alert tone="warning" title={t('mapFailed')}><p>{t('mapFailedText')}</p><Button type="button" size="sm" variant="secondary" className="mt-2" onClick={onRetryCity}>{t('retryMap')}</Button></Alert>}
       <p className="cq-hint" role="status">{!spot ? (focus ? t('tapInWard', { ward: focus.name }) : t('noSpot')) : spot.ward ? <><strong>{spot.ward}.</strong> {accuracy > 100 ? t('roughSpot', { meters: accuracy }) : t('dragPin')}</> : spot.ward === undefined ? t('wardUnknown') : ''}</p>
-      {spot?.ward === null && <Alert tone="danger" title={t('outside')}>{t('outsideText', { count: city?.wards.length ?? 85 })}</Alert>}
+      {spot?.ward === null && <Alert tone="danger" title={t('outside', { city: cityName })}>{t('outsideText', { count: city?.wards.length ?? 0, city: cityName })}</Alert>}
     </div>
     <FormField label={t('landmark')} optional hint={t('landmarkHint')}><Input value={draft.landmark} maxLength={200} onChange={(event) => set({ landmark: event.target.value })} placeholder={t('landmarkPlaceholder')} /></FormField>
     <ErrorLine>{spot?.ward === null ? '' : error}</ErrorLine>

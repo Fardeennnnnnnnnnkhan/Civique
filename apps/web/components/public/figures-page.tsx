@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FiDownload } from 'react-icons/fi';
@@ -20,6 +21,7 @@ function PublicFigures() {
   const t = useTranslations('publicFigures');
   const figures = useTranslations('figures');
   const incidents = useTranslations('incidents');
+  const cityName = useCity();
   const label = useCategoryLabel();
   const { range, number } = useDays();
   const [days, setDays] = useState<Days>('30');
@@ -29,7 +31,7 @@ function PublicFigures() {
   const strong = (text: React.ReactNode) => <strong>{text}</strong>;
   return (
     <div className="cq-content">
-      <div className="cq-herorow"><div className="cq-stack"><h1 className="cq-lead">{t('question', { city: data?.city ?? 'Indore' })}</h1><p className="cq-muted">{data ? t('updated', { range: range(data.period) }) : t('nightly')}</p><div><PeriodSelect value={days} onChange={setDays} /></div></div><div className="cq-hide-sm"><Skyline /></div></div>
+      <div className="cq-herorow"><div className="cq-stack"><h1 className="cq-lead">{t('question', { city: cityName || data?.city || '…' })}</h1><p className="cq-muted">{data ? t('updated', { range: range(data.period) }) : t('nightly')}</p><div><PeriodSelect value={days} onChange={setDays} /></div></div><div className="cq-hide-sm"><Skyline /></div></div>
       {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
       {!data ? <Card>{state === 'loading' ? <SkeletonList rows={6} /> : <ErrorState onRetry={reload} />}</Card>
         : !data.enough ? <Card><EmptyState art title={t('emptyTitle')}>{t('emptyText', { count: data.minimum })}</EmptyState></Card>

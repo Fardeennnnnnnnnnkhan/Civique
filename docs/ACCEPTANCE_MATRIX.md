@@ -276,6 +276,26 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | All suites, unit tests, typecheck, builds | PASS |
 | A real system of the city | NOT TESTED, there is no agreement |
 
+## Rebuild Module 18 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:cities` | PASS: closed until ready, own map and people, report by place, choice of a visitor, 17 pages and 7 record addresses without a leak, no action across cities, routing, extra parts, closing |
+| Browser at 360, 768 and 1440px: add, ward map, open, link, footer, wrong link, close, Hindi | PASS, no console errors |
+| axe on every page, sign-in and sign-up unchanged | PASS: 0 to fix; 4 pale texts on the locked sign-in pages remain |
+| All suites, unit tests, typecheck, builds | PASS |
+
+## Whole-Platform Test Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Report to resolution in the browser, account with AI and guest without AI | PASS, 13 steps each, no console errors |
+| Permissions: every address, every role, and strangers on a real problem | PASS |
+| Every link followed, 8 roles and guests, 13 runs in English or Hindi | PASS, 0 findings |
+| Journeys of Modules 4 to 18 repeated | PASS |
+| AI service without a key | PASS: says it is not configured, never invents an answer |
+| AI with a real provider, real email, real phone | NOT TESTED, needs permission or a device |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

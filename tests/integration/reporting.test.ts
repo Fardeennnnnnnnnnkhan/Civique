@@ -229,6 +229,12 @@ async function main() {
       assert.ok(!JSON.stringify((await api.prisma.job.findUniqueOrThrow({ where: { id: jobs[0].id } })).payload).includes('guest@'));
       await api.prisma.job.delete({ where: { id: jobs[0].id } });
     });
+    await check('one person who sends too much does not stop another on the same connection', async () => {
+      const busy = await api.user(UserRole.CITIZEN), quiet = await api.user(UserRole.CITIZEN), empty = (who: typeof busy) => api.call(who, 'POST', '/reports', new FormData());
+      const statuses: number[] = [];
+      for (let index = 0; index < 31; index += 1) statuses.push((await empty(busy)).status);
+      assert.deepEqual([statuses[0], statuses[30], (await empty(quiet)).status], [400, 429, 400]);
+    });
     await check('ward outlines are light and place search stays inside the city', async () => {
       const wards = await api.call(null, 'GET', '/geography/wards');
       assert.ok(wards.body.data.wards.length >= 85 && JSON.stringify(wards.body).length < 120_000, `${JSON.stringify(wards.body).length} bytes`);

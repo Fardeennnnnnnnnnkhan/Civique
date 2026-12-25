@@ -8,7 +8,7 @@ import { HEALTH_PARTS } from '../services/civicHealthPolicy';
 import type { HealthWeights } from '../services/civicHealthPolicy';
 import { loadPolicyActor } from '../services/policies';
 import { settingsCity } from '../services/settings';
-import { siteOf } from '../services/site';
+import { cityOf, siteOf } from '../services/site';
 
 const router = Router();
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
@@ -22,8 +22,8 @@ const guard = (work: (req: AuthenticatedRequest, res: Response) => Promise<unkno
     return fail(res, 500, 'CIVIC_HEALTH_FAILED', 'The scores could not be counted.');
   }
 };
-router.get('/wards', guard(async (_req, res) => { const { cityId, city } = await siteOf(); return cityId ? res.json({ success: true, data: { name: city, ...await healthOf(cityId) } }) : fail(res, 404, 'CITY_NOT_FOUND', 'No city is set up.'); }));
-router.get('/wards/:id([0-9a-fA-F-]{36})', guard(async (req, res) => { const { cityId } = await siteOf(), found = cityId && await wardHealth(cityId, req.params.id); return found ? res.json({ success: true, data: found }) : fail(res, 404, 'WARD_NOT_FOUND', 'This ward was not found.'); }));
+router.get('/wards', guard(async (req, res) => { const { cityId, city } = await siteOf(await cityOf(req)); return cityId ? res.json({ success: true, data: { name: city, ...await healthOf(cityId) } }) : fail(res, 404, 'CITY_NOT_FOUND', 'No city is set up.'); }));
+router.get('/wards/:id([0-9a-fA-F-]{36})', guard(async (req, res) => { const cityId = await cityOf(req), found = cityId && await wardHealth(cityId, req.params.id); return found ? res.json({ success: true, data: found }) : fail(res, 404, 'WARD_NOT_FOUND', 'This ward was not found.'); }));
 
 /* How much each part counts. The people who set up the city decide, and see the effect first. */
 const admins = [authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];

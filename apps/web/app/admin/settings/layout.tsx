@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -16,6 +17,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const t = useTranslations('settings');
   const nav = useTranslations('nav');
   const incidents = useTranslations('incidents');
+  const cityName = useCity();
   const pathname = usePathname();
   const router = useRouter();
   const { role } = useAdminUser();
@@ -34,7 +36,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   return (
     <SettingsContext.Provider value={shared}>
       <div className="cq-content">
-        <PageHeader title={t('title')} note={t('note', { city: shared.settings.city.name })} />
+        <PageHeader title={t('title')} note={t('note', { city: cityName || shared.settings.city.name })} />
         {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
         <div className="cq-settings">
           <nav aria-label={t('sections')}>{pages.map((page) => <NavLink key={page.href} item={{ label: nav(page.key), href: page.href, icon: page.icon, active: pathname === page.href }} />)}</nav>

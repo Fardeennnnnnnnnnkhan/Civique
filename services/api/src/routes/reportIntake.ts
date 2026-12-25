@@ -1,3 +1,4 @@
+import { perPerson } from '../utils/limits';
 import crypto from 'crypto';
 import { NextFunction, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -29,11 +30,11 @@ const CONSENT_VERSION = 'civique-report-consent-v1';
 const YEAR_MS = 365 * 86_400_000;
 
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
-const limiter = (minutes: number, max: number, message: string) => rateLimit({ windowMs: minutes * 60_000, max, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message } } });
+const limiter = (minutes: number, max: number, message: string) => rateLimit({ windowMs: minutes * 60_000, max, keyGenerator: (req) => perPerson(req), standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message } } });
 
-const reportLimiter = limiter(60, 30, 'Too many reports from this connection. Please try again in an hour.');
-const draftLimiter = limiter(15, 20, 'Too many photo checks from this connection. Please choose the type yourself.');
-const nearbyLimiter = limiter(15, 40, 'Too many searches from this connection. Please try again shortly.');
+const reportLimiter = limiter(60, 30, 'Too many reports in one hour. Please try again later.');
+const draftLimiter = limiter(15, 20, 'Too many photo checks in a short time. Please choose the type yourself.');
+const nearbyLimiter = limiter(15, 40, 'Too many searches in a short time. Please try again shortly.');
 
 /**
  * Guests and citizens may report. The web app adds `?as=account` when the person is signed in, so an expired
@@ -94,7 +95,7 @@ async function receipt(storedKey: string, submissionKey: string, userId: string 
 }
 
 // POST /api/v1/reports — one photo and its details, from a guest or a signed-in citizen.
-router.post('/', reportLimiter, guestOrCitizen,
+router.post('/', guestOrCitizen, reportLimiter,
   async (_req, res, next) => (await isWorkflowSchemaCompatible().catch(() => false)) ? next() : fail(res, 503, 'SCHEMA_MIGRATION_REQUIRED', 'Reporting is not available right now. Please try again later.'),
   receivePhoto,
   async (req: AuthenticatedRequest, res: Response) => {
@@ -219,7 +220,7 @@ router.post('/', reportLimiter, guestOrCitizen,
   });
 
 // POST /api/v1/reports/classify-draft — advice while the person is still writing. Never blocks or decides anything.
-router.post('/classify-draft', draftLimiter, guestOrCitizen, receivePhoto, async (req, res) => {
+router.post('/classify-draft', guestOrCitizen, draftLimiter, receivePhoto, async (req, res) => {
   let image: Awaited<ReturnType<typeof normalizeImageBuffer>>;
   // The copy sent to the AI provider is redrawn without the camera's hidden details such as place and phone model.
   try { image = await normalizeImageBuffer(req.file!.buffer, req.file!.mimetype); }

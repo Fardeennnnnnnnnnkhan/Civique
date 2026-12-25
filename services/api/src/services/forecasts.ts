@@ -5,7 +5,7 @@ import type { ScopedUser } from '../utils/scope';
 import { dayName, midnight } from './figures';
 import { ENOUGH, FORECAST_VERSION, SHOWN, WEEKS, checkForecast, expectNext, rangeOf, trendOf } from './forecastPolicy';
 import type { Check } from './forecastPolicy';
-import { siteOf } from './site';
+import { openCities, siteOf } from './site';
 
 const WEEK = 7 * 86_400_000, ALL = '*';
 type Cell = { wardId: string | null; category: string; weeks: number[] };
@@ -50,10 +50,11 @@ export async function fillObserved(cityId: string, now = new Date()): Promise<nu
     UPDATE forecast_cells c SET observed_count=(SELECT count(*) FROM incidents i WHERE i.city_id=${cityId}::uuid AND i.status NOT IN ('REJECTED','DUPLICATE') AND i.created_at>=due.window_end AND i.created_at<due.window_end+INTERVAL '7 days' AND (due.ward_id IS NULL OR i.ward_id=due.ward_id) AND (due.category='*' OR CASE i.category WHEN 'OTHERS' THEN 'OTHER' ELSE i.category END=due.category)) FROM due WHERE due.id=c.id`;
 }
 export async function keepForecasts(now = new Date()) {
-  const site = await siteOf();
-  if (!site.cityId || !site.features.predictions) return;
-  await makeForecast(site.cityId, now);
-  await fillObserved(site.cityId, now);
+  for (const { id } of await openCities()) {
+    if (!(await siteOf(id)).features.predictions) continue;
+    await makeForecast(id, now);
+    await fillObserved(id, now);
+  }
 }
 
 type Line = { key: string; name: string | null; expected: number; low: number; high: number; last: number; trend: string };

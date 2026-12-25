@@ -2,11 +2,11 @@
 
 ## Current Module
 
-UI-first rebuild, Module 17 — Other systems (branch `rebuild/ui-first`)
+UI-first rebuild, Module 18 — Several cities (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
-**Waiting for:** the user's review of Modules 3 to 11. All three design batches are approved.
+**Waiting for:** the user's review of Modules 3 to 18. All planned modules are built. All three design batches are approved.
 
 - [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
 - [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
@@ -21,9 +21,9 @@ UI-first rebuild, Module 17 — Other systems (branch `rebuild/ui-first`)
 - [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
 - [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
 - [x] Design batch 3 approved on 2026-12-23, including 3-day invitations, fixed roles for the pilot, and late work staying with its field worker.
-- [ ] All other pages have the new shell and shared components but keep their old content until their module. The pages with invented figures that were known (`/admin/analytics`) are replaced.
+- [x] Every page is rebuilt in the new design. The sign-in and sign-up pages keep their locked look.
 - [ ] Hindi text needs a review by a fluent speaker.
-- [ ] Sign-in limit counts session refreshes too (20 per 15 minutes per address, `routes/auth.ts`), so a visitor who opens many pages can be blocked from signing in. Fix in Module 1.
+- [x] Refreshing a session has its own limit and no longer uses up the sign-in limit.
 
 ### Module 1 — Sign-in and accounts (built, waiting for review)
 
@@ -208,6 +208,26 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] Signed messages in both directions, retries, and notices when something does not arrive.
 - [x] `npm run test:integration:connections`. The contract is in `docs/runbooks/M24_GOVERNMENT_INTEGRATIONS.md`. See ADR-033.
 - [ ] No real system is connected. That needs a written agreement.
+
+### Module 18 — Several cities (built, waiting for review)
+
+- [x] `/admin/tenants` for the super admin: add, prepare, open, rename and close a city, and choose the one to work on.
+- [x] Visitors choose a city when there is more than one; map, list, figures, community and civic health follow.
+- [x] Fixed: a rule without a city could send a problem to a department of another city; daily scores and predictions ran for the first city only.
+- [x] `npm run test:integration:cities`. See ADR-034.
+
+### Test of the whole platform (2026-12-25)
+
+- [x] One problem from the first photo to "fixed" through the screens of citizen or guest, ward officer, department head, field worker and city admin, with a rejected repair in between; once with AI and account, once without both. Notices, emails, the public map and the sealed history checked on the way.
+- [x] 215 addresses with 9 kinds of visitors, and 20 actions on a real problem by 7 people who have nothing to do with it (`npm run test:integration:permissions`).
+- [x] Every link of all roles followed, in English and Hindi for most: about 300 pages without an error or a missing text.
+- [x] Found and fixed: the slow worker, limits shared by strangers, "Indore" on Hindi pages, the ward map that vanished after ten undone ones, starting a job told a stranger its state, closed cities in a public list, "late" for repairs already sent, a wrong sentence of the history check.
+
+### Before the pilot
+
+- [ ] Decisions and accounts of the user: mail service, hosting, place search, support address, how long data stays.
+- [ ] Container builds (`infra/`) were never run, because base images must be downloaded.
+- [ ] Hindi read by a fluent speaker, a screen reader, a real phone, a printed code, the AI with real photos.
 
 ### Found while building Module 4
 

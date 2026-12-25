@@ -7,7 +7,7 @@ import type { HealthInput, HealthWeights } from './civicHealthPolicy';
 import { dayName, median, midnight } from './figures';
 import type { Actor } from './people';
 import { PUBLIC_INCIDENTS } from './publicIncidents';
-import { siteOf } from './site';
+import { openCities, siteOf } from './site';
 
 const DAYS = 30, DAY = 86_400_000, HOUR = 3_600_000;
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -73,7 +73,12 @@ export async function wardHealth(cityId: string, wardId: string, now = new Date(
 
 /** Writes down the score of each ward once a day, so a change over time can be seen. A second run of the day adds nothing. */
 export async function keepHealth(now = new Date()): Promise<number> {
-  const site = await siteOf();
+  let kept = 0;
+  for (const { id } of await openCities()) kept += await keepHealthOf(id, now);
+  return kept;
+}
+async function keepHealthOf(cityId: string, now: Date): Promise<number> {
+  const site = await siteOf(cityId);
   if (!site.cityId || !site.features.health) return 0;
   // A city starts with the usual weights. They are saved now, because every score belongs to the weights it was made with.
   if (!await policyOf(prisma, site.cityId)) await prisma.$executeRaw`INSERT INTO civic_health_policies (city_id,version,weights,active,activated_at) VALUES (${site.cityId}::uuid,${CIVIC_HEALTH_VERSION},${JSON.stringify(DEFAULT_HEALTH_WEIGHTS)}::jsonb,true,NOW()) ON CONFLICT (city_id,version) DO UPDATE SET active=true,activated_at=NOW()`;

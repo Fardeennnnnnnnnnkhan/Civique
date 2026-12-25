@@ -1,5 +1,6 @@
 'use client';
 
+import { useSite } from '@/lib/site';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FiAlertTriangle, FiCheckCircle, FiHelpCircle, FiMinusCircle, FiPrinter, FiXCircle } from 'react-icons/fi';
@@ -26,7 +27,8 @@ export function ConditionBadge({ condition }: { condition: Condition }) {
 /** Adds something, or changes it. The ward follows from the place on the map. */
 export function AssetSheet({ asset, onClose, onDone }: { asset?: Asset; onClose: () => void; onDone: (id: string) => void }) {
   const t = useTranslations('assets');
-  const city = useLoaded<City>('/geography/wards'), departments = useLoaded<{ departments: Array<{ id: string; name: string }> }>('/geography/departments');
+  const site = useSite();
+  const city = useLoaded<City>('/geography/wards'), departments = useLoaded<{ departments: Array<{ id: string; name: string }> }>(site?.cityId ? `/geography/departments?cityId=${site.cityId}` : null);
   const [kind, setKind] = useState<string>(asset?.kind ?? 'STREETLIGHT'), [code, setCode] = useState(asset?.code ?? ''), [name, setName] = useState(asset?.name ?? ''), [condition, setCondition] = useState<string>(asset?.condition ?? 'GOOD');
   const [department, setDepartment] = useState(asset?.departmentId ?? ''), [installed, setInstalled] = useState(asset?.installedAt?.slice(0, 10) ?? '');
   const [spot, setSpot] = useState<Spot | null>(asset?.latitude != null && asset.longitude != null ? { lat: asset.latitude, lng: asset.longitude } : null), [ward, setWard] = useState('');

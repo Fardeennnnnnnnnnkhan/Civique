@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap, Marker, Polygon } from 'leaflet';
 import { useTranslations } from 'next-intl';
@@ -16,6 +17,7 @@ const CLOSE_UP = 17;
 /** Pick the exact spot. It opens on the whole city, and nothing is chosen until the person chooses it. */
 export function SpotMap({ city, spot, focus, onPlace }: { city: City | null; spot: Spot | null; /** A ward to look at, without choosing a spot in it. */ focus: WardShape | null; onPlace: (lat: number, lng: number) => void }) {
   const t = useTranslations('report');
+  const cityName = useCity();
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<{ map: LeafletMap; L: typeof import('leaflet') } | null>(null);
   const marker = useRef<Marker | null>(null);
@@ -71,7 +73,7 @@ export function SpotMap({ city, spot, focus, onPlace }: { city: City | null; spo
     if (map.map.getZoom() === undefined || map.map.getZoom() < CLOSE_UP - 1) map.map.setView([lat, lng], CLOSE_UP, { animate: false });
     else if (!map.map.getBounds().pad(-0.1).contains([lat, lng])) map.map.panTo([lat, lng], { animate: false });
   }, [map, lat, lng]);
-  useEffect(() => { marker.current?.getElement()?.setAttribute('aria-label', t('pin', { place: ward ?? t('pinUnknown') })); }, [t, ward, map, lat, lng]);
+  useEffect(() => { marker.current?.getElement()?.setAttribute('aria-label', t('pin', { place: ward ?? t('pinUnknown', { city: cityName }) })); }, [t, ward, map, lat, lng, cityName]);
 
   return <div className="cq-mapcanvas cq-picker"><div ref={box} role="application" aria-label={t('map')} onKeyDown={(event) => {
     if (event.key !== 'Enter' || event.target !== event.currentTarget || !map) return;

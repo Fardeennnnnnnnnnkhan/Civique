@@ -156,7 +156,7 @@ async function main() {
       await api.prisma.auditLog.create({ data: { ...log, metadata: log.metadata! } });
       const newest = await api.prisma.adminEvent.findFirstOrThrow({ orderBy: { sequence: 'desc' } });
       await api.prisma.adminEvent.delete({ where: { id: newest.id } });
-      assert.deepEqual([(await verify()).valid, (await verify()).firstFailure], [false, { entry: null, about: null }]);
+      assert.deepEqual([(await verify()).valid, (await verify()).firstFailure], [false, { entry: null, about: null, elsewhere: false }]);
       await api.prisma.adminEvent.create({ data: { ...newest, details: newest.details! } });
       assert.equal((await verify()).valid, true);
     });

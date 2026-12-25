@@ -76,7 +76,7 @@ async function main() {
       assert.equal(await events(near, 'WORK_STARTED'), 1);
       const [row] = (await open(ravi)).filter((item) => item.id === near);
       assert.deepEqual([row.state, row.startedAt], ['started', at]);
-      refused(await act(near, 'start', {}, meena), 400, 'INVALID_STATUS');
+      refused(await act(near, 'start', {}, meena), 403, 'FORBIDDEN');
       const now = new Date(), early = new Date(now.getTime() - 1000);
       assert.equal(happenedAt('2099-01-01', early, now), now);
       assert.equal(happenedAt('2020-01-01', early, now), early);

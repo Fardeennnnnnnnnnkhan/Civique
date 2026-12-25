@@ -1,5 +1,6 @@
 'use client';
 
+import { useSite } from '@/lib/site';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FiCheckCircle, FiClock, FiSend, FiSlash } from 'react-icons/fi';
@@ -39,7 +40,8 @@ function PlaceFields({ value, set, places, mine, tried }: { value: Place; set: (
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function InviteSheet({ mine, cityId, onClose, onDone }: { mine: string; cityId: string | null; onClose: () => void; onDone: (name: string) => void }) {
   const t = useTranslations('people');
-  const { places, state, reload } = usePlaces(cityId);
+  const site = useSite();
+  const { places, state, reload } = usePlaces(cityId ?? site?.cityId ?? null);
   const [name, setName] = useState(''), [email, setEmail] = useState('');
   const [place, setPlace] = useState<Place>({ role: '', departmentId: '', wardId: '', zoneId: '' });
   const goodEmail = EMAIL.test(email.trim());

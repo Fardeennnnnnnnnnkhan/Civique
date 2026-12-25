@@ -27,7 +27,7 @@ export function retryDelaySeconds(attempts: number, maximumSeconds = 300): numbe
 export function createPool(): Pool {
   return new Pool({
     connectionString: process.env.DATABASE_URL,
-    max: Number(process.env.WORKER_DATABASE_POOL_SIZE || 5),
+    max: Number(process.env.WORKER_DATABASE_POOL_SIZE || 8),
     application_name: 'civique-worker',
   });
 }

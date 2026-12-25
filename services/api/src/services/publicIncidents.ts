@@ -14,6 +14,8 @@ const fromGuest = { access: { is: { codeHash: { not: null } } } } satisfies Pris
  */
 export const PUBLIC_INCIDENTS: Prisma.IncidentWhereInput = {
   isPublic: true,
+  // A city that closed leaves the public pages.
+  NOT: { city: { is: { active: false } } },
   status: { in: PUBLIC_STATUSES },
   OR: [
     { status: { in: AFTER_AN_OFFICIAL } },
@@ -62,4 +64,4 @@ export async function oneIncident(where: Prisma.IncidentWhereInput) {
 }
 
 /** What is open now, for the landing page. The figures of the last 30 days come from `publicFigures`. */
-export const openPublicProblems = () => prisma.incident.count({ where: { AND: [PUBLIC_INCIDENTS, { status: { not: 'RESOLVED' } }] } });
+export const openPublicProblems = (cityId: string | null) => prisma.incident.count({ where: { AND: [PUBLIC_INCIDENTS, { cityId, status: { not: 'RESOLVED' } }] } });

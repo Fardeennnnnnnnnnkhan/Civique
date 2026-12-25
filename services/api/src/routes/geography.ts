@@ -4,7 +4,8 @@ import { Prisma, UserRole, GeographyImportStatus } from '@prisma/client';
 import { prisma } from '../db';
 import { resolveLocationToWard, wardShapes } from '../utils/geofence';
 import { placeSearchReady, searchPlaces } from '../services/placeSearch';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { cityOf } from '../services/site';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, requireRole } from '../middleware/auth';
 import { canonicalChecksum, validateWardInputs } from '../services/geographyImport';
 
 const router = Router();
@@ -16,6 +17,7 @@ router.get('/states', async (req: Request, res: Response) => {
     const states = await prisma.state.findMany({
       include: {
         cities: {
+          where: { active: true },
           include: {
             zones: {
               include: {
@@ -44,11 +46,16 @@ router.get('/states', async (req: Request, res: Response) => {
 
 // GET /api/v1/geography/cities
 // Lists all active cities along with zones and wards
-router.get('/cities', async (req: Request, res: Response) => {
+router.get('/cities', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const requestedCityId = typeof req.query.cityId === 'string' ? req.query.cityId : undefined;
+    await identifyUser(req);
+    const own = req.user && req.user.role !== UserRole.CITIZEN ? await cityOf(req) : null;
+    const mayPrepare = req.user?.role === UserRole.SUPER_ADMIN ? {} : { OR: [{ active: true }, ...(own ? [{ id: own }] : [])] };
     const cities = await prisma.city.findMany({
-      where: { active: true, ...(requestedCityId ? { id: requestedCityId } : {}) },
+      orderBy: { createdAt: 'asc' },
+      // An official also finds the city that is being prepared.
+      where: { AND: [mayPrepare, ...(requestedCityId ? [{ id: requestedCityId }] : [])] },
       include: {
         state: true,
         zones: {
@@ -97,7 +104,7 @@ router.post('/import', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRo
   const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { role: true, cityId: true } });
   if (actor?.role !== UserRole.SUPER_ADMIN && actor?.cityId !== cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Boundary imports must remain within your city scope.' } });
   const city = await prisma.city.findUnique({ where: { id: cityId }, select: { id: true, active: true } });
-  if (!city || !city.active) return res.status(404).json({ success: false, error: { code: 'CITY_NOT_FOUND', message: 'The target city is not active.' } });
+  if (!city) return res.status(404).json({ success: false, error: { code: 'CITY_NOT_FOUND', message: 'The target city is not active.' } });
   // This route loads a city for the first time. Settings > Areas replaces a map, because open problems must move with it.
   if (await prisma.ward.count({ where: { active: true, zone: { cityId } } }) && !(await prisma.geographyDataset.count({ where: { source, version } }))) return res.status(409).json({ success: false, error: { code: 'WARD_MAP_EXISTS', message: 'This city has a ward map. Replace it in Settings, under Areas.' } });
   const wards = body.wards as Array<{ sourceCode: string; name: string; zoneName: string; boundary: { type: 'Polygon' | 'MultiPolygon'; coordinates: unknown } }>;
@@ -122,10 +129,11 @@ router.post('/import', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRo
 });
 
 // GET /api/v1/geography/wards — light ward outlines for maps, small enough for a slow phone.
-router.get('/wards', async (_req, res) => {
+router.get('/wards', async (req, res) => {
   try {
-    const shapes = await wardShapes();
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    const shapes = await wardShapes(await cityOf(req));
+    // The browser asks again after a while. Another city is another answer, so nobody in between keeps it.
+    res.setHeader('Cache-Control', 'private, no-cache');
     return res.json({ success: true, data: { ...shapes, placeSearch: placeSearchReady() } });
   } catch (error) {
     console.error('Ward outlines failed:', error);
@@ -138,7 +146,7 @@ router.post('/search', rateLimit({ windowMs: 5 * 60_000, max: 60, standardHeader
   const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
   if (query.length < 3 || query.length > 100) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Type 3 to 100 letters.' } });
   try {
-    return res.json({ success: true, data: { places: await searchPlaces(query) } });
+    return res.json({ success: true, data: { places: await searchPlaces(query, await cityOf(req)) } });
   } catch (error) {
     console.error('Place search failed:', error instanceof Error ? error.message : error);
     return res.status(503).json({ success: false, error: { code: 'PLACE_SEARCH_UNAVAILABLE', message: 'Search is not working right now. Tap the map instead.' } });

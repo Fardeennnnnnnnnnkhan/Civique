@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -19,6 +20,7 @@ export function HealthPage({ hadSession }: { hadSession: boolean }) {
 }
 function City() {
   const t = useTranslations('civicHealth');
+  const cityName = useCity();
   const router = useRouter();
   const { range } = useDays();
   const { data, state, reload } = useLoaded<CityHealth>('/civic-health/wards');
@@ -35,7 +37,7 @@ function City() {
         <DataTable<Ward> label={t('wards')} rows={data.wards} columns={columns} search={(row) => `${row.name} ${row.number ?? ''}`} rowLabel={(row) => row.name} onRowClick={(row) => router.push(`/civic-health/${row.id}`)}
           filters={[{ key: 'level', label: t('all'), value: (row) => row.level ?? 'unknown', options: (['poor', 'fair', 'good', 'unknown'] as const).map((value) => ({ value, label: value === 'unknown' ? t('unknown') : t(`level.${value}`) })) }]}
           empty={<EmptyState icon={FiHeart} title={t('noWards')} />} mobile={(row) => <Link href={`/civic-health/${row.id}`} className="cq-row" data-between data-nowrap><span className="cq-cardtitle">{row.name}</span><ScoreBadge {...row} /></Link>} />
-        <Card title={data.name ?? t('city')} action={<ScoreBadge {...data.city} />}>{data.city.score === null ? <p className="cq-muted">{t('tooFew', { count: data.minimum })}</p> : <HealthParts parts={data.city.parts} weights={data.weights} />}</Card>
+        <Card title={cityName || t('city')} action={<ScoreBadge {...data.city} />}>{data.city.score === null ? <p className="cq-muted">{t('tooFew', { count: data.minimum })}</p> : <HealthParts parts={data.city.parts} weights={data.weights} />}</Card>
       </div>
       <p className="cq-small cq-muted">{t('method', { count: data.minimum })}</p>
     </div>

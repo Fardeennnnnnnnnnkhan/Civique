@@ -115,7 +115,7 @@ export async function replaceWardMap(actor: Actor, cityId: string, file: unknown
     const before: Snapshot = all.map(({ id, datasetId, name: wardName, active, zoneId, sourceCode, boundary }) => ({ id, datasetId, name: wardName, active, zoneId, sourceCode, boundary }));
     // The first map of a city was loaded without naming the city. It stays in the list of maps once its wards belong to the new one.
     await tx.geographyDataset.updateMany({ where: { cityId: null, id: { in: all.flatMap((ward) => ward.datasetId ?? []) } }, data: { cityId } });
-    const dataset = await tx.geographyDataset.create({ data: { source: name.slice(0, 200) || 'Ward map', version: new Date().toISOString(), checksum: `${checksum}:${Date.now()}`, status: 'ACTIVE', importedAt: new Date(), cityId, before: before as unknown as Prisma.InputJsonValue } });
+    const dataset = await tx.geographyDataset.create({ data: { source: name.slice(0, 200) || 'Ward map', version: new Date().toISOString(), checksum: `${checksum}:${Date.now()}`, status: 'ACTIVE', importedAt: new Date(), cityId, ...(before.length ? { before: before as unknown as Prisma.InputJsonValue } : {}) } });
     const byNumber = new Map(all.map((ward) => [ward.sourceCode ?? '', ward]));
     // Names are unique inside a zone. Two wards that swap names would block each other without this first step.
     for (const ward of removed) await tx.ward.update({ where: { id: ward.id }, data: { active: false, name: `${ward.name} (until ${new Date().toISOString().slice(0, 10)} ${ward.id.slice(0, 4)})` } });

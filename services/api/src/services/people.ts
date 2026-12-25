@@ -79,7 +79,8 @@ export async function onePerson(actor: Actor, id: string) {
     prisma.incident.findMany({ where: { triageOwnerId: id, status: { in: CLOCK_RUNS } }, orderBy: { slaDeadline: 'asc' }, take: 25, ...work }),
     prisma.incident.count({ where: { triageOwnerId: id, status: { in: CLOCK_RUNS } } }),
     prisma.incident.count({ where: { workerRef: id, status: IncidentStatus.RESOLVED } }),
-    prisma.incident.count({ where: { OR: [{ triageOwnerId: id }, { assignedTo: id }], status: { in: CLOCK_RUNS }, slaDeadline: { lt: now }, deadlinePausedAt: null } }),
+    // A repair that was sent waits for an official, so the field worker is not late with it.
+    prisma.incident.count({ where: { OR: [{ triageOwnerId: id }, { assignedTo: id, status: { in: [IncidentStatus.ASSIGNED, IncidentStatus.IN_PROGRESS] } }], status: { in: CLOCK_RUNS }, slaDeadline: { lt: now }, deadlinePausedAt: null } }),
     prisma.assignmentHistory.findMany({ where: { workerId: id }, orderBy: { createdAt: 'desc' }, take: 25, select: { id: true, action: true, reason: true, createdAt: true, incident: work } }),
     row.departmentId ? prisma.department.findUnique({ where: { id: row.departmentId }, select: { id: true, name: true, defaultSlaHours: true } }) : null,
     row.departmentId ? prisma.routingRule.findMany({ where: { departmentId: row.departmentId, wardId: null, active: true, category: { active: true } }, select: { category: { select: { key: true } } } }) : [],
@@ -109,7 +110,7 @@ export async function placeFor(actor: Actor, input: Place) {
   if (needs.department && !input.departmentId) throw fail('VALIDATION_ERROR', 'Choose a department.');
   const takesWard = needs.ward || input.role === UserRole.FIELD_WORKER;
   const [city, ward, zone, department] = await Promise.all([
-    prisma.city.findFirst({ where: { id: input.cityId, active: true }, select: { id: true } }),
+    prisma.city.findFirst({ where: { id: input.cityId }, select: { id: true } }),
     takesWard && input.wardId ? prisma.ward.findFirst({ where: { id: input.wardId, active: true, zone: { cityId: input.cityId } }, select: { id: true, zoneId: true } }) : null,
     needs.zone ? prisma.zone.findFirst({ where: { id: input.zoneId!, cityId: input.cityId }, select: { id: true } }) : null,
     needs.department ? prisma.department.findFirst({ where: { id: input.departmentId!, cityId: input.cityId }, select: { id: true } }) : null,

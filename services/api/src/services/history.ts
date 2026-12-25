@@ -141,7 +141,7 @@ export async function historyCsv(actor: ScopedUser, query: Pick<HistoryQuery, 'k
 export async function checkHistory(actor: ScopedUser) {
   const scope: Prisma.IncidentWhereInput = actor.role === UserRole.SUPER_ADMIN ? {} : { cityId: actor.cityId ?? '00000000-0000-0000-0000-000000000000' };
   let checked = 0, after: string | undefined;
-  const broken = (entry: HistoryEntry | null, about: string | null) => ({ valid: false, checked, at: new Date(), firstFailure: { entry, about } });
+  const broken = (entry: HistoryEntry | null, about: string | null, elsewhere = false) => ({ valid: false, checked, at: new Date(), firstFailure: { entry, about, elsewhere } });
   for (;;) {
     const incidents = await prisma.incident.findMany({ where: { AND: [scope, after ? { id: { gt: after } } : {}] }, orderBy: { id: 'asc' }, take: 200, select: { id: true, publicTrackingId: true } });
     if (!incidents.length) break;
@@ -168,5 +168,5 @@ export async function checkHistory(actor: ScopedUser) {
   if (admin.valid) return { valid: true, checked, at: new Date(), firstFailure: null };
   const event = admin.firstFailure ? await prisma.adminEvent.findUnique({ where: { id: admin.firstFailure }, select: { cityId: true } }) : null;
   const mine = event && (actor.role === UserRole.SUPER_ADMIN || event.cityId === actor.cityId);
-  return broken(mine ? (await read([{ source: 'admin', id: admin.firstFailure!, at: new Date() }]))[0] ?? null : null, null);
+  return broken(mine ? (await read([{ source: 'admin', id: admin.firstFailure!, at: new Date() }]))[0] ?? null : null, null, Boolean(admin.firstFailure) && !mine);
 }

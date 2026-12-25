@@ -3,6 +3,8 @@ export type WorkerConfig = {
   leaseMs: number;
   leaseHeartbeatMs: number;
   shutdownGraceMs: number;
+  /** How many jobs one worker does side by side. */
+  jobsAtOnce: number;
 };
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -18,8 +20,10 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   );
   const shutdownGraceMs = positiveInteger(env.WORKER_SHUTDOWN_GRACE_MS, 30_000, 'WORKER_SHUTDOWN_GRACE_MS', 1_000);
 
+  const jobsAtOnce = positiveInteger(env.WORKER_JOBS_AT_ONCE, 3, 'WORKER_JOBS_AT_ONCE', 1);
+
   if (leaseHeartbeatMs >= leaseMs) throw new Error('WORKER_LEASE_HEARTBEAT_MS must be less than WORKER_LEASE_MS');
-  return { pollMs, leaseMs, leaseHeartbeatMs, shutdownGraceMs };
+  return { pollMs, leaseMs, leaseHeartbeatMs, shutdownGraceMs, jobsAtOnce };
 }
 
 function positiveInteger(value: string | undefined, fallback: number, name: string, minimum: number): number {

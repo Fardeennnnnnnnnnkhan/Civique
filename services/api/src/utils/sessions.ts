@@ -66,6 +66,7 @@ export function setSessionCookies(res: CookieResponse, accessToken: string, refr
     cookie('civique_csrf', newCsrf(), { path: '/', maxAge: REFRESH_SECONDS, readable: true }),
   ]);
 }
+export const setCityCookie = (res: CookieResponse, cityId: string) => { res.append('Set-Cookie', cookie('civique_city', cityId, { path: '/', maxAge: 365 * 86400 })); };
 export function clearSessionCookies(res: CookieResponse) {
   res.append('Set-Cookie', [
     cookie('civique_access', '', { path: '/', maxAge: 0 }),

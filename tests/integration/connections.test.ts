@@ -29,6 +29,8 @@ async function main() {
     const spots = await pointsInside(ward.id, ward.boundary, 2);
     const citizen = await api.user(UserRole.CITIZEN), admin = await api.user(UserRole.CITY_ADMIN, { cityId }), root = await api.user(UserRole.SUPER_ADMIN), head = await api.user(UserRole.COMMISSIONER, { cityId }), officer = await api.user(UserRole.WARD_OFFICER, { cityId, zoneId: ward.zoneId, wardId: ward.id });
     foreign = (await api.prisma.city.create({ data: { name: `Elsewhere ${api.run}` } })).id;
+    // The other city uses this part as well, so only the separation of cities can stop its admin.
+    await api.prisma.citySettings.create({ data: { cityId: foreign, features: { integrations: true } } });
     const outsider = await api.user(UserRole.CITY_ADMIN, { cityId: foreign });
     const call = (actor: Actor | null, method: string, path: string, body?: Record<string, unknown>) => api.call(actor, method, `/integrations${path}`, body);
     const report = async (spot: number) => {
@@ -179,7 +181,7 @@ async function main() {
   } finally {
     await api.prisma.$executeRaw`DELETE FROM integration_adapters WHERE provider=${provider}`;
     await api.prisma.citySettings.deleteMany({ where: { cityId } });
-    if (foreign) { await api.prisma.user.updateMany({ where: { cityId: foreign }, data: { cityId: null } }); await api.prisma.city.delete({ where: { id: foreign } }); }
+    if (foreign) { await api.prisma.citySettings.deleteMany({ where: { cityId: foreign } }); await api.prisma.city.update({ where: { id: foreign }, data: { active: false } }); }
     await api.stop(incidentIds);
     other.close();
   }

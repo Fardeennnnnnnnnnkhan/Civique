@@ -13,7 +13,7 @@ import { useLoaded } from '@/lib/incidents';
 import { shortDateTime } from '@/lib/locale';
 
 type List = { entries: Entry[]; pagination: { total: number } };
-type Check = { valid: boolean; checked: number; at: string; firstFailure: { entry: Entry | null; about: string | null } | null };
+type Check = { valid: boolean; checked: number; at: string; firstFailure: { entry: Entry | null; about: string | null; elsewhere: boolean } | null };
 
 export default function HistoryPage() {
   const t = useTranslations('history');
@@ -45,7 +45,7 @@ export default function HistoryPage() {
       <PageHeader title={t('title')} note={t('note')} actions={list.state === 'ready' && <><Button type="button" variant="secondary" icon={FiDownload} isLoading={busy === 'save'} disabled={!list.data?.pagination.total} onClick={() => void save()}>{t('download')}</Button><Button type="button" icon={FiShield} isLoading={busy === 'check'} onClick={() => void check()}>{t('check')}</Button></>} />
       {list.stale && <Alert tone="warning">{incidents('stale')}</Alert>}
       <div role="status" className="contents">{result && (result.valid ? <Alert tone="success" title={t('good', { count: result.checked })} onDismiss={() => setResult(null)}>{t('goodText', { time: shortDateTime(result.at, locale) })}</Alert>
-        : <Alert tone="danger" title={failure?.entry ? t('bad', { number: failure.entry.number }) : failure?.about ? t('badIncident', { number: failure.about }) : t('badEnd')}><p>{t('badText', { count: result.checked })}</p>{failure?.entry && <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={() => setOpen(failure.entry)}>{t('seeEntry', { number: failure.entry.number })}</Button>}</Alert>)}</div>
+        : <Alert tone="danger" title={failure?.entry ? t('bad', { number: failure.entry.number }) : failure?.about ? t('badIncident', { number: failure.about }) : t(failure?.elsewhere ? 'badElsewhere' : 'badEnd')}><p>{t('badText', { count: result.checked })}</p>{failure?.entry && <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={() => setOpen(failure.entry)}>{t('seeEntry', { number: failure.entry.number })}</Button>}</Alert>)}</div>
       <DataTable<Entry> label={t('title')} rows={list.data?.entries ?? []} columns={columns} state={list.state} onRetry={list.reload} onRowClick={setOpen} selectedId={open?.id} rowLabel={say.title} search={say.title}
         remote={{ query, onChange: setQuery, total: list.data?.pagination.total ?? 0, busy: list.busy }} filters={[{ key: 'kind', label: t('everything'), options: KINDS.map((kind) => ({ value: kind, label: t(`kind.${kind}`) })) }]}
         empty={<EmptyState icon={FiList} title={t('emptyTitle')}>{t('emptyText')}</EmptyState>}

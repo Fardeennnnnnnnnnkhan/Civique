@@ -4,6 +4,7 @@ import { logIncidentChange } from '../utils/audit';
 import { incidentScope } from '../utils/scope';
 import type { PolicyActor } from './policies';
 import { publicIds } from './publicIncidents';
+import { siteOf } from './site';
 import { CONSENT, PAUSE_DAYS, aliasProblem, decodeCursor, encodeCursor, textProblem } from './socioPolicy';
 import type { Action, Problem } from './socioPolicy';
 
@@ -41,7 +42,7 @@ export async function feed(cityId: string, reader: Reader, { sort, category, war
 }
 
 async function openPost(db: Tx | typeof prisma, id: string, reader: Reader) {
-  const [post] = await db.$queryRaw<Array<{ id: string; authorId: string; incidentId: string; locked: boolean }>>`SELECT p.id,p.author_id "authorId",p.incident_id "incidentId",p.comments_locked locked FROM socio_posts p WHERE p.id=${id}::uuid AND ${visible} AND ${notHidden(reader, Prisma.sql`p.author_id`)}`;
+  const [post] = await db.$queryRaw<Array<{ id: string; authorId: string; incidentId: string; locked: boolean }>>`SELECT p.id,p.author_id "authorId",p.incident_id "incidentId",p.comments_locked locked FROM socio_posts p JOIN incidents i ON i.id=p.incident_id JOIN cities c ON c.id=i.city_id AND c.active JOIN city_settings s ON s.city_id=i.city_id AND s.features->>'socio'='true' WHERE p.id=${id}::uuid AND ${visible} AND ${notHidden(reader, Prisma.sql`p.author_id`)}`;
   if (!post) throw fail('NOT_FOUND', 'This post is not public any more.');
   return post;
 }
@@ -87,6 +88,7 @@ export async function publish(userId: string, reportId: string, text: string, co
   refuse(textProblem(text));
   const report = await prisma.report.findFirst({ where: { id: reportId, submitterRef: userId, incidentId: { not: null }, erasedAt: null }, select: { id: true, incident: { select: { id: true, category: true, status: true, latitude: true, longitude: true, cityId: true, wardId: true } } } });
   if (!report?.incident || !(await publicIds([report.incident.id])).size) throw fail('NOT_FOUND', 'Only a report of your own that is on the public map can be shown here.');
+  if (!(await siteOf(report.incident.cityId)).features.socio) throw fail('NOT_FOUND', 'This city has no community page.');
   const { incident } = report, rough = (value: number) => Math.round(value * 100) / 100;
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`community:${userId}`}))`;

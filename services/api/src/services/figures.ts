@@ -71,13 +71,13 @@ export type FigureSet = Awaited<ReturnType<typeof figuresFor>>;
 const KEEP_MS = 10 * 60_000;
 const kept = new Map<string, { until: number; figures: Promise<FigureSet & { city: string | null }> }>();
 /** For everyone. The answer is kept for ten minutes, so many visitors cost one count. */
-export function publicFigures(days: Period, now = new Date()) {
-  const key = `${days}:${dayName(now)}`, old = kept.get(key);
+export function publicFigures(days: Period, cityId: string | null, now = new Date()) {
+  const key = `${cityId}:${days}:${dayName(now)}`, old = kept.get(key);
   if (old && old.until > now.getTime()) return old.figures;
   for (const [other, { until }] of kept) if (until <= now.getTime()) kept.delete(other);
   const figures = (async () => {
-    const city = await prisma.city.findFirst({ where: { active: true }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
-    return { city: city?.name ?? null, ...await figuresFor(city ? { cityId: city.id } : {}, days, now) };
+    const city = await prisma.city.findFirst({ where: { id: cityId ?? undefined, active: true }, orderBy: { createdAt: 'asc' }, select: { name: true } });
+    return { city: city?.name ?? null, ...await figuresFor(cityId ? { cityId } : {}, days, now) };
   })();
   kept.set(key, { until: now.getTime() + KEEP_MS, figures });
   figures.catch(() => kept.delete(key));
@@ -86,8 +86,8 @@ export function publicFigures(days: Period, now = new Date()) {
 export const forgetFigures = () => kept.clear();
 
 /** The few numbers of the landing page. `recent` is null until there are enough problems for them to be fair. */
-export async function publicSummary() {
-  const [open, { period, total }] = await Promise.all([openPublicProblems(), publicFigures(30)]);
+export async function publicSummary(cityId: string | null) {
+  const [open, { period, total }] = await Promise.all([openPublicProblems(cityId), publicFigures(30, cityId)]);
   return { open, recent: total.reported !== null && total.fixed !== null && total.medianHours !== null ? { days: period.days, reported: total.reported, fixed: total.fixed, medianHours: total.medianHours } : null };
 }
 

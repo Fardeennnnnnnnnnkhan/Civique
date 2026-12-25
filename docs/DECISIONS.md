@@ -2,6 +2,50 @@
 
 ---
 
+## ADR-035: Work Side by Side, and Limits per Person
+
+### Date
+2026-12-25
+
+### Decision
+- The worker has lanes: one for notices, one for looking after itself, and three for jobs (`WORKER_JOBS_AT_ONCE`). A lane rests only when it finds nothing.
+- Limits on reports, photo checks, copies of data and exports count per account. Guests are counted per internet address.
+- `tests/integration/permissions.json` says who gets past the door of each address. A new address fails the test until someone decided.
+
+### Reason
+A test of the whole platform showed that the worker did one job every two seconds. After a busy moment, photo checks and emails waited for minutes, and one slow answer of the AI held up everybody's notices. Many phones in India share one internet address, so 30 reports an hour from strangers could stop a citizen.
+
+### Consequences
+- `WORKER_DATABASE_POOL_SIZE` should be 8 or more.
+- More than one job may ask the AI at the same time. Lower `WORKER_JOBS_AT_ONCE` if a provider allows less.
+
+---
+
+## ADR-034: A City Is Prepared While Closed, and the Request Says Which City
+
+### Date
+2026-12-25
+
+### Decision
+- The super admin adds a city. It starts closed, and may take over the departments and routing of another one, never people, wards or problems. It opens when it has a ward map, a department, a routing rule and a city admin.
+- Each request belongs to one city: an official's own, the one a super admin works on, or the one a visitor chose. A visitor chooses in the footer or with the link `/city/<short name>`; a cookie keeps it. Without a choice it is the oldest open city.
+- A report still finds its city by its place alone.
+- Closing takes a city off the public pages and stops new reports. Officials finish what is open. The last open city cannot be closed.
+- A routing rule never leads to a department of another city.
+- The types of problems are shared. With more than one city only the super admin changes them.
+
+### Reason
+Every public page used the first city, a new city could not be prepared before it was public, and the switches and policies of the old page changed nothing.
+
+### Consequences
+- Migrations `20270104090000_cities` and `20270105090000_city_names` must be applied; they only add. A city has a name in Hindi as well.
+- A city is never deleted, only closed: the sealed history names it.
+- The endpoints for flags, policies, time zone and data residency are gone; nothing read them. Their tables stay.
+- All cities use one database, one server, one backup and Indian time.
+- A super admin still sees the incidents, people and history of all cities; settings, assets, predictions and connections follow the city they work on.
+
+---
+
 ## ADR-033: Other Systems Hear and Speak, but Decide Nothing
 
 ### Date

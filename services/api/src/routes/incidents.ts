@@ -25,6 +25,7 @@ import { PERMISSIONS } from '../services/rbac';
 import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
 import { countReviewTasks } from '../services/reviews';
 import { figuresCsv, publicFigures, publicSummary, staffFigures, toPeriod } from '../services/figures';
+import { cityOf } from '../services/site';
 import type { FigureSet } from '../services/figures';
 
 const router = Router();
@@ -68,7 +69,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
     // Signed-in officials see their own area; everyone else sees what is public.
     await identifyUser(req);
     const actor = req.user && req.user.role !== UserRole.CITIZEN ? await loadPolicyActor(prisma, req.user.id) : null;
-    const filters: Prisma.IncidentWhereInput[] = [actor ? incidentScope(actor) : PUBLIC_INCIDENTS];
+    const filters: Prisma.IncidentWhereInput[] = actor ? [incidentScope(actor)] : [PUBLIC_INCIDENTS, { cityId: await cityOf(req) }];
 
     if (status) {
       if (typeof status !== 'string' || !Object.values(IncidentStatus).includes(status as IncidentStatus)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid status filter. Must be one of: ${Object.values(IncidentStatus).join(', ')}` } });
@@ -304,8 +305,8 @@ router.get('/analytics', authenticateJWT, requireRole(officialRoles), async (req
   }
 });
 
-router.get('/public/summary', async (_req: Request, res: Response) => {
-  try { return res.json({ success: true, data: await publicSummary() }); }
+router.get('/public/summary', async (req: Request, res: Response) => {
+  try { return res.json({ success: true, data: await publicSummary(await cityOf(req)) }); }
   catch (error) {
     console.error('Failed to count public incidents:', error);
     return res.status(503).json({ success: false, error: { code: 'SUMMARY_UNAVAILABLE', message: 'The figures are not available right now.' } });
@@ -329,7 +330,7 @@ router.get('/public/:id', async (req: AuthenticatedRequest, res: Response) => {
 
 /** GET /api/v1/incidents/accountability?days=30|90: is the city fixing what people report? Counted for everyone, without small groups. */
 router.get('/accountability', async (req: Request, res: Response) => {
-  try { return sendFigures(res, await publicFigures(toPeriod(req.query.days)), req.query.format === 'csv', 'public-figures'); }
+  try { return sendFigures(res, await publicFigures(toPeriod(req.query.days), await cityOf(req)), req.query.format === 'csv', 'public-figures'); }
   catch (error) {
     console.error('Failed to compute public figures:', error);
     return res.status(503).json({ success: false, error: { code: 'ACCOUNTABILITY_UNAVAILABLE', message: 'The figures are not available right now.' } });
@@ -528,14 +529,14 @@ router.post('/:id/start', authenticateJWT, requireRole([
       const started = incident.status === IncidentStatus.IN_PROGRESS && incident.assignedTo === actor.id;
       if (started) return { incident, changed: false };
 
-      // Check status: must be ASSIGNED to start work
-      if (incident.status !== IncidentStatus.ASSIGNED) {
-        throw new Error('INVALID_STATUS_TRANSITION');
-      }
-
       // Field workers can only start incidents assigned to them
       if (actor.role === UserRole.FIELD_WORKER && incident.assignedTo !== actor.id) {
         throw new Error('UNAUTHORIZED_ASSIGNMENT_OPERATION');
+      }
+
+      // Check status: must be ASSIGNED to start work
+      if (incident.status !== IncidentStatus.ASSIGNED) {
+        throw new Error('INVALID_STATUS_TRANSITION');
       }
       const workOrder = await (tx as any).workOrder.findUnique({ where: { incidentId: id } });
       if (!workOrder || workOrder.status !== 'ASSIGNED' || workOrder.workerId !== incident.assignedTo) throw new Error('STALE_ASSIGNMENT');

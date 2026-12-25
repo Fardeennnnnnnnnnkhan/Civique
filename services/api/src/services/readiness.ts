@@ -21,6 +21,8 @@ export const REQUIRED_COLUMNS = [
   'wards.active',
   'users.community_blocked_until',
   'integration_adapters.active_since',
+  'users.working_city_id',
+  'tenant_settings.display_name_hi',
   'asset_import_runs.rows',
 ] as const;
 

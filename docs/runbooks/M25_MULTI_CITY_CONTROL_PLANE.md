@@ -1,9 +1,16 @@
-# M25 Multi-City Control Plane
+# Several cities
 
-Apply `services/api/prisma/migrations/0033_multi_city_control_plane/migration.sql` only to an approved disposable/restored database.
+Rebuilt on 2026-12-25 (Module 18, ADR-034).
 
-Migration `0033` backfills tenant settings for every existing city and provisioning seeds safe defaults: reporting and public map enabled, Socio and predictions disabled. Super administrators provision, update, activate, or deactivate tenant settings through `/api/v1/tenants`; city administrators may only inspect their assigned city. Every feature flag and policy is city-keyed. Public clients use `/api/v1/tenants/public/:slug`, which returns only branding, locale, timezone, residency label, and allow-listed public flags.
+1. As super admin, open **Administration, Cities** and add the city. From then on Settings shows this city.
+2. Load its ward map under Settings, Areas. Look at departments, routing, deadlines and contact.
+3. Invite its city admin under People. They sign in once.
+4. Open the city from its menu, with a reason. Give people the link `/city/<short name>`.
 
-Tenant-sensitive queries must continue to enforce city scope in the backend. UI selection is not authorization. Cross-city access is reserved for `SUPER_ADMIN`; do not expose a cross-city operational role to ordinary city administrators.
+**Work on this city** switches between cities. Closing a city stops new reports and takes it off the public pages; open work goes on.
 
-The first pilot remains Indore. Provisioning another city requires geography import, category/routing policy review, data-residency confirmation, notification/provider review, and cross-city isolation tests before enabling public features.
+Before a real second city: agree where its data lies, check that one server and one backup are allowed, and that Indian time fits.
+
+```bash
+npm run test:integration:cities
+```

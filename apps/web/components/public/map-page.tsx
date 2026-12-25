@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -29,6 +30,7 @@ export function MapPage({ hadSession }: { hadSession: boolean }) {
 
 function LiveMap({ user, ready }: { user: ShellUser | null; ready: boolean }) {
   const t = useTranslations('map');
+  const cityName = useCity();
   const label = useCategoryLabel();
   const selectedId = useSearchParams().get('problem');
   const { problems, state, partial, reload } = useProblems(ready);
@@ -60,7 +62,7 @@ function LiveMap({ user, ready }: { user: ShellUser | null; ready: boolean }) {
     <section className="cq-mappanel" aria-label={t('panel')}>
       {selectedId ? <ProblemPanel key={selectedId} id={selectedId} row={selected} user={user} ready={ready} onLoaded={setLinked} onBack={() => go(null)} /> : <>
         <div className="cq-stack cq-mapfilters" data-gap="3">
-          <div className="cq-row" data-between><h1 className="cq-section" aria-live="polite">{state === 'ready' ? t(official ? 'countArea' : 'count', { count: rows.length }) : t('title')}</h1>{!official && <ButtonLink href="/report" size="sm">{t('report')}</ButtonLink>}</div>
+          <div className="cq-row" data-between><h1 className="cq-section" aria-live="polite">{state === 'ready' ? t(official ? 'countArea' : 'count', { count: rows.length, city: cityName }) : t('title')}</h1>{!official && <ButtonLink href="/report" size="sm">{t('report')}</ButtonLink>}</div>
           <Input size="sm" type="search" icon={FiSearch} aria-label={t('search')} placeholder={t('search')} value={query} onChange={(event) => filter(setQuery)(event.target.value)} />
           <div className="cq-mapselects">
             <Select aria-label={t('type')} size="sm" value={category} onChange={(event) => filter(setCategory)(event.target.value)} options={[{ value: '', label: t('anyType') }, ...CATEGORIES.map((value) => ({ value, label: label(value) }))]} />

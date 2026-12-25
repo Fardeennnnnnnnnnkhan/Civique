@@ -8,9 +8,9 @@ export type Place = { label: string; ward: string; latitude: number; longitude: 
  */
 export const placeSearchReady = () => Boolean(process.env.PLACE_SEARCH_URL);
 
-export async function searchPlaces(query: string): Promise<Place[]> {
+export async function searchPlaces(query: string, cityId: string | null): Promise<Place[]> {
   if (!placeSearchReady()) return [];
-  const { bounds: [[south, west], [north, east]] } = await wardShapes();
+  const { bounds: [[south, west], [north, east]] } = await wardShapes(cityId);
   const url = new URL('/api', process.env.PLACE_SEARCH_URL);
   for (const [key, value] of Object.entries({ q: query, limit: 10, lang: 'en', bbox: [west, south, east, north].join(',') })) url.searchParams.set(key, String(value));
   const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { 'user-agent': 'civic-report-place-search' } });

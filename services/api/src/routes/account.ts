@@ -1,3 +1,4 @@
+import { perPerson } from '../utils/limits';
 import { NextFunction, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { UserRole } from '@prisma/client';
@@ -10,7 +11,7 @@ import { clearSessionCookies } from '../utils/sessions';
 
 const router = Router();
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
-const copyLimiter = rateLimit({ windowMs: 60 * 60_000, max: 5, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message: 'You have asked for several copies. Try again in an hour.' } } });
+const copyLimiter = rateLimit({ windowMs: 60 * 60_000, max: 5, keyGenerator: (req) => perPerson(req), standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message: 'You have asked for several copies. Try again in an hour.' } } });
 const citizensOnly = (req: AuthenticatedRequest, res: Response, next: NextFunction) => req.user!.role === UserRole.CITIZEN ? next() : fail(res, 403, 'CITIZEN_REQUIRED', 'An administrator manages official accounts.');
 
 async function settings(userId: string) {

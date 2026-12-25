@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -68,6 +69,7 @@ export default function ReportPage() {
 
 function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   const t = useTranslations('report');
+  const cityName = useCity();
   const locale = useLocale();
   const router = useRouter();
   const online = useOnline();
@@ -258,7 +260,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   const emailWrong = Boolean(user === null && draft.email.trim() && !validEmail(draft.email));
   const problem = [
     !draft.photo && t('needPhoto'),
-    !spot ? t('needSpot') : spot.ward === null && t('needInside'),
+    !spot ? t('needSpot') : spot.ward === null && t('needInside', { city: cityName }),
     !draft.category ? t('needType') : draft.text.trim().length < 10 && t('needText'),
     emailWrong ? t('needEmail') : !draft.consent && t('needConsent'),
   ][step] || '';
@@ -292,7 +294,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
       {resumed && <Alert tone="neutral" title={t('resumed')} onDismiss={() => setResumed(false)}><p>{t('resumedText', { when: shortDateTime(draft.startedAt, locale) })}</p><Button type="button" size="sm" variant="secondary" className="mt-2" onClick={startAgain}>{t('startAgain')}</Button></Alert>}
       <div className="cq-stack" data-gap="6">
         <h1 className="cq-title" tabIndex={-1} ref={heading}>{[t('titlePhoto'), t('titlePlace'), t('titleDetails'), t('titleReview')][step]}</h1>
-        {failure && <Alert tone="danger" title={t(`failed.${failure}.title`)}>{t(`failed.${failure}.text`)}{failure === 'session' && <> <ButtonLink href="/signin" size="sm" variant="secondary">{t('signIn')}</ButtonLink></>}</Alert>}
+        {failure && <Alert tone="danger" title={t(`failed.${failure}.title`, { city: cityName })}>{t(`failed.${failure}.text`)}{failure === 'session' && <> <ButtonLink href="/signin" size="sm" variant="secondary">{t('signIn')}</ButtonLink></>}</Alert>}
         {step === 0 && <PhotoStep draft={draft} set={set} error={error} advice={advice} onPhoto={(photo) => void onPhoto(photo)} onRead={() => setReading(true)} />}
         {step === 1 && <PlaceStep draft={draft} set={set} error={error} city={city} cityFailed={cityFailed} onRetryCity={() => void loadCity()} />}
         {step === 2 && <DetailsStep types={types} draft={draft} set={set} error={error} onRead={() => setReading(true)} onAskAgain={online ? () => void askAgain() : undefined} asking={asking} />}

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCity } from '@/lib/site';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ const STEPS = [['check', FiEye], ['repair', FiTool], ['word', FiCheckCircle]] as
 /** For people without an account: one main action, a real map, and figures only when there are enough to be fair. */
 export function Landing() {
   const t = useTranslations('home');
+  const cityName = useCity();
   const router = useRouter();
   const { problems, state } = useProblems();
   const [tiles, setTiles] = useState(true);
@@ -42,7 +44,7 @@ export function Landing() {
     <div className="cq-content cq-landing">
       <section className="cq-stack" data-gap="6"><h2 className="cq-title">{t('how')}</h2>
         <ul className="cq-how">{STEPS.map(([key, icon]) => <li key={key}><span className="cq-badgeicon"><Icon as={icon} /></span><h3 className="cq-section">{t(`steps.${key}`)}</h3><p className="cq-muted">{t(`steps.${key}Text`)}</p></li>)}</ul></section>
-      {recent && <section className="cq-stack"><h2 className="cq-title">{t('recent', { days: recent.days })}</h2>
+      {recent && <section className="cq-stack"><h2 className="cq-title">{t('recent', { days: recent.days, city: cityName })}</h2>
         <dl className="cq-figures">
           <div><dt>{t('reported')}</dt><dd>{recent.reported}</dd></div>
           <div><dt>{t('fixed')}</dt><dd>{recent.fixed}</dd></div>

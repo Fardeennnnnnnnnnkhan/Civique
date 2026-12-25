@@ -65,7 +65,7 @@ export function isPointInGeometry(
   return false;
 }
 
-export function clearGeofenceCache(): void { cachedWards = null; cachedWardsPromise = null; cachedShapes = null; }
+export function clearGeofenceCache(): void { cachedWards = null; cachedWardsPromise = null; cachedShapes.clear(); }
 
 let cachedWards: any[] | null = null;
 let cachedWardsPromise: Promise<any[]> | null = null;
@@ -73,9 +73,9 @@ let cachedWardsPromise: Promise<any[]> | null = null;
 async function loadWards(): Promise<any[]> {
   if (!cachedWards) {
     if (!cachedWardsPromise) {
-      console.log('[Geofence Cache] Cache miss. Fetching Indore boundaries from Supabase...');
+      console.log('[Geofence Cache] Cache miss. Loading the ward boundaries.');
       cachedWardsPromise = prisma.ward.findMany({
-        where: { active: true },
+        where: { active: true, zone: { city: { active: true } } },
         include: {
           zone: {
             include: {
@@ -151,13 +151,16 @@ export function simplifyLine(points: Pair[], tolerance: number): Pair[] {
 }
 
 export type WardShape = { id: string; name: string; number: string | null; center: Pair; outline: Pair[][] };
-let cachedShapes: { wards: WardShape[]; bounds: [Pair, Pair] } | null = null;
+const cachedShapes = new Map<string, { wards: WardShape[]; bounds: [Pair, Pair] }>();
 
-/** Every ward as a light outline for maps, as [latitude, longitude]. Good to about 30 m, so never use it to decide a ward. */
-export async function wardShapes() {
-  if (cachedShapes) return cachedShapes;
+/** Officials of a city that is not open yet see its map as well. */
+const wardsForMap = async (cityId: string | null) => { const open = (await loadWards()).filter((ward) => ward.zone.city.id === cityId); return open.length || !cityId ? open : prisma.ward.findMany({ where: { active: true, zone: { cityId } } }); };
+/** Every ward of one city as a light outline for maps, as [latitude, longitude]. Good to about 30 m, so never use it to decide a ward. */
+export async function wardShapes(cityId: string | null) {
+  const known = cachedShapes.get(cityId ?? '');
+  if (known) return known;
   const corners = { south: 90, west: 180, north: -90, east: -180 };
-  const wards = (await loadWards()).flatMap((ward): WardShape[] => {
+  const wards = (await wardsForMap(cityId)).flatMap((ward): WardShape[] => {
     const { type, coordinates } = (ward.boundary ?? {}) as { type?: string; coordinates?: any };
     const rings: Pair[][] = type === 'Polygon' ? [coordinates[0]] : type === 'MultiPolygon' ? coordinates.map((polygon: Pair[][]) => polygon[0]) : [];
     if (!rings.length) return [];
@@ -171,8 +174,9 @@ export async function wardShapes() {
     const outline = rings.map((ring) => { const half = Math.floor(ring.length / 2); return [...simplifyLine(ring.slice(0, half + 1), 0.0003).slice(0, -1), ...simplifyLine(ring.slice(half), 0.0003)].map(round); });
     return [{ id: ward.id, name: ward.name, number: ward.sourceCode ?? null, center: round(pointInside(main)), outline }];
   });
-  cachedShapes = { wards, bounds: [[corners.south, corners.west], [corners.north, corners.east]] };
-  return cachedShapes;
+  const shapes = { wards, bounds: [[corners.south, corners.west], [corners.north, corners.east]] as [Pair, Pair] };
+  if (wards.length) cachedShapes.set(cityId ?? '', shapes);
+  return shapes;
 }
 
 /** A point that is really inside the ring: the middle of its widest stretch, halfway up. */
