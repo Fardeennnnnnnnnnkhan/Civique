@@ -1,5 +1,5 @@
 import { strict as assert } from 'assert';
-import { Job, JobLeaseLostError, completeJob, extendJobLease, failJob, markExhaustedJobsDead, retryDelaySeconds } from './queue';
+import { Job, JobLeaseLostError, completeJob, extendJobLease, failJob, jobDelaySeconds, markExhaustedJobsDead, retryDelaySeconds } from './queue';
 
 type RecordedQuery = { sql: string; values: unknown[] | undefined };
 
@@ -18,6 +18,9 @@ async function run() {
   assert.equal(retryDelaySeconds(1), 1);
   assert.equal(retryDelaySeconds(2), 2);
   assert.equal(retryDelaySeconds(10), 300);
+  assert.equal(jobDelaySeconds('ACCOUNT_EMAIL', 3), 4);
+  // Eleven waits of an AI check: a limit per minute or an outage of two hours loses nothing.
+  assert.deepEqual([1, 2, 7, 11].map((attempt) => jobDelaySeconds('REPORT_CLASSIFICATION', attempt)), [20, 40, 1280, 1800]);
   assert.throws(() => retryDelaySeconds(0), /positive integer/);
 
   const owner = fakeQueryable([1, 1]);

@@ -194,7 +194,7 @@ router.post('/', guestOrCitizen, reportLimiter,
         const keep = { reportId: report.id, isPrivate: true, retentionUntil: new Date(Date.now() + YEAR_MS) };
         const original = await tx.mediaAsset.create({ data: { ...keep, storagePath: originalPath, sha256: image.original.sha256, mimeType: image.original.mimeType, byteSize: req.file!.size, width: image.original.width, height: image.original.height } });
         await tx.mediaAsset.create({ data: { ...keep, storagePath: photoPath, sha256: image.sha256, mimeType: image.mimeType, byteSize: image.buffer.length, width: image.width, height: image.height, kind: 'NORMALIZED', sourceAssetId: original.id, normalizedAt: new Date() } });
-        await enqueueJob(tx, { type: 'REPORT_CLASSIFICATION', payload: { reportId: report.id }, idempotencyKey: `report-classification:${report.id}`, maxAttempts: 6 });
+        await enqueueJob(tx, { type: 'REPORT_CLASSIFICATION', payload: { reportId: report.id }, idempotencyKey: `report-classification:${report.id}`, maxAttempts: 12 });
         const { status } = await tx.incident.findUniqueOrThrow({ where: { id: incidentId }, select: { status: true } });
         await emitLifecycle(tx, { incidentId, reportId: report.id, eventType: 'REPORT_RECEIVED', state: status, actorRole: UserRole.CITIZEN, actorLabel: 'Citizen', metadata: { trackingId: trackingNumber, wardId: place.wardId }, correlationId: `report-received:${report.id}` });
         await persistIncidentPriority(tx, incidentId);

@@ -223,11 +223,19 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] Every link of all roles followed, in English and Hindi for most: about 300 pages without an error or a missing text.
 - [x] Found and fixed: the slow worker, limits shared by strangers, "Indore" on Hindi pages, the ward map that vanished after ten undone ones, starting a job told a stranger its state, closed cities in a public list, "late" for repairs already sent, a wrong sentence of the history check.
 
+### Test with the real AI (2026-12-25, with the user's permission)
+
+- [x] Photo checks: a pothole at 95 %, a logo and a black photo refused, a drawn picture recognised as not a photo, answers of the citizen used, false orders in the text ignored.
+- [x] Repair checks: a good repair passes, the same hole again and a foreign photo are refused, false orders in the notes ignored.
+- [x] The whole way through the platform with the real AI in the test preview (`http://localhost:5101/ai/real`).
+- [ ] Only drawings from `test-assets/` were available. How good it is with real photos of Indore is not known.
+- [ ] Decide on a paid plan for the AI before the pilot. See ADR-036.
+
 ### Before the pilot
 
 - [ ] Decisions and accounts of the user: mail service, hosting, place search, support address, how long data stays.
 - [ ] Container builds (`infra/`) were never run, because base images must be downloaded.
-- [ ] Hindi read by a fluent speaker, a screen reader, a real phone, a printed code, the AI with real photos.
+- [ ] Hindi read by a fluent speaker, a screen reader, a real phone, a printed code, the AI with real photos of the city.
 
 ### Found while building Module 4
 

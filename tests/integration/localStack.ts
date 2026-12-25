@@ -1,6 +1,6 @@
 /**
  * Runs the web app, API and worker by hand against `civique_test`:  npm run dev:test
- * Photos stay in a local temporary folder. The AI is off; open http://localhost:5101/ai/on for a stand-in that calls every photo a pothole, and /ai/off to stop it. Other outside calls are blocked by ./support.
+ * Photos stay in a local temporary folder. The AI is off; open http://localhost:5101/ai/on for a stand-in that calls every photo a pothole, /ai/real for the AI service on port 8100 with the key in .env, and /ai/off to stop both. Other outside calls are blocked by ./support.
  * Emails are not sent: read them at http://localhost:5101/mail.
  * Sign in as demo.<role>@civique.local with DEMO_USER_PASSWORD from .env.
  */
@@ -72,9 +72,11 @@ function startMedia() {
     try {
       const pathname = decodeURIComponent(new URL(request.url || '/', 'http://media').pathname);
       if (pathname === '/api') return json(200, { features: samplePlaces(new URL(request.url!, 'http://media').searchParams.get('q') ?? '') });
-      if (pathname === '/ai/on' || pathname === '/ai/off') {
+      if (pathname === '/ai/on' || pathname === '/ai/off' || pathname === '/ai/real') {
         providers.classify = pathname === '/ai/on' ? standInAi : null;
-        return json(200, { standInAi: providers.classify ? 'on' : 'off' });
+        // The real one asks the provider and uses up its limit. Start services/ml on port 8100 yourself.
+        process.env.ML_SERVICE_URL = pathname === '/ai/real' ? 'http://127.0.0.1:8100' : 'http://ml.invalid';
+        return json(200, { standInAi: providers.classify ? 'on' : 'off', real: pathname === '/ai/real' });
       }
       if (pathname === '/mail') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(mailPage());
       const signing = request.method === 'POST' && pathname.startsWith('/storage/v1/object/sign/');

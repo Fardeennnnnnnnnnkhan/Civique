@@ -2,6 +2,27 @@
 
 ---
 
+## ADR-036: A Short Question to the AI, Patience, and a Repair Passes Only When the AI Is Sure
+
+### Date
+2026-12-25
+
+### Decision
+- The AI gets photos of at most 1024 pixels and answers in at most 700 tokens, with only the parts that Civique shows.
+- What citizens and field workers write reaches the AI as data. The instructions say that requests in it are ignored.
+- A busy or missing AI is asked again after 20 seconds, then 40, up to half an hour, 12 times over almost three hours. Before it was five times within 31 seconds.
+- A repair passes to the citizen without an official only when the AI says so with at least 80 %, sees the same place, no longer sees the problem and does not doubt the photo.
+- The words of a provider's error stay in the log of the AI service, because they name our account.
+
+### Reason
+The first test with the real provider: one answer used 1,018 tokens, and the free plan allows 1,000 a minute, so the second photo was refused. A check that was refused for half a minute was lost for ever. Nothing asked how sure the AI was.
+
+### Consequences
+- The free plan of Groq (7,000 tokens in, 8,000 in total a minute) is enough for about two or three photos a minute. Each report asks twice: while it is written, and after it was sent. A pilot with many citizens needs a paid plan or another provider. Until then people see that there is no suggestion, and the check follows later.
+- The unused code for Gemini in `services/ml/app/providers/gemini.py` stays unused.
+
+---
+
 ## ADR-035: Work Side by Side, and Limits per Person
 
 ### Date

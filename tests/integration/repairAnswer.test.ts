@@ -166,6 +166,8 @@ async function main() {
     await check('the AI opinion is never made up', async () => {
       assert.deepEqual(opinionOf(null, false), { state: 'waiting' });
       assert.deepEqual(opinionOf(null, true), { state: 'off' });
+      assert.deepEqual(opinionOf({ ai: { outcome: 'REJECTED', confidence: 0.95, rationale: 'The same photo twice.', authenticity: { verdict: 'SUSPICIOUS' } } }, true), { state: 'notRepaired', confidence: 0.95, words: 'The same photo twice.' });
+      assert.deepEqual(opinionOf({ ai: { outcome: 'REVIEW_REQUIRED', confidence: 0.6 } }, true), { state: 'unsure', confidence: null, words: null });
       assert.deepEqual(opinionOf({ ai: { outcome: 'VERIFIED', confidence: 7, authenticity: { verdict: 'SUSPICIOUS' } } }, true), { state: 'unsure', confidence: null, words: null });
     });
   } finally {

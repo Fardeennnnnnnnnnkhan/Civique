@@ -3,6 +3,11 @@ import { appendAudit } from '@civique/audit';
 import { Pool } from 'pg';
 import { Job } from './queue';
 
+export const SURE = 0.8;
+type Opinion = { outcome?: unknown; confidence?: unknown; same_place?: unknown; after_issue_visible?: unknown; authenticity?: { verdict?: unknown } };
+/** One doubt in its own answer is enough for a person to look. */
+export const isSure = (ai: Opinion) => ai.outcome === 'VERIFIED' && Number(ai.confidence) >= SURE && ai.same_place !== 'NO' && ai.same_place !== 'UNSURE' && ai.after_issue_visible !== true && ai.authenticity?.verdict !== 'SUSPICIOUS';
+
 function objectUrl(path: string) { const base = process.env.SUPABASE_URL?.replace(/\/$/, ''); if (!base) throw new Error('SUPABASE_URL_NOT_CONFIGURED'); return `${base}/storage/v1/object/authenticated/report-images/${path.split('/').map(encodeURIComponent).join('/')}`; }
 async function download(path: string): Promise<Buffer> { const key = process.env.SUPABASE_SERVICE_ROLE_KEY; if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY_NOT_CONFIGURED'); const response = await fetch(objectUrl(path), { headers: { apikey: key, Authorization: `Bearer ${key}` } }); if (!response.ok) throw new Error(`STORAGE_DOWNLOAD_${response.status}`); return Buffer.from(await response.arrayBuffer()); }
 
@@ -22,7 +27,7 @@ export async function processResolutionVerification(pool: Pool, job: Job): Promi
   const gpsOk = row.place_check === 'NEAR';
   const provenanceOk = row.assigned_to === row.worker_id;
   // The AI may only pass on a repair it is sure of. A person decides about everything else, also when the AI would refuse it.
-  const passed = ai.outcome === 'VERIFIED' && gpsOk && provenanceOk && ai.authenticity?.verdict !== 'SUSPICIOUS';
+  const passed = isSure(ai) && gpsOk && provenanceOk;
   const outcome = passed ? 'VERIFIED' : 'REVIEW_REQUIRED';
   const client = await pool.connect();
   try {

@@ -31,7 +31,7 @@ export function normalizeAiQuestions(value: unknown, decision: CivicVisionDecisi
       input: (question.input === 'BOOLEAN' || question.input === 'CHOICE' || question.input === 'TEXT' ? question.input : 'TEXT') as AdaptiveQuestion['input'],
       options: Array.isArray(question.options) ? question.options.filter((option): option is string => typeof option === 'string').slice(0, 3) : undefined,
       required: question.required === true,
-      reason: typeof question.reason === 'string' ? question.reason.trim() : 'This answer improves civic triage.',
+      reason: typeof question.reason === 'string' ? question.reason.trim() : 'It helps officials decide what to do first.',
     }))
     // Longer texts would be refused when the answers come back with the report.
     .filter((question, index, all) => question.prompt.length >= 10 && question.prompt.length <= 240 && question.id.length <= 60 && question.options?.length === 3 && question.options.every((option) => option.trim() && option.length <= 240) && all.findIndex((other) => other.id === question.id) === index)

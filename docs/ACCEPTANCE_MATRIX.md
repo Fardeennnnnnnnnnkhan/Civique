@@ -294,7 +294,8 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Every link followed, 8 roles and guests, 13 runs in English or Hindi | PASS, 0 findings |
 | Journeys of Modules 4 to 18 repeated | PASS |
 | AI service without a key | PASS: says it is not configured, never invents an answer |
-| AI with a real provider, real email, real phone | NOT TESTED, needs permission or a device |
+| The real AI (Groq, `qwen/qwen3.8-27b`): photo checks, repair checks, whole journey | PASS with drawings; the false repair was refused, the good one passed |
+| Real photos of the city, real email, real phone | NOT TESTED, needs photos, permission or a device |
 
 ## P0 Exit Evidence
 

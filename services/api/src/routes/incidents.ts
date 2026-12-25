@@ -742,7 +742,7 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
       const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng, locationAccuracy, distanceMeters: place.meters, placeCheck: place.check, siteSafe: req.body.siteSafe === undefined ? null : String(req.body.siteSafe) === 'true' } });
       await tx.$executeRaw`UPDATE resolution_submissions SET evidence_original_path=${originalPath},evidence_mime_type=${validatedEvidence.mimeType},evidence_width=${validatedEvidence.width ?? null},evidence_height=${validatedEvidence.height ?? null},idempotency_key=${idempotencyKey.trim()} WHERE id=${submission.id}::uuid`;
       await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(activeOrder), status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
-      await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 6 });
+      await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 12 });
 
       await logIncidentChange(
         tx,

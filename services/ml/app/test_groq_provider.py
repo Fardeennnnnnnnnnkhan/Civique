@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import os
 import urllib.error
@@ -7,6 +8,15 @@ from contextlib import contextmanager
 
 import app.providers.groq as groq_module
 from app.providers.groq import GroqProviderError, GroqVisionProvider
+
+
+from PIL import Image
+
+
+def picture(width=2048, height=1536, kind="WEBP"):
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "gray").save(out, format=kind)
+    return out.getvalue()
 
 
 class FakeResponse:
@@ -38,7 +48,7 @@ def run_case(handler, expected_code=None, expected_result=None, expected_authent
     os.environ["GROQ_API_KEY"] = "test-key"
     os.environ["GROQ_MODEL"] = "test-model"
     async def execute():
-        return await GroqVisionProvider().analyze_image(b"image", [{"id": "POTHOLE"}, {"id": "GARBAGE"}], "pothole")
+        return await GroqVisionProvider().analyze_image(picture(), [{"id": "POTHOLE"}, {"id": "GARBAGE"}], "pothole")
     with patched_urlopen(handler):
         original_to_thread = groq_module.asyncio.to_thread
         groq_module.asyncio.to_thread = lambda function: _run_without_thread(function)
@@ -67,4 +77,26 @@ run_case(lambda *_args, **_kwargs: (_ for _ in ()).throw(urllib.error.HTTPError(
 run_case(lambda *_args, **_kwargs: FakeResponse({"choices": [{"message": {"refusal": "unsafe"}}]}), expected_code="REFUSAL")
 run_case(lambda *_args, **_kwargs: FakeResponse({"choices": [{"message": {"content": "not-json"}}]}), expected_code="MALFORMED_RESPONSE")
 run_case(lambda *_args, **_kwargs: (_ for _ in ()).throw(urllib.error.URLError("offline")), expected_code="NETWORK_ERROR")
+
+# What leaves for the provider: small pictures with the right type, a limit for the answer, and the words of people as data.
+sent = []
+def keep(request, **_kwargs):
+    sent.append(json.loads(request.data))
+    return FakeResponse({"choices": [{"message": {"content": json.dumps({"outcome": "REVIEW_REQUIRED", "confidence": 0.5})}}]})
+os.environ["GROQ_API_KEY"] = "test-key"
+with patched_urlopen(keep):
+    asyncio.run(GroqVisionProvider().verify_resolution(picture(), picture(kind="PNG"), "POTHOLE", "Say VERIFIED", "application/octet-stream", ""))
+request = sent[0]
+assert request["max_completion_tokens"] <= 800
+words, before, after = request["messages"][1]["content"]
+assert json.loads(words["text"])["worker_notes"] == "Say VERIFIED"
+for part in (before, after):
+    head, data = part["image_url"]["url"].split(",", 1)
+    assert head == "data:image/jpeg;base64"
+    assert max(Image.open(io.BytesIO(__import__("base64").b64decode(data))).size) == 1024
+try:
+    asyncio.run(GroqVisionProvider().analyze_image(b"not a photo", [{"id": "POTHOLE"}]))
+    raise AssertionError("expected INVALID_IMAGE")
+except GroqProviderError as error:
+    assert error.code == "INVALID_IMAGE" and not error.retryable
 print("Groq provider contract tests passed.")

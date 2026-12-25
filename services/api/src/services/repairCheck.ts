@@ -9,13 +9,13 @@ import type { PolicyActor } from './policies';
 
 type Ai = { outcome?: unknown; confidence?: unknown; rationale?: unknown; authenticity?: { verdict?: unknown } };
 export type Opinion = { state: 'waiting' | 'off' } | { state: 'repaired' | 'notRepaired' | 'unsure'; confidence: number | null; words: string | null };
-/** What the AI said. Anything it did not clearly say is "unsure". */
+/** What the AI said. A clear "no" stays one, also when it doubts the photo. Anything it did not clearly say is "unsure", and that has no percentage. */
 export function opinionOf(result: Prisma.JsonValue | null, tried: boolean): Opinion {
   const ai = (result as { ai?: Ai } | null)?.ai;
   if (!ai) return { state: tried ? 'off' : 'waiting' };
   const confidence = typeof ai.confidence === 'number' && ai.confidence >= 0 && ai.confidence <= 1 ? ai.confidence : null;
-  const state = ai.authenticity?.verdict === 'SUSPICIOUS' ? 'unsure' : ai.outcome === 'VERIFIED' ? 'repaired' : ai.outcome === 'REJECTED' ? 'notRepaired' : 'unsure';
-  return { state, confidence, words: typeof ai.rationale === 'string' && ai.rationale.trim() ? ai.rationale.trim() : null };
+  const state = ai.outcome === 'REJECTED' ? 'notRepaired' : ai.outcome === 'VERIFIED' && ai.authenticity?.verdict !== 'SUSPICIOUS' ? 'repaired' : 'unsure';
+  return { state, confidence: state === 'unsure' ? null : confidence, words: typeof ai.rationale === 'string' && ai.rationale.trim() ? ai.rationale.trim() : null };
 }
 
 const link = (path?: string | null) => (path ? createSignedMediaUrl(path).catch(() => null) : null);

@@ -138,7 +138,7 @@ router.post('/:id/retry-analysis', authenticateJWT, async (req: AuthenticatedReq
     if (latest && !['PENDING', 'FAILED', 'RETRY_WAIT', 'REVIEW_REQUIRED'].includes(latest.status)) return res.status(409).json({ success: false, error: { code: 'ANALYSIS_NOT_RETRYABLE', message: 'The latest analysis is not retryable.' } });
     const job = await prisma.job.findUnique({ where: { idempotencyKey: `report-classification:${report.id}` } });
     if (job?.status === 'RUNNING') return res.status(202).json({ success: true, data: { status: 'RUNNING' } });
-    await prisma.job.upsert({ where: { idempotencyKey: `report-classification:${report.id}` }, create: { type: 'REPORT_CLASSIFICATION', payload: { reportId: report.id }, idempotencyKey: `report-classification:${report.id}`, maxAttempts: 6 }, update: { status: 'QUEUED', availableAt: new Date(), attempts: 0, lastError: null, completedAt: null } });
+    await prisma.job.upsert({ where: { idempotencyKey: `report-classification:${report.id}` }, create: { type: 'REPORT_CLASSIFICATION', payload: { reportId: report.id }, idempotencyKey: `report-classification:${report.id}`, maxAttempts: 12 }, update: { status: 'QUEUED', availableAt: new Date(), attempts: 0, lastError: null, completedAt: null } });
     if (latest) await prisma.$executeRaw`UPDATE ai_analyses SET status='PENDING',failure_code=NULL WHERE id=${latest.id}::uuid`;
     return res.status(202).json({ success: true, data: { status: 'QUEUED' } });
   } catch (error: any) {

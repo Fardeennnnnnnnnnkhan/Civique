@@ -99,9 +99,8 @@ async def classify_category(
                 print("[ML] Groq request completed", flush=True)
             except GroqProviderError as provider_error:
                 print(f"[ML] Groq request failed code={provider_error.code} retryable={provider_error.retryable} detail={provider_error}", flush=True)
-                # Keep the provider code for machine handling, while exposing
-                # the sanitized upstream reason for local diagnostics.
-                result = pending_result(f"{provider_error.code}: {provider_error}", provider_error.retryable)
+                # The code is enough for the caller. The words of the provider name our account, so they stay in this log.
+                result = pending_result(provider_error.code, provider_error.retryable)
         else:
             print("[ML] GROQ_API_KEY is not configured; using local fallback", flush=True)
             result = pending_result("NOT_CONFIGURED")
@@ -137,6 +136,7 @@ async def verify_resolution(
         )
         return {"success": True, **result, "model_version": os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")}
     except GroqProviderError as error:
+        print(f"[ML] Groq repair check failed code={error.code} retryable={error.retryable}", flush=True)
         return {"success": False, "retryable": error.retryable, "error": error.code}
 
 @app.get("/")
