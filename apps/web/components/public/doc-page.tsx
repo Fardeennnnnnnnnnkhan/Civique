@@ -1,5 +1,6 @@
 'use client';
 
+import { useSite } from '@/lib/site';
 import type { ReactNode } from 'react';
 import { FiChevronDown } from 'react-icons/fi';
 import { Icon, PageHeader } from '@/components/ui';
@@ -24,3 +25,10 @@ export function Faq({ items }: { items: Array<{ question: string; answer: string
   return <div>{items.map(({ question, answer }) => <details key={question} className="cq-faq"><summary>{question}<Icon as={FiChevronDown} /></summary><p className="cq-muted">{answer}</p></details>)}</div>;
 }
 export const Bullets = ({ items }: { items: string[] }) => <ul className="cq-bullets">{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+
+/** How to reach the people who run this city's Civique, or that this is not decided yet. */
+export function Contact({ gap }: { gap: string }) {
+  const site = useSite();
+  if (!site) return null;
+  return site.supportEmail ? <p><a className="cq-link" href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a></p> : <p className="cq-strong">{gap}</p>;
+}

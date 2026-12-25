@@ -2,6 +2,27 @@
 
 ---
 
+## ADR-028: Pilot Operations Without Outside Services
+
+### Date
+2026-12-25
+
+### Decision
+- The support address and how long personal data is kept are settings of the city. While the period is not set, nothing is erased, and the public pages say that it is not decided.
+- After the period, a closed problem loses its photos, words, names, contacts and exact place. The problem, its dates and its sealed history stay. An answer or a new decision starts the time again.
+- Errors of the API, the worker and the pages are grouped in `app_errors`, without addresses, ids or numbers. No outside error service is used.
+- Civic health, assets, predictions, community and integrations are off until the city admin switches each one on. A part that is off answers `FEATURE_OFF` on the server; hiding the menu is not the protection.
+- `scripts/backup.mjs` writes the newest seals beside each backup, and its drill proves that a backup can be restored.
+- Pages send a content policy. `'unsafe-inline'` stays for scripts, because Next.js writes some into the page; a nonce would make every page dynamic.
+
+### Consequences
+- Migration `20261231090000_pilot_operations` must be applied; it only adds.
+- Production needs `ML_SERVICE_KEY` when the AI service is used, and `TRUST_PROXY` behind a proxy.
+- Words that a citizen wrote with an answer are part of the sealed history and cannot be erased from it. The privacy page says so.
+- The container files were checked for form only. Building them downloads base images, which waits for approval.
+
+---
+
 ## ADR-027: One Set of Figures for Officials and the Public, and One History
 
 ### Date

@@ -1,3 +1,4 @@
+import { featureGate } from '../services/site';
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { IncidentStatus, UserRole } from '@prisma/client';
@@ -11,6 +12,7 @@ const managers = [UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADM
 const rowSchema = (row: any) => ({ externalId: typeof row.externalId === 'string' ? row.externalId.trim() : '', type: typeof row.type === 'string' ? row.type.trim().toUpperCase() : '', name: typeof row.name === 'string' ? row.name.trim() : '', latitude: Number(row.latitude), longitude: Number(row.longitude), condition: typeof row.condition === 'string' ? row.condition.toUpperCase() : 'UNKNOWN' });
 function validateRows(rows: any[]) { return rows.map((raw, index) => { const row = rowSchema(raw); const errors: string[] = []; if (!row.externalId) errors.push('externalId is required'); if (!row.type) errors.push('type is required'); if (!row.name) errors.push('name is required'); if (!Number.isFinite(row.latitude) || row.latitude < -90 || row.latitude > 90) errors.push('latitude is invalid'); if (!Number.isFinite(row.longitude) || row.longitude < -180 || row.longitude > 180) errors.push('longitude is invalid'); return { index, row, errors }; }); }
 
+router.use('/assets', featureGate('assets'));
 router.get('/assets', async (req: Request, res: Response) => {
   try {
     const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : undefined;
@@ -66,7 +68,7 @@ router.post('/assets/:id/maintenance-events', authenticateJWT, requireRole(manag
   const rows = await prisma.$queryRawUnsafe<any[]>('INSERT INTO asset_maintenance_events (asset_id,event_type,notes,condition_after,performed_by,occurred_at) VALUES ($1::uuid,$2,$3,$4,$5::uuid,COALESCE($6::timestamp,NOW())) RETURNING id', req.params.id, eventType, notes, req.body.conditionAfter || null, req.user!.id, req.body.occurredAt || null); if (!rows[0]) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Asset not found.' } }); await prisma.$executeRawUnsafe('UPDATE civic_assets SET condition=COALESCE($1,condition),version=version+1,updated_at=NOW() WHERE id=$2::uuid', req.body.conditionAfter || null, req.params.id); return res.status(201).json({ success: true, data: { eventId: rows[0].id } });
 });
 
-router.post('/incidents/:id/asset-links', authenticateJWT, requireRole(managers), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/incidents/:id/asset-links', featureGate('assets'), authenticateJWT, requireRole(managers), async (req: AuthenticatedRequest, res: Response) => {
   const assetId = typeof req.body?.assetId === 'string' ? req.body.assetId : ''; if (!assetId) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Asset ID is required.' } });
   const incident = await prisma.incident.findFirst({ where: { id: req.params.id, ...incidentScope(await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } })) }, select: { id: true } }); if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Incident is outside your scope.' } });
   const rows = await prisma.$queryRawUnsafe<any[]>('INSERT INTO asset_incident_links (asset_id,incident_id,confidence,method,confirmed,created_by) VALUES ($1::uuid,$2::uuid,$3,$4,true,$5::uuid) ON CONFLICT (asset_id,incident_id) WHERE unlinked_at IS NULL DO UPDATE SET confirmed=true,confidence=EXCLUDED.confidence RETURNING id', assetId, incident.id, Number(req.body.confidence || 1), req.body.method || 'HUMAN_CONFIRMED', req.user!.id); if (!rows[0]) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Asset not found.' } }); await prisma.$transaction(async (tx) => { await logIncidentChange(tx, incident.id, 'ASSET_LINK_CONFIRMED', req.user!.id, { assetId, method: req.body.method || 'HUMAN_CONFIRMED' }); }); return res.status(201).json({ success: true, data: { linkId: rows[0].id } });

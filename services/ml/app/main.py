@@ -24,7 +24,9 @@ def load_local_env() -> None:
 load_local_env()
 
 from datetime import datetime
-from fastapi import FastAPI, File, UploadFile, Form
+import hmac
+from fastapi import FastAPI, File, Request, UploadFile, Form
+from fastapi.responses import JSONResponse
 from app.providers.groq import GroqProviderError, GroqVisionProvider
 
 app = FastAPI(
@@ -32,6 +34,23 @@ app = FastAPI(
     description="Python FastAPI service handling image classification, duplicate detection, and before/after verification.",
     version="1.0.0"
 )
+
+# Two photos of 5 MB and the words around them.
+MAX_BODY_BYTES = 12 * 1024 * 1024
+
+
+@app.middleware("http")
+async def only_civique(request: Request, call_next):
+    """With ML_SERVICE_KEY set, only callers that know it get past the health check. Large bodies stop before they are read."""
+    if request.url.path not in ("/", "/health"):
+        key = os.getenv("ML_SERVICE_KEY", "")
+        if key and not hmac.compare_digest(request.headers.get("x-civique-key", "").encode(), key.encode()):
+            return JSONResponse({"success": False, "error": "UNAUTHORIZED"}, status_code=401)
+        length = request.headers.get("content-length", "")
+        if request.method == "POST" and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+            return JSONResponse({"success": False, "error": "TOO_LARGE"}, status_code=413)
+    return await call_next(request)
+
 
 TAXONOMY = ["POTHOLE", "GARBAGE", "STREETLIGHT", "WATER_LEAK", "SEWAGE", "TRAFFIC_SIGN", "VANDALISM", "STRAY_ANIMALS", "ILLEGAL_PARKING", "TREE_FALL", "STORM_DRAIN", "NOISE_POLLUTION", "OTHERS"]
 

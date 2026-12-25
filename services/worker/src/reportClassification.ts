@@ -1,3 +1,4 @@
+import { mlHeaders } from './ml';
 import crypto from 'crypto';
 import { Pool, PoolClient } from 'pg';
 import { appendAudit } from '@civique/audit';
@@ -67,7 +68,7 @@ async function classify(report: PendingReport, image: Buffer): Promise<Classific
     form.append('image', new Blob([image], { type: report.mime_type }), `report-${report.id}`);
     form.append('description', report.description || '');
     form.append('citizen_answers', JSON.stringify(answersForModel(report)));
-    const response = await fetch(`${serviceUrl}/api/v1/classify/category`, { method: 'POST', body: form, signal: controller.signal });
+    const response = await fetch(`${serviceUrl}/api/v1/classify/category`, { method: 'POST', body: form, headers: mlHeaders(), signal: controller.signal });
     if (!response.ok) throw new Error(`ML_SERVICE_${response.status}`);
     const raw = await response.json() as Record<string, unknown>;
     if (raw.success !== true || typeof raw.category !== 'string' || typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)) throw new Error('ML_RESPONSE_INVALID');

@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { FiCheck, FiX } from 'react-icons/fi';
 import { ButtonLink, Icon } from '@/components/ui';
+import { useSite } from '@/lib/site';
 import { Bullets, DocPage } from './doc-page';
 
 /** What the public map and officials can see. The public answers are tested in tests/integration/publicSite.test.ts. */
@@ -10,6 +11,7 @@ const WHO = [['type', true], ['spot', 'about'], ['photo', false], ['words', fals
 
 export function PrivacyPage({ hadSession }: { hadSession: boolean }) {
   const t = useTranslations('privacy');
+  const site = useSite();
   const yes = <span><Icon as={FiCheck} small />{t('yes')}</span>, no = <span className="cq-muted"><Icon as={FiX} small />{t('no')}</span>;
   const collected = (['collect1', 'collect2', 'collect3'] as const).map((key) => t(key)), others = (['others1', 'others2'] as const).map((key) => t(key));
   return <DocPage hadSession={hadSession} title={t('title')} note={t('note')} sections={[
@@ -17,7 +19,7 @@ export function PrivacyPage({ hadSession }: { hadSession: boolean }) {
     { id: 'collect', title: t('collect'), body: <Bullets items={collected} /> },
     { id: 'photo', title: t('photo'), body: <p>{t('photoText')}</p> },
     { id: 'others', title: t('others'), body: <Bullets items={others} /> },
-    { id: 'keep', title: t('keep'), body: <><p>{t('keepText')}</p><p className="cq-strong">{t('keepGap')}</p></> },
+    { id: 'keep', title: t('keep'), body: <><p>{t('keepText')}</p>{site && (site.keepMonths ? <p>{t('keepMonths', { count: site.keepMonths })}</p> : <p className="cq-strong">{t('keepGap')}</p>)}<p>{t('keepSeal')}</p></> },
     { id: 'choices', title: t('choices'), body: <><p>{t('choicesText')}</p><div className="cq-row"><ButtonLink href="/profile#data" variant="secondary">{t('data')}</ButtonLink><ButtonLink href="/track" variant="secondary">{t('follow')}</ButtonLink></div></> },
   ]} />;
 }

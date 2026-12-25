@@ -189,7 +189,7 @@ export function WorkerHistory() {
     <div className="cq-content" data-narrow>
       <PageHeader title={t('historyTitle')} note={t('historyNote')} />
       <Card flush>{state === 'loading' ? <SkeletonList /> : state !== 'ready' ? <ErrorState kind={state} onRetry={reload} /> : !data?.repairs.length ? <EmptyState icon={FiClock} title={t('emptyHistory')}>{t('emptyHistoryText')}</EmptyState>
-        : <ul className="cq-list">{data.repairs.map((repair) => { const [tone, icon] = RESULT[repair.result]; return <li key={repair.id} className="cq-listrow"><Thumb url={repair.photoUrl} /><span className="cq-grow cq-stack" data-gap="1">
+        : <ul className="cq-list" tabIndex={0} aria-label={t('historyTitle')}>{data.repairs.map((repair) => { const [tone, icon] = RESULT[repair.result]; return <li key={repair.id} className="cq-listrow"><Thumb url={repair.photoUrl} /><span className="cq-grow cq-stack" data-gap="1">
           <span className="cq-cardtitle">{incidentTitle({ title: repair.title, category: repair.incident.category }, label)}</span><span className="cq-small cq-muted">{[repair.incident.ward?.name ?? incidents('noWard'), shortDate(repair.submittedAt, locale), repair.incident.publicTrackingId].join(', ')}</span>
           <span><Badge tone={tone} icon={icon}>{t(`result.${repair.result}`)}</Badge></span>{repair.reason && <span className="cq-small">“{repair.reason}”</span>}<span className="cq-small cq-muted">{t('youWrote', { note: repair.notes })}</span></span></li>; })}</ul>}</Card>
     </div>

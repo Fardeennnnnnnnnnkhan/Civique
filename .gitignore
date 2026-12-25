@@ -23,6 +23,9 @@ Login_Credentials.txt
 apps/web/.env
 services/api/.env
 services/worker/.env
+infra/pilot.env
+backups/
+*.dump
 
 # Python bytecode and test caches
 __pycache__/

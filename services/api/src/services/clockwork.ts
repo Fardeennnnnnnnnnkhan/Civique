@@ -3,7 +3,10 @@ import { choicesOf } from '@civique/notices';
 import { prisma } from '../db';
 import { incidentScope } from '../utils/scope';
 import { CLOCK_RUNS, rulesFor, runDeadlines } from './deadlines';
+import { forgetOldErrors } from './errors';
 import { endExpiredOverrides } from './priorityEngine';
+import { eraseOldData } from './retention';
+import { tellTrouble } from './settings';
 
 const HOUR = 3_600_000;
 const inIndore = (now: Date) => { const local = new Date(now.getTime() + 5.5 * HOUR); return { day: local.toISOString().slice(0, 10), hour: local.getUTCHours(), sunday: local.getUTCDay() === 0 }; };
@@ -36,7 +39,7 @@ export async function sendMorningSummaries(now = new Date()): Promise<number> {
 
 /** Work that has to happen by the clock. Every part stands alone, so one failure does not stop the others. */
 export async function tick(now = new Date()) {
-  const parts: Array<[string, () => Promise<unknown>]> = [['deadlines', () => runDeadlines(now)], ['priorities', () => endExpiredOverrides(prisma)], ['summaries', () => sendMorningSummaries(now)]];
+  const parts: Array<[string, () => Promise<unknown>]> = [['deadlines', () => runDeadlines(now)], ['priorities', () => endExpiredOverrides(prisma)], ['summaries', () => sendMorningSummaries(now)], ['trouble', () => tellTrouble(now)], ...(now.getUTCMinutes() === 0 ? [['old data', () => eraseOldData(now)], ['old errors', forgetOldErrors]] as Array<[string, () => Promise<unknown>]> : [])];
   for (const [name, run] of parts) try { await run(); } catch (error) { console.warn(`[Clockwork] ${name} will be tried again:`, (error as Error).message); }
   // The system page reads this. Without it, late work would go unnoticed when this loop stops.
   await prisma.$executeRaw`INSERT INTO service_heartbeats (service,instance,updated_at) VALUES ('clockwork',${String(process.pid)},NOW()) ON CONFLICT (service) DO UPDATE SET instance=EXCLUDED.instance,updated_at=NOW()`.catch(() => undefined);

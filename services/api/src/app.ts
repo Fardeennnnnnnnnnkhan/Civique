@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { prisma } from './db';
 import authRouter from './routes/auth';
@@ -23,10 +23,27 @@ import workflowRouter from './routes/workflow';
 import workOrdersRouter from './routes/workOrders';
 import reviewsRouter from './routes/reviews';
 import { getAllowedOrigins, isConfigured } from './utils/env';
-import { requestContext } from './middleware/requestContext';
+import { loggedPath, requestContext } from './middleware/requestContext';
+import siteRouter from './routes/site';
+import { featureGate } from './services/site';
+import { noteError } from './services/errors';
 import { REQUIRED_COLUMNS, REQUIRED_TABLES, ReadinessSnapshot, evaluateReadiness } from './services/readiness';
 
 const app = express();
+app.disable('x-powered-by');
+// Behind a proxy every visitor has the proxy's address, and all would share one limit. TRUST_PROXY says how many stand in front.
+const proxies = Number(process.env.TRUST_PROXY || 0);
+if (Number.isInteger(proxies) && proxies > 0) app.set('trust proxy', proxies);
+app.use((_req, res, next) => {
+  // The API answers with data only. No page may be made of it, framed or guessed.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 
 // Never expose ORM, SQL, stack, provider, or connection details through an API response.
 // Route handlers may log the technical error, while clients receive a short actionable message.
@@ -34,6 +51,8 @@ const technicalResponseError = /(Prisma|PrismaClient|Invalid `|invocation|Query 
 app.use((_req, res, next) => {
   const originalJson = res.json.bind(res);
   res.json = ((body: any) => {
+    // `/ready` answers 503 on purpose while something is starting.
+    if (res.statusCode >= 500 && body?.error) void noteError('api', `${_req.method} ${_req.baseUrl}${loggedPath(_req.path)}`, body.error.code ?? body.error.message);
     if (body?.error?.message && (technicalResponseError.test(String(body.error.message)) || String(body.error.message).length > 240)) {
       const status = res.statusCode;
       body = { ...body, error: { ...body.error, message: status === 409 ? 'This action conflicts with the latest record. Refresh and try again.' : 'Something went wrong. Please try again.' } };
@@ -64,12 +83,14 @@ app.use('/api/v1/users', usersRouter);
 app.use('/api/v1/notifications', notificationsRouter);
 app.use('/api/v1/routing', routingRouter);
 app.use('/api/v1/sla', slaRouter);
-app.use('/api/v1/civic-health', civicHealthRouter);
+// Parts that a city switches on under Settings.
+app.use('/api/v1/civic-health', featureGate('health'), civicHealthRouter);
 app.use('/api/v1', assetsRouter);
-app.use('/api/v1/forecasts', forecastsRouter);
-app.use('/api/v1/socio', socioRouter);
-app.use('/api/v1/integrations', integrationsRouter);
+app.use('/api/v1/forecasts', featureGate('predictions'), forecastsRouter);
+app.use('/api/v1/socio', featureGate('socio'), socioRouter);
+app.use('/api/v1/integrations', featureGate('integrations'), integrationsRouter);
 app.use('/api/v1/tenants', tenantsRouter);
+app.use('/api/v1/site', siteRouter);
 app.use('/api/v1/history', historyRouter);
 
 function liveness(_req: Request, res: Response) {
@@ -163,6 +184,14 @@ app.get('/health', liveness);
 app.get('/api/v1/health', liveness);
 app.get('/ready', readiness);
 app.get('/api/v1/ready', readiness);
+
+// Anything that a route did not catch. The client learns no detail, and the list on the System page gets it.
+app.use((error: Error & { status?: number; type?: string }, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) return next(error);
+  const status = error.status && error.status >= 400 && error.status < 500 ? error.status : 500;
+  if (status === 500) { console.error('Unhandled request error:', error); void noteError('api', `${req.method} ${loggedPath(req.path)}`, error); }
+  return res.status(status).json({ success: false, error: status === 500 ? { code: 'SERVER_ERROR', message: 'Something went wrong. Please try again.' } : { code: error.type === 'entity.too.large' ? 'TOO_LARGE' : 'BAD_REQUEST', message: error.type === 'entity.too.large' ? 'This is too large to send.' : 'This request could not be read.' } });
+});
 
 export default app;
 export { prisma };

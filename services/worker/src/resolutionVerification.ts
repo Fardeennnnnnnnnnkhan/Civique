@@ -1,3 +1,4 @@
+import { mlHeaders } from './ml';
 import { appendAudit } from '@civique/audit';
 import { Pool } from 'pg';
 import { Job } from './queue';
@@ -16,7 +17,7 @@ export async function processResolutionVerification(pool: Pool, job: Job): Promi
   const [before, after] = await Promise.all([download(row.before_path), download(row.after_path)]);
   const url = `${process.env.ML_SERVICE_URL?.replace(/\/$/, '')}/api/v1/verify/resolution`; if (!process.env.ML_SERVICE_URL) throw new Error('ML_SERVICE_URL_NOT_CONFIGURED');
   const form = new FormData(); form.append('before', new Blob([before]), 'before.webp'); form.append('after', new Blob([after]), 'after.webp'); form.append('category', row.category); form.append('notes', row.notes);
-  const response = await fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(Number(process.env.ML_TIMEOUT_MS || 60_000)) });
+  const response = await fetch(url, { method: 'POST', body: form, headers: mlHeaders(), signal: AbortSignal.timeout(Number(process.env.ML_TIMEOUT_MS || 60_000)) });
   const ai = await response.json() as any; if (!response.ok || ai.success !== true) throw new Error(`ML_VERIFICATION_${ai.error || response.status}`);
   const gpsOk = row.place_check === 'NEAR';
   const provenanceOk = row.assigned_to === row.worker_id;

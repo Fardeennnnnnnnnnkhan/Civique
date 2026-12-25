@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiHelpCircle, FiHome, FiInbox, FiList, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiGrid, FiHelpCircle, FiHome, FiInbox, FiList, FiMail, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
 import type en from '../messages/en.json';
 
 export type NavKey = keyof typeof en.nav;
@@ -23,7 +23,7 @@ const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
 
 const SETTINGS: NavigationItem[] = [
   { key: 'areas', href: '/admin/settings/areas', icon: FiMap }, { key: 'departments', href: '/admin/settings/departments', icon: FiBriefcase }, { key: 'types', href: '/admin/settings/types', icon: FiTag }, { key: 'routing', href: '/admin/settings/routing', icon: FiCornerUpRight },
-  { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
+  { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'contact', href: '/admin/settings/contact', icon: FiMail }, { key: 'features', href: '/admin/settings/features', icon: FiGrid }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
 ];
 export const maySetUp = (role: string) => role === 'CITY_ADMIN' || role === 'SUPER_ADMIN';
 export const mayReadHistory = (role: string) => maySetUp(role) || role === 'COMMISSIONER';

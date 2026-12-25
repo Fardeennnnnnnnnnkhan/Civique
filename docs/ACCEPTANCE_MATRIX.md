@@ -215,6 +215,19 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | Sign-in and sign-up with and without the new styles | Pixel-identical at 360, 768 and 1440px |
 | Screen reader, real phone, a very long history | NOT TESTED |
 
+## Rebuild Module 12 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:pilot` | PASS: erasing, preview, extra parts, errors, notices, headers |
+| Tests of the AI service, key and size included | PASS |
+| `npm run check:secrets` | PASS |
+| `npm run test:browser` (axe, WCAG 2.2 A and AA, 39 pages, 360 and 1280px) | PASS; four contrast findings on the locked sign-in and sign-up pages |
+| Backup, restore drill, damaged file refused | PASS |
+| Production build of the web app as one folder, with its headers | PASS |
+| All other suites, unit tests, typecheck, builds | PASS |
+| Containers built and started | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

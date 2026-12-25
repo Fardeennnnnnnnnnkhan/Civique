@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Alert } from '@/components/ui';
-import { DocPage, Faq } from './doc-page';
+import { Contact, DocPage, Faq } from './doc-page';
 
 const REPORTING = ['what', 'account', 'signal', 'photo', 'map'] as const;
 const FOLLOWING = ['find', 'long', 'notFixed', 'closed', 'code'] as const;
@@ -14,6 +14,6 @@ export function HelpPage({ hadSession }: { hadSession: boolean }) {
     { id: 'danger', title: t('danger'), body: <Alert tone="danger" title={t('call')}>{t('callText')}</Alert> },
     { id: 'reporting', title: t('reporting'), body: faq(REPORTING) },
     { id: 'following', title: t('following'), body: faq(FOLLOWING) },
-    { id: 'contact', title: t('contact'), body: <><p>{t('contactText')}</p><p className="cq-strong">{t('contactGap')}</p></> },
+    { id: 'contact', title: t('contact'), body: <><p>{t('contactText')}</p><Contact gap={t('contactGap')} /></> },
   ]} />;
 }

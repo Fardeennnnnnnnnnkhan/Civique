@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import { showToast } from '@/components/ui';
 import { apiFetch } from './api/client';
+import type { Feature } from './site';
 
 export type Department = { id: string; name: string; hours: number; heads: string[]; crew: number };
 export type WardRow = { id: string; number: string | null; name: string; zoneId: string; zone: string; officers: string[]; invited: string[]; zonal: string[] };
@@ -13,7 +14,7 @@ export type CitySettings = {
   areas: { wards: WardRow[]; map: { file: string; at: string; mayUndo: boolean; undoDays: number } | null; maps: Array<{ id: string; file: string; at: string; undoneAt: string | null }> };
   departments: Department[]; types: Sealed & { types: Array<{ key: string; active: boolean; aiSuggests: boolean }> };
   routing: Sealed & { usual: Record<string, string | null>; exceptions: Array<{ id: string; type: string; wardId: string; ward: string; departmentId: string }> };
-  rules: Sealed & Rules; alerts: Sealed & Alerts;
+  rules: Sealed & Rules; alerts: Sealed & Alerts; contact: Sealed & { supportEmail: string | null; keepMonths: number | null }; features: Sealed & Record<Feature, boolean>;
 };
 export type Drafts = Record<string, unknown>;
 type Shared = { settings: CitySettings; refresh: () => Promise<void>; drafts: Drafts; setDrafts: (change: (old: Drafts) => Drafts) => void };

@@ -31,6 +31,7 @@ export const REQUIRED_TABLES = [
   'audit_chain_heads',
   'admin_events',
   'admin_event_head',
+  'app_errors',
   'recovery_codes',
   'report_access',
 ] as const;

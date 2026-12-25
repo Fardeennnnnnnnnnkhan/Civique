@@ -6,7 +6,11 @@ import { mailIsReady } from './accountEmails';
 import { recordAdminEvent } from './adminHistory';
 import { rulesFor } from './deadlines';
 import type { Actor } from './people';
+import { markErrorsSeen, recentErrors } from './errors';
+import { countDue } from './retention';
 import { normalizeCategory, previewRouting } from './routing';
+import { FEATURES, featuresOf } from './site';
+import type { Features } from './site';
 import { CIVIQUE_TAXONOMY } from './taxonomy';
 import { UNDO_DAYS } from './wardMap';
 
@@ -58,6 +62,8 @@ async function deadlineRules(db: Db, cityId: string) {
   const { warningHours, zoneLateHours, cityLateHours, stopOnDaysOff, holidays } = await rulesFor(db as typeof prisma, cityId);
   return { hours: Object.fromEntries((await db.department.findMany({ where: { cityId }, orderBy: { id: 'asc' }, select: { id: true, defaultSlaHours: true } })).map((row) => [row.id, row.defaultSlaHours])), warningHours, zoneLateHours, cityLateHours, stopOnDaysOff, holidays };
 }
+async function contact(db: Db, cityId: string) { const saved = await db.citySettings.findUnique({ where: { cityId } }); return { supportEmail: saved?.supportEmail ?? null, keepMonths: saved?.keepMonths ?? null }; }
+const features = async (db: Db, cityId: string) => featuresOf((await db.citySettings.findUnique({ where: { cityId } }))?.features);
 const alerts = async (db: Db, cityId: string) => cityAlertsOf((await db.citySettings.findUnique({ where: { cityId } }))?.alerts);
 
 /** The city whose settings this person changes. A super admin works on the first active city unless one is named. */
@@ -67,8 +73,8 @@ export async function settingsCity(actor: Actor, asked?: string) {
   return city;
 }
 export async function allSettings(city: { id: string; name: string }) {
-  const [area, department, type, route, rules, alert] = await Promise.all([areas(prisma, city.id), departments(prisma, city.id), types(prisma), routing(prisma, city.id), deadlineRules(prisma, city.id), alerts(prisma, city.id)]);
-  return { city, emailReady: mailIsReady(), areas: area, departments: department, types: seal(type), routing: { ...route, mark: markOf(route.usual) }, rules: seal(rules), alerts: seal(alert) };
+  const [area, department, type, route, rules, alert, reach, parts] = await Promise.all([areas(prisma, city.id), departments(prisma, city.id), types(prisma), routing(prisma, city.id), deadlineRules(prisma, city.id), alerts(prisma, city.id), contact(prisma, city.id), features(prisma, city.id)]);
+  return { city, emailReady: mailIsReady(), areas: area, departments: department, types: seal(type), routing: { ...route, mark: markOf(route.usual) }, rules: seal(rules), alerts: seal(alert), contact: seal(reach), features: seal(parts) };
 }
 
 /** Runs one change with its entry in the history. Two people who save the same part at once do not overwrite each other. */
@@ -135,6 +141,17 @@ export const saveAlerts = (actor: Actor, cityId: string, mark: string, input: un
   await tx.citySettings.upsert({ where: { cityId }, update: { alerts: next }, create: { cityId, alerts: next } });
   return { details: differences(before as Record<string, unknown>, next), result: null };
 });
+export const saveContact = (actor: Actor, cityId: string, mark: string, input: { supportEmail: string | null; keepMonths: number | null }) => change(actor, cityId, 'CONTACT_SAVED', mark, (tx) => contact(tx, cityId), async (tx, before) => {
+  await tx.citySettings.upsert({ where: { cityId }, update: input, create: { cityId, ...input } });
+  return { details: differences(before as Record<string, unknown>, input), result: null };
+});
+/** How many closed problems would lose their photos and words. Asked before the choice is saved. */
+export const previewErasing = async (cityId: string, months: number) => ({ problems: await countDue(cityId, months) });
+export const saveFeatures = (actor: Actor, cityId: string, mark: string, input: Partial<Features>) => change(actor, cityId, 'FEATURES_SAVED', mark, (tx) => features(tx, cityId), async (tx, before) => {
+  const next = { ...before as Features, ...Object.fromEntries(FEATURES.flatMap((key) => (typeof input[key] === 'boolean' ? [[key, input[key]]] : []))) };
+  await tx.citySettings.upsert({ where: { cityId }, update: { features: next }, create: { cityId, features: next } });
+  return { details: differences(before as Record<string, unknown>, next), result: null };
+});
 export const saveDepartment = (actor: Actor, cityId: string, id: string | null, name: string) => change(actor, cityId, id ? 'DEPARTMENT_RENAMED' : 'DEPARTMENT_ADDED', null, async () => ({}), async (tx) => {
   if (await tx.department.count({ where: { cityId, name: { equals: name, mode: 'insensitive' }, ...(id ? { NOT: { id } } : {}) } })) throw fail('NAME_TAKEN', 'A department with this name exists already.');
   if (!id) { const made = await tx.department.create({ data: { name, cityId, handledCategories: [] } }); return { details: { name }, result: { id: made.id } }; }
@@ -154,13 +171,13 @@ export async function systemState() {
   const beats = await prisma.$queryRaw<Array<{ service: string; updated_at: Date }>>`SELECT service,updated_at FROM service_heartbeats WHERE service IN ('worker','clockwork')`;
   const alive = (service: string, seconds: number): Part => { const beat = beats.find((item) => item.service === service)?.updated_at ?? null; return { state: beat && Date.now() - beat.getTime() < seconds * 1000 ? 'good' : 'stopped', detail: null, at: beat }; };
   const storage = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const [ai, photos, waiting, failed] = await Promise.all([
+  const [ai, photos, waiting, failed, errors] = await Promise.all([
     process.env.ML_SERVICE_URL ? reach(`${process.env.ML_SERVICE_URL.replace(/\/$/, '')}/health`) : ({ state: 'off', detail: null } as Part),
     storage ? reach(`${process.env.SUPABASE_URL!.replace(/\/$/, '')}/storage/v1/bucket`, { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY!, authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` }) : ({ state: 'off', detail: null } as Part),
-    prisma.job.count({ where: { status: { in: ['QUEUED', 'RETRY_WAIT'] }, availableAt: { lte: new Date(Date.now() - 5 * 60_000) } } }), failedMessages(prisma),
+    prisma.job.count({ where: { status: { in: ['QUEUED', 'RETRY_WAIT'] }, availableAt: { lte: new Date(Date.now() - 5 * 60_000) } } }), failedMessages(prisma), recentErrors(),
   ]);
   const worker = alive('worker', 60);
-  return { at: new Date(), parts: { database, worker: { ...worker, state: worker.state === 'good' && waiting > 50 ? 'trouble' as const : worker.state, count: waiting }, clockwork: alive('clockwork', 300), ai, photos, email: { state: mailIsReady() ? 'good' : 'off', detail: null } as Part }, failedMessages: failed };
+  return { at: new Date(), parts: { database, worker: { ...worker, state: worker.state === 'good' && waiting > 50 ? 'trouble' as const : worker.state, count: waiting }, clockwork: alive('clockwork', 300), ai, photos, email: { state: mailIsReady() ? 'good' : 'off', detail: null } as Part }, failedMessages: failed, errors };
 }
 const failedMessages = (db: Db) => db.job.count({ where: { type: 'ACCOUNT_EMAIL', status: 'DEAD_LETTER' } });
 /** Emails that gave up get a new start. The message itself has a key, so nobody gets it twice. */
@@ -168,3 +185,21 @@ export const retryMessages = (actor: Actor, cityId: string) => change(actor, cit
   const { count } = await tx.job.updateMany({ where: { type: 'ACCOUNT_EMAIL', status: 'DEAD_LETTER' }, data: { status: 'QUEUED', attempts: 0, availableAt: new Date(), lastError: null, completedAt: null } });
   return { details: { count }, result: { count } };
 });
+export const seeErrors = (actor: Actor, cityId: string, fingerprints: string[]) => change(actor, cityId, 'ERRORS_SEEN', null, async () => ({}), async (tx) => {
+  void tx;
+  const count = await markErrorsSeen(fingerprints);
+  return { details: { count }, result: { count } };
+});
+
+const QUIET_MS = 5 * 60_000;
+/** Tells the city admins once a day when messages or emails are stuck. The page of the system tells the rest. */
+export async function tellTrouble(now = new Date()): Promise<number> {
+  const [beat] = await prisma.$queryRaw<Array<{ updated_at: Date }>>`SELECT updated_at FROM service_heartbeats WHERE service='worker'`;
+  const stopped = !beat || now.getTime() - beat.updated_at.getTime() > QUIET_MS, stuck = await failedMessages(prisma);
+  // A database that never had a worker is a fresh one, not one in trouble.
+  const trouble = [...(stopped && beat ? ['WORKER'] : []), ...(stuck ? ['EMAILS'] : [])];
+  if (!trouble.length) return 0;
+  const admins = await prisma.user.findMany({ where: { active: true, role: { in: [UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN] } }, select: { id: true } }), day = now.toISOString().slice(0, 10);
+  const { count } = await prisma.notification.createMany({ skipDuplicates: true, data: trouble.flatMap((kind) => admins.map(({ id }) => ({ userId: id, type: `SYSTEM_${kind}`, title: kind === 'WORKER' ? 'Background work has stopped' : 'Emails could not be sent', message: 'Open Settings, System.', idempotencyKey: `system:${kind}:${day}:${id}`, ...(kind === 'EMAILS' ? { data: { count: stuck } } : {}) }))) });
+  return count;
+}

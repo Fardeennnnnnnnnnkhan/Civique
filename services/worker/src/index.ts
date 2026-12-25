@@ -74,6 +74,8 @@ async function runClaimedJob(job: Job): Promise<void> {
 
     try {
       await failJob(pool, job, failure, workerId);
+      // The System page shows work that gave up. The name of the error is enough; its words may hold an address.
+      if (job.attempts >= job.max_attempts) await pool.query(`INSERT INTO app_errors (fingerprint,source,place,message) VALUES (md5($1||'|'||$2),'worker',$1,$2) ON CONFLICT (fingerprint) DO UPDATE SET count=app_errors.count+1,last_at=NOW(),seen_at=NULL`, [`job ${job.type}`, /^[A-Z][A-Z0-9_]{3,80}$/.test(failure.message) ? failure.message : failure.name]).catch(() => undefined);
       logEvent({
         module: 'jobs',
         operation: 'process',

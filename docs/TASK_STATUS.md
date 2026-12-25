@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 11 — Figures and history (branch `rebuild/ui-first`)
+UI-first rebuild, Module 12 — Pilot operations (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -165,6 +165,17 @@ Follow-ups: one ward per person (the design showed several); maps already open i
 
 Follow-ups: the check reads every entry, so it will take longer as the history grows; a copy of the newest seals outside the database (Module 12).
 
+### Module 12 — Pilot operations (built, waiting for review)
+
+- [x] Settings: contact and data, extra parts, and errors on the System page.
+- [x] Personal data is erased after the period that the city chose. Nothing happens before it chose one.
+- [x] Protective headers, a key for the AI service, limits per visitor behind a proxy, a page for errors and one for unknown addresses.
+- [x] Backup with seals and a restore drill (`npm run backup`), container files, and `docs/runbooks/PILOT_OPERATIONS.md`.
+- [x] `npm run test:browser` checks 39 pages with axe at two widths. CI runs every integration suite, the tests of the AI service and a search for secrets.
+- [x] `npm run test:integration:pilot`. See ADR-028.
+
+Not done: building the containers (downloads base images), a test of the AI with labelled Indore photos (needs the photos and live calls), and choosing a host. The locked sign-in and sign-up pages have four texts with too little contrast.
+
 ### Found while building Module 4
 
 - [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
@@ -186,7 +197,7 @@ A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only t
 ### Needs the user
 
 - [ ] Decide whether to use a street search service (`PLACE_SEARCH_URL`). What people type would be sent to it. Without one, only ward names can be searched. Not yet tried against a real service.
-- [ ] Decide before the pilot: the support email, and how long reports and photos are kept. Until then `/help`, `/accessibility` and `/privacy` say that they are not decided.
+- [ ] Enter the support email and how long personal data is kept under Settings, Contact and data. Until then `/help`, `/accessibility` and `/privacy` say that they are not decided.
 - [ ] Google sign-in: create a free OAuth client in Google Cloud and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Not yet tried against the real Google.
 - [ ] Choose the mail service for account emails. Until then they are only written to a local folder.
 - [ ] Put the web app and API on one parent domain before a staging or pilot release.

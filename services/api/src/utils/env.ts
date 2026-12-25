@@ -25,6 +25,7 @@ export function validateEnvironment(): void {
   }
   validateUrl('DATABASE_URL', process.env.DATABASE_URL);
   if (process.env.DIRECT_URL) validateUrl('DIRECT_URL', process.env.DIRECT_URL);
+  if (process.env.NODE_ENV === 'production' && process.env.ML_SERVICE_URL && !isConfigured('ML_SERVICE_KEY')) throw new Error('ML_SERVICE_KEY is required in production, so that only Civique can use the AI service');
   if (process.env.ML_SERVICE_URL) validateUrl('ML_SERVICE_URL', process.env.ML_SERVICE_URL, ['http:', 'https:']);
   if (process.env.SUPABASE_URL) validateUrl('SUPABASE_URL', process.env.SUPABASE_URL, ['https:', ...(process.env.NODE_ENV === 'production' ? [] : ['http:'])]);
 

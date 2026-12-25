@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Manrope, Noto_Sans_Devanagari, Orbitron } from "next/font/google";
+import ErrorWatch from "./components/ErrorWatch";
 import LanguageProvider from "./components/LanguageProvider";
 import { Toaster } from "react-hot-toast";
 import { LOCALE_COOKIE, toLocale } from "../lib/locale";
@@ -56,6 +57,7 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-white text-[#0f172a] font-sans selection:bg-[#143527] selection:text-white">
         <LanguageProvider locale={locale} messages={MESSAGES[locale]}>
           {children}
+          <ErrorWatch />
           <Toaster
             position="bottom-right"
             containerClassName="cq-toasts"

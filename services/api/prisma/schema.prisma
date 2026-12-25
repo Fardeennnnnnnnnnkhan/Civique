@@ -254,6 +254,7 @@ model Report {
   followUpAnswers    Json?     @map("follow_up_answers")
   createdAt          DateTime  @default(now()) @map("created_at")
   idempotencyKey     String?   @unique @map("idempotency_key")
+  erasedAt           DateTime? @map("erased_at")
 
   // Relations
   incident    Incident?    @relation(fields: [incidentId], references: [id], onDelete: SetNull)
@@ -367,6 +368,7 @@ model Incident {
   completedAt      DateTime?      @map("completed_at")
   createdAt        DateTime       @default(now()) @map("created_at")
   resolvedAt       DateTime?      @map("resolved_at")
+  erasedAt DateTime? @map("erased_at")
 
   // Relations
   city                  City?                  @relation(fields: [cityId], references: [id], onDelete: SetNull)
@@ -862,9 +864,27 @@ model AdminEventHead {
 model CitySettings {
   cityId    String   @id @map("city_id") @db.Uuid
   alerts    Json?
+  supportEmail String? @map("support_email")
+  /// Months after closing. Null: not decided, so nothing is erased.
+  keepMonths   Int?    @map("keep_months")
+  features     Json?
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("city_settings")
+}
+
+model AppError {
+  fingerprint String    @id
+  source      String
+  place       String
+  message     String
+  count       Int       @default(1)
+  firstAt     DateTime  @default(now()) @map("first_at")
+  lastAt      DateTime  @default(now()) @map("last_at")
+  seenAt      DateTime? @map("seen_at")
+
+  @@index([lastAt(sort: Desc)], map: "app_errors_last_idx")
+  @@map("app_errors")
 }
 
 model DeadlineNotice {
