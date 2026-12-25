@@ -23,5 +23,5 @@ export function PublicFooter() {
   const t = useTranslations('footer');
   const site = useSite();
   return <footer className="cq-footer"><p className="cq-muted">{t('pilot')}</p>
-    <Link href="/accountability">{t('figures')}</Link>{site?.features.health && <Link href="/civic-health">{t('health')}</Link>}<Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
+    <Link href="/accountability">{t('figures')}</Link>{site?.features.socio && <Link href="/socio">{t('community')}</Link>}{site?.features.health && <Link href="/civic-health">{t('health')}</Link>}<Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
 }

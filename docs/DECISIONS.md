@@ -2,6 +2,31 @@
 
 ---
 
+## ADR-032: A Community With Words Written for the Public, and a Second Person for Appeals
+
+### Date
+2026-12-25
+
+### Decision
+- A citizen may publish an own report that is on the public map. The public words are written for this; nothing is copied from the report. Photo, exact place and account stay private.
+- Phone numbers, email addresses and links are refused with a reason, instead of being cut out silently. A public name must be unique and may not look official.
+- The state shown on a post is always the state of the problem itself. Officials add a short message, not a state of their own.
+- Complaints about the same thing make one case, seen only by officials of that area. They can leave it, warn, take out private parts, hide it, close the comments, or stop the person from writing for 30 days. Reporting problems keeps working.
+- The writer reads the decision with its reason and can ask once for a second look. Someone else decides that.
+- Support, comments and confirmed "affects me too" marks change no priority and no deadline.
+- The limit of requests counts per person, because many phones share one internet address.
+
+### Reason
+The first version published the text of the report after a filter, showed report and account ids, let any official see and decide everything in every city, let anyone appeal any case, could suspend a whole account, and showed invented trends.
+
+### Consequences
+- Migration `20270102090000_community` must be applied; it only adds.
+- `CIVIQUE_SOCIO_ENABLED` has no effect any more. The switch is under Extra parts, off by default.
+- Someone in the city has to look at the cases every day before this is switched on.
+- The rough place kept with a post is not shown; the ward is.
+
+---
+
 ## ADR-031: A Prediction That Must Beat Repeating Last Week
 
 ### Date

@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 15 — Predictions (branch `rebuild/ui-first`)
+UI-first rebuild, Module 16 — Community (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -194,6 +194,13 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] `/admin/predictions`: next week by ward and type with a range, how good it was, a yes or no from officials, and assets that keep failing.
 - [x] It keeps quiet when its own test fails.
 - [x] `npm run test:integration:predictions` and the calculation unit test. See ADR-031.
+
+### Module 16 — Community (built, waiting for review)
+
+- [x] `/socio`, `/socio/<id>`, `/socio/mine`: publish, support, affected, save, follow, comment, report, hide a person, ask for a second look.
+- [x] `/admin/moderation`: cases, second looks and "affects me too" marks of the own area.
+- [x] Deleting an account and erasing old data cover posts and comments; the copy of your data contains them.
+- [x] `npm run test:integration:community`. See ADR-032.
 
 ### Found while building Module 4
 

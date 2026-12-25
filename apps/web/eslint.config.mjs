@@ -13,9 +13,7 @@ const eslintConfig = defineConfig([
       "components/ui/**",
       "components/CiviqueLogo.tsx",
       "app/{signin,signup,login}/**",
-      "app/socio/**",
-      "app/admin/{integrations,moderation,tenants}/**",
-      "app/components/{CitizenHeader,OperationsModal}.tsx",
+      "app/admin/{integrations,tenants}/**",
     ],
     rules: {
       "no-restricted-syntax": [

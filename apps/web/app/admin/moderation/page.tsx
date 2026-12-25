@@ -1,15 +1,71 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { FiFlag, FiShield, FiRefreshCw } from 'react-icons/fi';
+import { useState } from 'react';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import { FiCheckCircle, FiMessageCircle } from 'react-icons/fi';
+import { Alert, Button, Card, EmptyState, ErrorState, FormField, PageHeader, RadioGroup, SkeletonList, Tabs, Textarea, Timeline, showToast } from '@/components/ui';
+import { DecisionSheet, Reason } from '@/components/civique/incident-sheets';
+import { isReason } from '@/components/civique/reason-dialog';
+import { useProblem } from '@/components/community/parts';
+import { FeaturePage } from '@/components/public/feature-page';
 import { apiFetch } from '@/lib/api/client';
+import type { Action, Case, Claim } from '@/lib/community';
+import { useCategoryLabel, useLoaded } from '@/lib/incidents';
+import { shortDateTime } from '@/lib/locale';
+
+const TABS = ['open', 'appeals', 'affected', 'done'] as const;
+type List = { cases: Case[]; claims: Claim[]; counts: { open: number; appeals: number; affected: number } };
 
 export default function ModerationPage() {
-  const [cases, setCases] = useState<any[]>([]); const [appeals, setAppeals] = useState<any[]>([]); const [corroborations, setCorroborations] = useState<any[]>([]); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const load = () => { setBusy(true); Promise.all([apiFetch<any>('/socio/moderation/cases'), apiFetch<any>('/socio/moderation/appeals'), apiFetch<any>('/socio/moderation/corroborations')]).then(([queue, appealQueue, corroborationQueue]) => { setCases(queue.cases || []); setAppeals(appealQueue.appeals || []); setCorroborations(corroborationQueue.corroborations || []); }).catch((err) => setError(err.message || 'Moderation queue unavailable.')).finally(() => setBusy(false)); };
-  useEffect(() => { load(); }, []);
-  const action = async (id: string, value: string) => { const reason = window.prompt('Required moderation reason'); if (!reason) return; try { await apiFetch(`/socio/moderation/cases/${id}/actions`, { method: 'POST', body: JSON.stringify({ action: value, reason }) }); load(); } catch (err: any) { setError(err.message || 'Action failed.'); } };
-  const reviewAppeal = async (id: string, decision: string) => { const reason = window.prompt('Required review reason'); if (!reason) return; await apiFetch(`/socio/moderation/appeals/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, reason }) }); load(); };
-  const reviewCorroboration = async (item: any, decision: string) => { await apiFetch(`/socio/moderation/corroborations/${item.postId}/${item.userId}`, { method: 'POST', body: JSON.stringify({ decision }) }); load(); };
-  return <main className="min-h-full bg-white px-5 py-7 sm:px-8"><div className="mx-auto max-w-7xl space-y-6"><header className="rounded-3xl border border-[#eef1ea] bg-[#f8fafc] p-7"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div><span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#143527]"><FiShield /> Civic trust operations</span><h1 className="mt-2 text-2xl font-black text-[#0f172a]">Socio moderation</h1><p className="mt-1 max-w-2xl text-sm text-slate-600">Review reports, protect residents, and preserve the underlying civic record with reasoned, reversible actions.</p></div><button onClick={load} className="inline-flex items-center gap-2 rounded-xl border border-[#cbd5e1] bg-white px-4 py-2 text-xs font-bold text-[#0f172a] hover:bg-[#f1f5f9]"><FiRefreshCw className={busy ? 'animate-spin' : ''} /> Refresh queue</button></div></header>{error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-800">{error}</div>}<section className="rounded-3xl border border-[#eef1ea] bg-white shadow-2xs"><div className="flex items-center justify-between border-b border-slate-100 p-5"><div><h2 className="text-lg font-black text-[#0f172a]">Open cases</h2><p className="mt-1 text-xs text-slate-500">Every decision requires a reason and is retained in the moderation history.</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{cases.length} awaiting review</span></div><div className="divide-y divide-slate-100">{cases.map((item) => <article key={item.id} className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex items-center gap-2"><FiFlag className="text-amber-600" /><p className="text-sm font-black text-[#0f172a]">{item.commentId ? 'Comment report' : 'Public post report'}</p><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">{item.status}</span></div><p className="mt-2 max-w-2xl text-sm text-slate-700">{item.reason}</p><p className="mt-1 text-[10px] text-slate-400">Opened {new Date(item.createdAt).toLocaleString('en-IN')}</p></div><div className="flex flex-wrap gap-2"><button onClick={() => action(item.id, 'DISMISS')} className="rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-[#f8fafc]">Dismiss</button><button onClick={() => action(item.id, item.commentId ? 'REDACT' : 'LIMIT_VISIBILITY')} className="rounded-xl bg-[#143527] hover:bg-[#0e271c] px-3 py-2 text-xs font-bold text-white">Limit / redact</button><button onClick={() => action(item.id, 'REMOVE_PROJECTION')} className="rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 px-3 py-2 text-xs font-bold text-red-700">Remove projection</button></div></article>)}{!cases.length && <div className="p-14 text-center text-sm font-bold text-slate-500">No open moderation cases.</div>}</div></section><section className="grid gap-6 lg:grid-cols-2"><div className="rounded-3xl border border-[#eef1ea] bg-white p-5 shadow-2xs"><h2 className="text-sm font-black text-[#0f172a]">Pending corroboration</h2><div className="mt-4 space-y-3">{corroborations.map((item) => <div key={`${item.postId}-${item.userId}`} className="flex items-center justify-between gap-3 rounded-2xl bg-[#f8fafc] border border-[#eef1ea] p-3"><div><p className="text-xs font-black text-[#0f172a]">Affected resident confirmation</p><p className="text-[10px] text-slate-500">Post {item.postId.slice(0, 8)} · {new Date(item.createdAt).toLocaleDateString('en-IN')}</p></div><div className="flex gap-2"><button onClick={() => reviewCorroboration(item, 'REJECTED')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-700">Reject</button><button onClick={() => reviewCorroboration(item, 'VERIFIED')} className="rounded-lg bg-[#143527] hover:bg-[#0e271c] px-2.5 py-1 text-[10px] font-bold text-white">Verify</button></div></div>)}{!corroborations.length && <p className="text-xs text-slate-500">No pending corroborations.</p>}</div></div><div className="rounded-3xl border border-[#eef1ea] bg-white p-5 shadow-2xs"><h2 className="text-sm font-black text-[#0f172a]">Appeals</h2><div className="mt-4 space-y-3">{appeals.map((item) => <div key={item.id} className="rounded-2xl bg-[#f8fafc] border border-[#eef1ea] p-3"><p className="text-xs font-black text-[#0f172a]">Appeal {item.id.slice(0, 8)}</p><p className="mt-1 text-xs text-slate-600">{item.reason}</p><div className="mt-2 flex gap-2"><button onClick={() => reviewAppeal(item.id, 'REJECTED')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-700">Reject</button><button onClick={() => reviewAppeal(item.id, 'APPROVED')} className="rounded-lg bg-[#143527] hover:bg-[#0e271c] px-2.5 py-1 text-[10px] font-bold text-white">Restore</button></div></div>)}{!appeals.length && <p className="text-xs text-slate-500">No open appeals.</p>}</div></div></section><p className="text-center text-[11px] font-semibold text-slate-500">Moderation affects Socio visibility only. Official Reports, Incidents, evidence, and audit history are never deleted.</p></div></main>;
+  return <FeaturePage feature="socio"><Moderation /></FeaturePage>;
+}
+function Moderation() {
+  const t = useTranslations('moderation');
+  const words = useTranslations('community');
+  const label = useCategoryLabel();
+  const locale = useLocale();
+  const [tab, setTab] = useState<(typeof TABS)[number]>('open'), [open, setOpen] = useState<Case | null>(null);
+  const { data, state, busy, reload, refresh } = useLoaded<List>(`/socio/moderation?state=${tab === 'affected' ? 'open' : tab}`);
+  return (
+    <div className="cq-content">
+      <PageHeader title={t('title')} note={t('note')} />
+      <Tabs label={t('title')} value={tab} onChange={(id) => setTab(TABS.find((item) => item === id) ?? 'open')} items={TABS.map((id) => ({ id, label: t(`tab.${id}`), count: id === 'done' ? undefined : data?.counts[id] }))} />
+      <Card flush>{state === 'loading' || busy ? <SkeletonList rows={4} /> : state !== 'ready' || !data ? <ErrorState kind={state === 'denied' ? 'denied' : 'error'} onRetry={reload} /> : tab === 'affected' ? <Claims items={data.claims} onDone={() => void refresh()} /> : !data.cases.length ? <EmptyState icon={FiCheckCircle} title={t(`empty.${tab}`)} /> : <ul className="cq-list">{data.cases.map((item) => <li key={item.id}><button type="button" className="cq-listrow" onClick={() => setOpen(item)}><span className="cq-grow"><span className="cq-cardtitle block cq-posttext">“{item.text}”</span><span className="cq-small cq-muted">{[item.alias, t(item.commentId ? 'comment' : 'post'), item.ward, shortDateTime(item.at, locale)].filter(Boolean).join(', ')}</span></span><span className="cq-small">{item.decision ? t(`action.${item.decision}`) : words(`reason.${item.reason}`)}</span></button></li>)}</ul>}</Card>
+      <p className="cq-small cq-muted">{t('private')}</p>
+      {open && <CaseSheet item={open} subject={[open.alias, label(open.category), open.ward].filter(Boolean).join(', ')} onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); showToast(message); void refresh(); }} />}
+    </div>
+  );
+}
+function Claims({ items, onDone }: { items: Claim[]; onDone: () => void }) {
+  const t = useTranslations('moderation');
+  const say = useProblem();
+  const [busy, setBusy] = useState('');
+  const save = async (item: Claim, confirmed: boolean) => { setBusy(item.ref); try { await apiFetch(`/socio/moderation/affected/${item.postId}`, { method: 'POST', body: JSON.stringify({ ref: item.ref, confirmed }) }); showToast(t('decided')); onDone(); } catch (error) { showToast(say(error), 'danger'); } finally { setBusy(''); } };
+  if (!items.length) return <EmptyState icon={FiCheckCircle} title={t('empty.affected')} />;
+  return <ul className="cq-list">{items.map((item) => <li key={item.ref} className="p-5 cq-stack" data-gap="2"><p>{t('claim', { alias: item.alias ?? t('someone') })}</p><p className="cq-posttext cq-small cq-muted">“{item.text}”{item.ward && `, ${item.ward}`}</p><div className="cq-row"><Button type="button" size="sm" variant="secondary" disabled={busy === item.ref} onClick={() => void save(item, true)}>{t('believe')}</Button><Button type="button" size="sm" variant="ghost" disabled={busy === item.ref} onClick={() => void save(item, false)}>{t('refuse')}</Button></div></li>)}</ul>;
+}
+function CaseSheet({ item, subject, onClose, onDone }: { item: Case; subject: string; onClose: () => void; onDone: (message: string) => void }) {
+  const t = useTranslations('moderation');
+  const words = useTranslations('community');
+  const roles = useTranslations('role');
+  const locale = useLocale();
+  const say = useProblem();
+  const [action, setAction] = useState<string>(''), [reason, setReason] = useState(''), [text, setText] = useState(item.text);
+  const appeal = item.status === 'APPEALED', closed = item.status !== 'OPEN' && !appeal;
+  const save = async () => {
+    try { await apiFetch(`/socio/moderation/${item.id}/${appeal ? 'appeal' : 'decision'}`, { method: 'POST', body: JSON.stringify(appeal ? { restore: action === 'RESTORE', reason: reason.trim() } : { action, reason: reason.trim(), text: action === 'REDACT' ? text : null }) }); } catch (error) { throw new Error(say(error), { cause: error }); }
+    onDone(t('decided'));
+  };
+  const options = appeal ? (['RESTORE', 'APPEAL_REJECTED'] as const).map((value) => ({ value, label: t(`action.${value}`), hint: t(`hint.${value}`) })) : (['KEEP', 'WARN', 'REDACT', 'HIDE', ...(item.commentId ? [] : ['LOCK' as const]), 'PAUSE'] as Action[]).map((value) => ({ value, label: t(`action.${value}`), hint: t(`hint.${value}`) }));
+  return <DecisionSheet title={t(closed ? 'case' : appeal ? 'secondLook' : 'decide')} subject={subject} confirm={t(closed ? 'close' : 'save')} valid={closed || (Boolean(action) && isReason(reason) && (action !== 'REDACT' || (text.trim().length > 1 && text.trim() !== item.text)))} onClose={onClose} onSave={async () => { if (closed) onClose(); else await save(); }}>
+    {(tried) => <>
+      <div className="cq-card p-5"><p className="cq-posttext">{item.text || t('erased')}</p><p className="cq-small mt-2"><Link className="cq-link" href={`/socio/${item.postId}`}><FiMessageCircle className="mr-1 inline" aria-hidden />{t('see')}</Link></p></div>
+      <div><h3 className="cq-cardtitle">{t('complaints', { count: item.reports.length })}</h3><ul className="cq-small">{item.reports.map((report, index) => { const [kind, ...note] = report.reason.split(': '); return <li key={index}>{words(`reason.${kind as Case['reason']}`)}{note.length > 0 && `: “${note.join(': ')}”`}</li>; })}</ul></div>
+      {item.earlier > 0 && <Alert tone="neutral">{t('earlier', { count: item.earlier })}</Alert>}
+      {item.appeal && <Alert tone="neutral" title={t('theySay')}>“{item.appeal.reason}”</Alert>}
+      {item.actions.length > 0 && <Timeline items={item.actions.map((entry) => ({ title: t(`action.${entry.action}`), detail: `${entry.who}, ${roles(entry.role)}: “${entry.reason}”`, time: shortDateTime(entry.at, locale) }))} />}
+      {!closed && <><RadioGroup label={t('what')} value={action} onChange={setAction} options={options} />{tried && !action && <p className="cq-error" role="alert">{t('needAction')}</p>}{action === 'REDACT' && <FormField label={t('newText')} hint={t('newTextHint')}><Textarea rows={4} maxLength={600} value={text} onChange={(event) => setText(event.target.value)} /></FormField>}<Reason value={reason} onChange={setReason} tried={tried} hint={t('told')} placeholder={t('example')} /></>}
+    </>}
+  </DecisionSheet>;
 }

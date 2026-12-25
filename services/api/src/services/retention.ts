@@ -36,6 +36,9 @@ async function eraseIncident(id: string, before: Date): Promise<boolean> {
     await tx.resolutionSubmission.updateMany({ where: { incidentId: id }, data: { evidencePath: '', evidenceOriginalPath: null } });
     await tx.resolutionDecision.updateMany({ where: { incidentId: id }, data: { photoPath: null, notes: null, citizenId: null } });
     await tx.$executeRaw`UPDATE resolution_appeals SET photo_path=NULL,reason='',citizen_id=NULL WHERE incident_id=${id}::uuid`;
+    await tx.$executeRaw`UPDATE socio_comments SET body='',status='DELETED' WHERE post_id IN (SELECT id FROM socio_posts WHERE incident_id=${id}::uuid)`;
+    await tx.$executeRaw`UPDATE socio_moderation_cases SET before=before-'text' WHERE before ? 'text' AND (post_id IN (SELECT id FROM socio_posts WHERE incident_id=${id}::uuid) OR comment_id IN (SELECT m.id FROM socio_comments m JOIN socio_posts p ON p.id=m.post_id WHERE p.incident_id=${id}::uuid))`;
+    await tx.$executeRaw`UPDATE socio_posts SET redacted_text='',visibility='WITHDRAWN',revoked_at=COALESCE(revoked_at,NOW()) WHERE incident_id=${id}::uuid`;
     await tx.notification.deleteMany({ where: { incidentId: id } });
     // Words of citizens in the progress of the problem. The sealed history cannot be changed, and says so on the privacy page.
     await tx.$executeRaw`UPDATE incident_timeline_events SET metadata=metadata-'notes'-'reason' WHERE incident_id=${id}::uuid AND actor_role IS NOT DISTINCT FROM 'CITIZEN'::"UserRole" AND metadata IS NOT NULL`;

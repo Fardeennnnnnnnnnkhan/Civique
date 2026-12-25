@@ -19,6 +19,7 @@ export const REQUIRED_COLUMNS = [
   'incidents.deadline_paused_at',
   'notifications.data',
   'wards.active',
+  'users.community_blocked_until',
   'asset_import_runs.rows',
 ] as const;
 

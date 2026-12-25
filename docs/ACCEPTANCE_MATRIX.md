@@ -257,6 +257,15 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | All suites, unit tests, typecheck, builds | PASS |
 | How good it is with real problems of Indore | NOT KNOWN, there is no real history yet |
 
+## Rebuild Module 16 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:community` and the rule unit test | PASS: consent, names, contact details, own area, one case, reasons, second person, taking back, deleted account, no change of priority |
+| Browser at 360, 768 and 1440px: empty, publish, join in, follow, complain, decide, answer, own page, Hindi | PASS, no console errors |
+| axe on the new pages | PASS |
+| All suites, unit tests, typecheck, builds | PASS |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

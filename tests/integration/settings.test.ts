@@ -155,7 +155,7 @@ async function main() {
       assert.deepEqual([map.file, map.mayUndo], ['indore-2027.geojson', true]);
       ok(await set('POST', '/wards/undo', {}));
       const back = (await all()).areas;
-      assert.deepEqual([back.map.file, back.map.mayUndo, back.maps.length], [start.areas.map.file, false, start.areas.maps.length + 1]);
+      assert.deepEqual([back.map.file, back.map.mayUndo, back.maps.length], [start.areas.map.file, false, Math.min(10, start.areas.maps.length + 1)]);
       assert.deepEqual([(await row(incidentIds[0])).wardId, (await row(incidentIds[0])).triageOwnerId], [ward.id, officer.id]);
       assert.equal((await api.call(null, 'GET', `/geography/resolve?lat=${spots[0].lat}&lng=${spots[0].lng}`)).body.data.wardId, ward.id);
       refused(await set('POST', '/wards/undo', {}), 409, 'INVALID_STATE');

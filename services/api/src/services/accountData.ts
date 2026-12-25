@@ -31,6 +31,9 @@ export async function writeAccountCopy(userId: string, write: (part: string) => 
     for (const path of [...user.resolutionDecisions.map((item) => item.photoPath), ...appeals.map((item) => item.photo_path)]) if (path) write(await embedded(path));
     write('</section>');
   }
+  const [alias] = await prisma.$queryRaw<Array<{ alias: string }>>`SELECT alias FROM socio_aliases WHERE user_id=${userId}::uuid`;
+  const posts = await prisma.$queryRaw<Array<{ text: string; at: Date }>>`SELECT redacted_text "text",created_at at FROM socio_posts WHERE author_id=${userId}::uuid ORDER BY created_at`, comments = await prisma.$queryRaw<Array<{ text: string; at: Date }>>`SELECT body "text",created_at at FROM socio_comments WHERE author_id=${userId}::uuid AND status<>'DELETED' ORDER BY created_at`;
+  if (alias || posts.length || comments.length) write(`<section><h2>In the community</h2>${list([['Name that others see', alias?.alias], ...posts.map((item): [string, unknown] => [`Post, ${when(item.at)}`, item.text]), ...comments.map((item): [string, unknown] => [`Comment, ${when(item.at)}`, item.text])])}</section>`);
   write('</html>');
 }
 
@@ -52,9 +55,13 @@ export async function deleteCitizenAccount(userId: string): Promise<boolean> {
     await tx.securityEvent.updateMany({ where: { userId }, data: { ipAddress: null, userAgent: null, metadata: Prisma.DbNull } });
     await tx.$executeRaw`DELETE FROM realtime_events WHERE audience_user_id=${userId}::uuid`;
     if (user.email) await tx.$executeRaw`DELETE FROM jobs WHERE type='ACCOUNT_EMAIL' AND status<>'RUNNING' AND lower(payload->>'to')=${user.email.toLowerCase()} AND payload->>'template'<>'VERIFY_EMAIL'`;
-    // Civique Socio is switched off, but older posts and comments carry a public name.
-    await tx.$executeRaw`UPDATE socio_posts SET alias='Deleted account',revoked_at=COALESCE(revoked_at,${now}),visibility='WITHDRAWN' WHERE author_id=${userId}::uuid`;
-    await tx.$executeRaw`UPDATE socio_comments SET alias='Deleted account' WHERE author_id=${userId}::uuid`;
+    // What was public goes: the name, the words, and the marks. Decisions of moderators stay without them.
+    await tx.$executeRaw`UPDATE socio_posts SET alias='Deleted account',redacted_text='',revoked_at=COALESCE(revoked_at,${now}),visibility='WITHDRAWN' WHERE author_id=${userId}::uuid`;
+    await tx.$executeRaw`UPDATE socio_comments SET alias='Deleted account',body='',status='DELETED' WHERE author_id=${userId}::uuid`;
+    await tx.$executeRaw`UPDATE socio_moderation_cases SET before=before-'text' WHERE before ? 'text' AND (post_id IN (SELECT id FROM socio_posts WHERE author_id=${userId}::uuid) OR comment_id IN (SELECT id FROM socio_comments WHERE author_id=${userId}::uuid))`;
+    await tx.$executeRaw`DELETE FROM socio_comment_revisions WHERE edited_by=${userId}::uuid`;
+    for (const table of ['socio_reactions', 'socio_corroborations', 'socio_saves', 'socio_follows']) await tx.$executeRaw`DELETE FROM ${Prisma.raw(table)} WHERE user_id=${userId}::uuid`;
+    await tx.$executeRaw`DELETE FROM socio_user_controls WHERE user_id=${userId}::uuid OR target_user_id=${userId}::uuid`;
     await tx.$executeRaw`DELETE FROM socio_aliases WHERE user_id=${userId}::uuid`;
     await tx.user.update({ where: { id: userId }, data: { email: null, phoneNumber: null, passwordHash: null, googleSubject: null, displayName: null, emailVerifiedAt: null, active: false, sessionsRevokedAt: now, deletedAt: now } });
     return true;

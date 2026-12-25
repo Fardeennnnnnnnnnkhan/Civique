@@ -308,3 +308,7 @@ body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
 
 /* Predictions */
 @media (max-width:719px){.cq-ratescroll[data-trend] .cq-table th:nth-child(4){width:94px;padding-left:4px}.cq-ratescroll[data-trend] .cq-table td:nth-child(4){padding-left:4px}}
+
+/* Community */
+.cq-post{display:grid;gap:12px;padding:16px 20px}.cq-posttext{white-space:pre-line;overflow-wrap:anywhere}.cq-postlink{min-height:36px;padding:0 8px;border-radius:var(--radius-full)}.cq-postlink:hover{background:var(--muted)}
+.cq-plainbar{padding:0;border:0}.cq-plainbar .cq-search{flex:1 1 200px}@media(min-width:768px){.cq-plainbar .cq-control:not(.cq-search){max-width:190px}}.cq-comment{display:grid;gap:4px;justify-items:start}.cq-comment>*{max-width:100%}.cq-comment>.cq-row[data-between],.cq-comment>.cq-stack{width:100%}.cq-comment[data-deep]{margin-left:20px;padding-left:14px;border-left:2px solid var(--border)}

@@ -24,14 +24,16 @@ const markOf = (value: unknown) => crypto.createHash('sha256').update(JSON.strin
 const seal = <T extends object>(value: T) => ({ ...value, mark: markOf(value) });
 
 async function areas(db: Db, cityId: string) {
-  const [wards, officers, zonal, maps] = await Promise.all([
+  const ofCity = { OR: [{ cityId }, { cityId: null, wards: { some: { zone: { cityId } } } }] }, columns = { id: true, source: true, importedAt: true, createdAt: true, undoneAt: true } as const;
+  const [wards, officers, zonal, maps, inUse] = await Promise.all([
     db.ward.findMany({ where: { active: true, zone: { cityId } }, select: { id: true, name: true, sourceCode: true, zoneId: true, zone: { select: { name: true } } } }),
     db.user.findMany({ where: { role: UserRole.WARD_OFFICER, cityId, wardId: { not: null }, deletedAt: null }, select: { wardId: true, email: true, displayName: true, active: true, passwordHash: true } }),
     db.user.findMany({ where: { role: UserRole.ZONAL_OFFICER, cityId, active: true }, select: { zoneId: true, email: true, displayName: true } }),
-    db.geographyDataset.findMany({ where: { OR: [{ cityId }, { cityId: null, wards: { some: { zone: { cityId } } } }] }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, source: true, importedAt: true, createdAt: true, undoneAt: true, cityId: true } }),
+    db.geographyDataset.findMany({ where: ofCity, orderBy: { createdAt: 'desc' }, take: 10, select: columns }),
+    // Asked for by itself: many newer maps may have been taken back.
+    db.geographyDataset.findFirst({ where: { ...ofCity, undoneAt: null }, orderBy: { createdAt: 'desc' }, select: columns }),
   ]);
   const nameOf = (user: { displayName: string | null; email: string | null }) => user.displayName ?? user.email?.split('@')[0] ?? '';
-  const inUse = maps.find((map) => !map.undoneAt);
   // The first map replaced nothing, so there is nothing to go back to.
   const replacedOne = inUse && await db.geographyDataset.count({ where: { id: inUse.id, before: { not: Prisma.AnyNull } } });
   return {
