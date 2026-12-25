@@ -301,3 +301,7 @@ body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
 /* Civic health */
 .cq-meter{display:block;height:8px;border-radius:var(--radius-full);background:var(--muted);box-shadow:inset 0 0 0 1px var(--border);overflow:hidden}.cq-meter i{display:block;height:100%;background:var(--chart-1);border-radius:inherit}
 .cq-line{width:100%;height:auto;display:block}.cq-line polyline{fill:none;stroke:var(--chart-1);stroke-width:3;stroke-linejoin:round}.cq-line circle{fill:var(--chart-1);stroke:var(--card);stroke-width:1.5}.cq-line line{stroke:var(--border);stroke-width:1}
+
+/* Assets */
+.cq-codelabel{display:grid;justify-items:center;gap:4px;text-align:center}.cq-codelabel img{width:min(240px,100%);height:auto}
+@media print{body:has(.cq-codelabel)>*:not(:has(.cq-codelabel)){display:none!important}body:has(.cq-codelabel) [role=dialog]>*:not(:has(.cq-codelabel)):not(.cq-codelabel){display:none!important}body:has(.cq-codelabel) [role=dialog]{position:static!important;box-shadow:none;border:0;transform:none!important}.cq-codelabel img{width:60mm}}

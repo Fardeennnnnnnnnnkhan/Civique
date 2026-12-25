@@ -237,6 +237,16 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | axe on the three new pages | PASS |
 | All suites, unit tests, typecheck, builds | PASS |
 
+## Rebuild Module 14 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:assets` | PASS: area rights, versions, work, files with mistakes, use once, take back, links, public code |
+| Browser at 360, 768 and 1440px: empty, list, add on the map, work, code, out of use, link on a problem, report from a code, Hindi | PASS, no console errors |
+| axe on the new pages, sign-in and sign-up unchanged | PASS |
+| All suites, unit tests, typecheck, builds | PASS |
+| Printing a label, scanning it with a phone | NOT TESTED |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

@@ -25,6 +25,7 @@ import reviewsRouter from './routes/reviews';
 import { getAllowedOrigins, isConfigured } from './utils/env';
 import { loggedPath, requestContext } from './middleware/requestContext';
 import siteRouter from './routes/site';
+import { authenticateJWT } from './middleware/auth';
 import { featureGate } from './services/site';
 import { noteError } from './services/errors';
 import { REQUIRED_COLUMNS, REQUIRED_TABLES, ReadinessSnapshot, evaluateReadiness } from './services/readiness';
@@ -66,6 +67,8 @@ app.use(cors({ origin: getAllowedOrigins(), credentials: true }));
 app.use(requestContext);
 // Settings come first: a ward map file is larger than the 1 MB that every other request may have.
 app.use('/api/v1/settings', settingsRouter);
+// A list of assets as well. Only officials of a city that uses them get this far.
+app.use('/api/v1/assets/imports', featureGate('assets'), authenticateJWT, express.json({ limit: '6mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 

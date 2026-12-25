@@ -103,7 +103,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every suite gets its own empty database.
-        suite: [accounts, access, golden, reporting, tracking, public, workspace, incident, field, answer, deadlines, people, settings, figures, pilot, health, outbox]
+        suite: [accounts, access, golden, reporting, tracking, public, workspace, incident, field, answer, deadlines, people, settings, figures, pilot, health, assets, outbox]
     services:
       postgres:
         image: postgres:15-alpine

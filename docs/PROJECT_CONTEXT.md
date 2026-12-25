@@ -5,7 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
-- **Current module:** Module 13 — Civic health. Modules 3 to 13 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; The extra parts follow: civic health, assets, predictions, community, integrations and several cities.
+- **Current module:** Module 14 — City assets. Modules 3 to 14 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved; The extra parts follow: civic health, assets, predictions, community, integrations and several cities.
 - **Scope now:** the report-to-resolution loop. Socio, predictions, integrations, multi-city, assets and civic health are to be switched off for now. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.

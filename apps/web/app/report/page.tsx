@@ -42,12 +42,25 @@ function typeFromLink(): Partial<Draft> {
   return category ? { category } : {};
 }
 
+/** The code on a lamp post or drain brings its type and place along. When it cannot be read, the report begins empty as usual. */
+async function thingFromLink(): Promise<Partial<Draft>> {
+  const id = new URLSearchParams(window.location.search).get('asset');
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return {};
+  try {
+    const { asset } = await apiFetch<{ asset: { name: string; code: string; category: string; latitude: number; longitude: number } }>(`/assets/public/${id}`);
+    return { category: asset.category === 'OTHER' ? 'OTHERS' : asset.category, spot: { lat: asset.latitude, lng: asset.longitude }, landmark: `${asset.name} (${asset.code})`.slice(0, 200) };
+  } catch { return {}; }
+}
+
 export default function ReportPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [resumed, setResumed] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadDraft().then((saved) => { if (live) { setResumed(Boolean(saved && isStarted(saved))); setDraft(saved && isStarted(saved) ? saved : { ...(saved ?? newDraft()), ...typeFromLink() }); } });
+    void loadDraft().then(async (saved) => {
+      const started = Boolean(saved && isStarted(saved)), thing = started ? {} : await thingFromLink();
+      if (live) { setResumed(started); setDraft(saved && started ? saved : { ...(saved ?? newDraft()), ...typeFromLink(), ...thing }); }
+    });
     return () => { live = false; };
   }, []);
   return draft ? <Wizard start={draft} wasResumed={resumed} /> : <LoadingState fullscreen />;

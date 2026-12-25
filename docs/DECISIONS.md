@@ -2,6 +2,28 @@
 
 ---
 
+## ADR-030: Assets With One Number per Kind, Lists That Can Be Taken Back, and a Code That Starts a Report
+
+### Date
+2026-12-25
+
+### Decision
+- The kinds of assets are fixed, and each belongs to a type of problem. The ward follows from the place, never from the form.
+- Officials see the assets of their own area; a department sees what it owns. The city admin and the commissioner change the list. Everyone who sees an asset may write down work on it.
+- A CSV or GeoJSON list is looked at first: new, changed, the same, and each mistake with its line. Exactly the rows that were shown are used. An empty cell keeps what is known. The newest list can be taken back; what someone worked on since then stays.
+- A problem suggests assets within 120 m, the fitting kind first. An official links them; the link is part of the sealed history.
+- The code on a lamp post opens `/report?asset=<id>`. It gives the name, place and type to anyone, and nothing else.
+
+### Reason
+The old page needed pasted JSON, used rows that nobody had checked, let one city read and change the assets of another, and showed the ids of linked problems to everyone.
+
+### Consequences
+- Migration `20270101090000_assets` must be applied; it only adds. Coordinates are kept with seven decimals.
+- Assets are points. Roads and drains as lines need another way to choose a place.
+- It is off until the city admin switches it on under Extra parts.
+
+---
+
 ## ADR-029: A Health Score Made Only of Counted Things
 
 ### Date

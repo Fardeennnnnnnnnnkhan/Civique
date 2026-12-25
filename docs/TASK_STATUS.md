@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 13 — Civic health (branch `rebuild/ui-first`)
+UI-first rebuild, Module 14 — City assets (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -181,6 +181,13 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] `/civic-health` with every ward, `/civic-health/<ward>` with the parts and the line over time, and Settings, Health score.
 - [x] Off by default. The menu, the footer and the server follow the switch at once.
 - [x] `npm run test:integration:health`. See ADR-029.
+
+### Module 14 — City assets (built, waiting for review)
+
+- [x] `/admin/assets` and `/admin/assets/<id>`: add, change, write down work, take out of use, print a code, load a list and take it back.
+- [x] The page of a problem and of a field worker's job shows the asset. A scanned code starts a report with its place and type.
+- [x] Closed holes: assets of other cities could be changed, and ids of linked problems were public.
+- [x] `npm run test:integration:assets`. See ADR-030.
 
 ### Found while building Module 4
 

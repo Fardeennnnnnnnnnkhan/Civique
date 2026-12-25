@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { FiCamera, FiCheckCircle, FiCircle, FiClock, FiNavigation, FiPause, FiPlay, FiRotateCcw, FiSearch, FiSlash, FiTool, FiUser } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
+import { AssetCard } from '@/components/assets/record-card';
 import { useAdminUser } from '@/app/admin/admin-user';
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, ErrorState, Icon, PageHeader, PriorityBadge, Progress, SkeletonList, showToast } from '@/components/ui';
 import type { Tone } from '@/components/ui';
@@ -151,6 +152,7 @@ function Job({ job, now, waiting, onTake }: { job: FieldJob; now: number; waitin
         {job.note && <Alert tone="neutral" title={t('fromOfficer')}>{job.note}</Alert>}
       </div></Card>
       <Card title={incidents('reported')}><div className="cq-stack"><CitizenPhoto url={job.photoUrl} /><p>{job.description || incidents('noWords')}</p><dl className="cq-dl"><div><dt>{incidents('category')}</dt><dd>{label(job.category)}</dd></div><div><dt>{incidents('reports')}</dt><dd>{incidents('citizens', { count: job.reportCount })}</dd></div></dl><p className="cq-small cq-muted cq-row"><Icon as={FiUser} small />{t('noNames')}</p></div></Card>
+      <AssetCard incidentId={job.id} links={false} />
       {['new', 'started', 'returned'].includes(job.state) && <div><Button type="button" variant="secondary" icon={FiPause} onClick={() => setHolding(true)}>{t('cannot')}</Button></div>}
     </div>
     {main && <Bar>{main}</Bar>}
