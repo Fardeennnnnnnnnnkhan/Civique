@@ -22,6 +22,9 @@ const root = path.resolve(__dirname, '../..');
 const password = dotenv.parse(fs.readFileSync(path.join(root, '.env'))).DEMO_USER_PASSWORD;
 if (!password) throw new Error('Set DEMO_USER_PASSWORD in .env.');
 Object.assign(process.env, {
+  // A made-up connection, to look at the page "Other systems". Its address cannot exist (RFC 2606).
+  CIVIQUE_INTEGRATION_APPROVAL_TOKEN: 'test-approval-code',
+  CIVIQUE_WEBHOOK_SECRET_HELPLINE_311: 'test-connection-key-that-is-long-enough',
   NODE_ENV: 'development',
   PORT: API_PORT,
   CORS_ORIGINS: `http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}`,

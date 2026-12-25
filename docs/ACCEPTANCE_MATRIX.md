@@ -266,6 +266,16 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | axe on the new pages | PASS |
 | All suites, unit tests, typecheck, builds | PASS |
 
+## Rebuild Module 17 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:connections` and the security unit test | PASS: keys, approval, other cities, signatures, repeats, order, contradictions, nothing private, ten tries, two servers, pause, private addresses |
+| Browser at 360, 768 and 1440px: add, start, contradiction, numbers, messages, on a problem, commissioner, Hindi | PASS, no console errors |
+| axe on the new page | PASS |
+| All suites, unit tests, typecheck, builds | PASS |
+| A real system of the city | NOT TESTED, there is no agreement |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

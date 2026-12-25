@@ -13,6 +13,7 @@ import type { Decision, IncidentRecord, RecordState, TimelineEvent } from '@/lib
 import { incidentTitle, isClosed, personName, useCategoryLabel, useNow, useSpan, workChanged } from '@/lib/incidents';
 import { shortDate, shortDateTime } from '@/lib/locale';
 import { AssetCard } from '@/components/assets/record-card';
+import { OtherNumbers } from '@/components/connections/other-numbers';
 import { CitizenPhoto, Deadline, PhotoAdvice } from './incident-parts';
 import { JobSheet, PrioritySheet, RouteSheet, TypeSheet } from './incident-sheets';
 import { PairMap } from './pair-map';
@@ -172,7 +173,7 @@ function Overview({ row, state }: { row: IncidentRecord; state: RecordState }) {
           {reports.length > 1 && <section className="cq-stack" data-gap="3"><h3 className="cq-cardtitle">{incidents('alsoReported')}</h3><ul className="cq-stack" data-gap="3">{reports.slice(1).map((report) => <li key={report.id}><span className="cq-strong block">{report.title}</span>{report.description && <span className="block">{report.description}</span>}<span className="cq-small cq-muted">{[shortDateTime(report.createdAt, locale), report.landmark].filter(Boolean).join(', ')}</span></li>)}</ul></section>}
         </div>
       </Card>
-      <div className="cq-stack" data-gap="6"><Card title={t('progress')}><Timeline items={steps} /></Card><AssetCard incidentId={row.id} /></div>
+      <div className="cq-stack" data-gap="6"><Card title={t('progress')}><Timeline items={steps} /></Card><AssetCard incidentId={row.id} /><OtherNumbers incidentId={row.id} /></div>
     </div>
   );
 }

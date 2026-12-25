@@ -20,6 +20,7 @@ export const REQUIRED_COLUMNS = [
   'notifications.data',
   'wards.active',
   'users.community_blocked_until',
+  'integration_adapters.active_since',
   'asset_import_runs.rows',
 ] as const;
 

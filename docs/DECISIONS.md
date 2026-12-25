@@ -2,6 +2,30 @@
 
 ---
 
+## ADR-033: Other Systems Hear and Speak, but Decide Nothing
+
+### Date
+2026-12-25
+
+### Decision
+- A connection belongs to one city and has its own key. The key stays in the environment of the server; the page shows only its name and whether it is there.
+- The city admin prepares a connection. Only the super admin starts it, with an approval code. Another address needs a new start.
+- The signature covers the direction, time, event ID, sequence and the exact bytes. Unknown, stopped and badly signed look the same from outside.
+- What another system says is written beside the problem and never changes it. When it does not fit, a person settles it with a reason; newer words that agree close it.
+- Civique tells about changes by itself, once each and in order, with only what the public map shows as well. It tries 10 times, then tells the city admin.
+- Addresses inside a private network are refused when they are saved and again when connecting.
+
+### Reason
+The first version had one key for all systems, signed a rewritten copy of the message, left the event ID unsigned, showed links and messages of all cities to every city admin, and never sent anything.
+
+### Consequences
+- Migration `20270103090000_connections` must be applied; it only adds.
+- `CIVIQUE_INTEGRATIONS_ENABLED` and `CIVIQUE_WEBHOOK_SECRET` have no effect any more. The signature format changed; nobody used the old one.
+- Endpoints that wrote deliveries and receipts by hand are gone; no page used them.
+- SMS, WhatsApp, phone and kiosk are not built. They need a provider, an agreement and money.
+
+---
+
 ## ADR-032: A Community With Words Written for the Public, and a Second Person for Appeals
 
 ### Date

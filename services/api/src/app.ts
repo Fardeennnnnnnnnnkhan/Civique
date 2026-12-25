@@ -15,7 +15,7 @@ import civicHealthRouter from './routes/civicHealth';
 import assetsRouter from './routes/assets';
 import forecastsRouter from './routes/forecasts';
 import socioRouter from './routes/socio';
-import integrationsRouter from './routes/integrations';
+import integrationsRouter, { webhookRouter } from './routes/integrations';
 import tenantsRouter from './routes/tenants';
 import settingsRouter from './routes/settings';
 import historyRouter from './routes/history';
@@ -69,6 +69,8 @@ app.use(requestContext);
 app.use('/api/v1/settings', settingsRouter);
 // A list of assets as well. Only officials of a city that uses them get this far.
 app.use('/api/v1/assets/imports', featureGate('assets'), authenticateJWT, express.json({ limit: '6mb' }));
+// Signed messages are checked byte by byte, so nothing reads them before.
+app.use('/api/v1/integrations/webhooks', webhookRouter);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
@@ -91,7 +93,7 @@ app.use('/api/v1/civic-health', featureGate('health'), civicHealthRouter);
 app.use('/api/v1', assetsRouter);
 app.use('/api/v1/forecasts', featureGate('predictions'), forecastsRouter);
 app.use('/api/v1/socio', featureGate('socio'), socioRouter);
-app.use('/api/v1/integrations', featureGate('integrations'), integrationsRouter);
+app.use('/api/v1/integrations', integrationsRouter);
 app.use('/api/v1/tenants', tenantsRouter);
 app.use('/api/v1/site', siteRouter);
 app.use('/api/v1/history', historyRouter);

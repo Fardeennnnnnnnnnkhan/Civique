@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 16 — Community (branch `rebuild/ui-first`)
+UI-first rebuild, Module 17 — Other systems (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -201,6 +201,13 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] `/admin/moderation`: cases, second looks and "affects me too" marks of the own area.
 - [x] Deleting an account and erasing old data cover posts and comments; the copy of your data contains them.
 - [x] `npm run test:integration:community`. See ADR-032.
+
+### Module 17 — Other systems (built, waiting for review)
+
+- [x] `/admin/integrations`: connections, contradictions, numbers and messages; the numbers also stand beside a problem.
+- [x] Signed messages in both directions, retries, and notices when something does not arrive.
+- [x] `npm run test:integration:connections`. The contract is in `docs/runbooks/M24_GOVERNMENT_INTEGRATIONS.md`. See ADR-033.
+- [ ] No real system is connected. That needs a written agreement.
 
 ### Found while building Module 4
 

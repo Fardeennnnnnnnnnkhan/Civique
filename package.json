@@ -33,6 +33,7 @@
     "test:integration:incident": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/incidentRecord.test.ts",
     "test:integration:deadlines": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/deadlines.test.ts",
     "test:integration:people": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/people.test.ts",
+    "test:integration:connections": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/connections.test.ts",
     "test:integration:community": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/community.test.ts",
     "test:integration:predictions": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/predictions.test.ts",
     "test:integration:pilot": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/pilot.test.ts",

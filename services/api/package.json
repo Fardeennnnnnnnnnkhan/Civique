@@ -17,7 +17,6 @@
     "test:integration:m16": "ts-node --project tsconfig.json src/services/m16.integration.test.ts",
     "test:integration:m17": "ts-node --project tsconfig.json src/services/m17.integration.test.ts",
     "test:integration:m18": "ts-node --project tsconfig.json src/services/m18.integration.test.ts",
-    "test:integration:m24": "ts-node --project tsconfig.json src/services/integrationSecurity.test.ts && ts-node --project tsconfig.json src/services/tenantPolicy.test.ts",
     "test:sla-calendar": "ts-node --project tsconfig.json src/services/slaCalendar.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
