@@ -247,6 +247,16 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | All suites, unit tests, typecheck, builds | PASS |
 | Printing a label, scanning it with a phone | NOT TESTED |
 
+## Rebuild Module 15 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:predictions` and the unit test | PASS: too little, silent when worse, range, own wards, once a day, observed, feedback, changes nothing |
+| Browser at 360, 768 and 1440px: off, numbers, ward officer, Hindi | PASS, no console errors |
+| axe on the new page | PASS |
+| All suites, unit tests, typecheck, builds | PASS |
+| How good it is with real problems of Indore | NOT KNOWN, there is no real history yet |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

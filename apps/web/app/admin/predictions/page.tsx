@@ -1,6 +1,60 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { FiActivity, FiAlertTriangle, FiRefreshCw, FiShield, FiTrendingUp } from 'react-icons/fi';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { FiArrowDown, FiArrowRight, FiArrowUp, FiTrendingUp } from 'react-icons/fi';
+import type { IconType } from 'react-icons';
+import { Alert, Badge, Button, Card, EmptyState, ErrorState, PageHeader, SkeletonList, StatCard, showToast } from '@/components/ui';
+import { useDays } from '@/components/figures/parts';
+import { FeaturePage } from '@/components/public/feature-page';
 import { apiFetch } from '@/lib/api/client';
-import LoadingState from '@/app/components/LoadingState';
-export default function PredictionsPage() { const [data, setData] = useState<any>(null); const [method, setMethod] = useState<any>(null); const [loading, setLoading] = useState(true); const [running, setRunning] = useState(false); const [error, setError] = useState(''); const load = () => { setLoading(true); Promise.all([apiFetch<any>('/forecasts/hotspots'), apiFetch<any>('/forecasts/methodology')]).then(([hotspots, methodology]) => { setData(hotspots); setMethod(methodology); }).catch((err) => setError(err.message || 'Forecasts are unavailable.')).finally(() => setLoading(false)); }; useEffect(load, []); const run = async () => { setRunning(true); try { await apiFetch('/forecasts/runs', { method: 'POST', body: JSON.stringify({ horizonDays: 7 }) }); load(); } catch (err: any) { setError(err.message); } finally { setRunning(false); } }; if (loading) return <div className="p-8"><LoadingState /></div>; return <main className="min-h-screen bg-white p-4 text-[#0f172a] sm:p-8"><div className="mx-auto max-w-7xl space-y-6"><header className="rounded-3xl bg-[#143527] p-6 text-white sm:p-9"><div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between"><div><span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-white/80"><FiShield /> Advisory predictive intelligence</span><h1 className="mt-3 text-3xl font-black sm:text-4xl">Forecasted civic hotspots</h1><p className="mt-2 max-w-2xl text-sm font-medium text-slate-300">Statistical signals from privacy-safe ward/category counts. Predictions never create, prioritize, assign, or close incidents.</p></div><div className="flex gap-2"><button onClick={load} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-3 py-2 text-xs font-black"><FiRefreshCw /> Refresh</button><button onClick={run} disabled={running} className="inline-flex items-center gap-2 rounded-xl bg-white text-[#143527] hover:bg-slate-100 px-3 py-2 text-xs font-black disabled:opacity-50"><FiActivity /> {running ? 'Running…' : 'Run 7-day forecast'}</button></div></div></header>{error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">{error}</div>}<div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900"><FiAlertTriangle className="mr-2 inline" /> Advisory only · model {data?.run?.modelVersion || method?.modelVersion || 'm21-baseline-v1'} · generated {data?.run?.completedAt ? new Date(data.run.completedAt).toLocaleString('en-IN') : 'not yet generated'}.</div><section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{(data?.hotspots || []).slice(0, 60).map((cell: any, index: number) => <article key={`${cell.date}-${cell.category}-${cell.wardName}-${index}`} className="rounded-2xl border border-[#eef1ea] bg-white p-5 shadow-sm"><div className="flex items-start justify-between"><div><h2 className="text-sm font-black">{cell.category.replaceAll('_', ' ')}</h2><p className="mt-1 text-[11px] font-semibold text-slate-500">{cell.wardName || 'Municipal area'} · {cell.date}</p></div><FiTrendingUp className="text-[#143527]" /></div><p className="mt-5 text-3xl font-black">{Number(cell.predictedCount).toFixed(1)}</p><p className="text-[10px] font-bold text-slate-500">Expected incidents · range {Number(cell.lowerBound).toFixed(1)}–{Number(cell.upperBound).toFixed(1)} · {Math.round(Number(cell.confidence) * 100)}% confidence</p></article>)}{!(data?.hotspots || []).length && <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm font-bold text-slate-500 md:col-span-2 lg:col-span-3">No completed forecast is available. Run a bounded forecast when enough incident history exists.</div>}</section><footer className="text-center text-[11px] font-semibold text-slate-500">Model inputs are aggregated ward/category counts. No prediction is an official action or service guarantee.</footer></div></main>; }
+import { useCategoryLabel, useLoaded } from '@/lib/incidents';
+
+type Trend = 'more' | 'same' | 'fewer';
+type Line = { key: string; name: string | null; expected: number; low: number; high: number; last: number; trend: Trend };
+type Forecast = {
+  id: string; period: { from: string; to: string }; ready: boolean; enough: boolean; needed: number; total: number; feedback: 'USEFUL' | 'NOT_USEFUL' | null; check: { weeks: number; error: number; plainError: number; inRange: number; ranges: number };
+  city: Line | null; wards: Line[]; types: Line[]; past: Array<{ from: string; expected: number; low: number; high: number; came: number }>; assets: Array<{ id: string; name: string; code: string; ward: string | null; count: number }> | null;
+};
+const TREND: Record<Trend, IconType> = { more: FiArrowUp, same: FiArrowRight, fewer: FiArrowDown };
+
+export default function PredictionsPage() {
+  return <FeaturePage feature="predictions"><Predictions /></FeaturePage>;
+}
+function Lines({ title, first, rows, nameOf }: { title: string; first: string; rows: Line[]; nameOf: (line: Line) => string }) {
+  const t = useTranslations('predictions');
+  const [all, setAll] = useState(false);
+  return <Card title={title} flush>{rows.length ? <><div className="cq-ratescroll" data-trend tabIndex={0} role="region" aria-label={title}><table className="cq-table"><thead><tr><th scope="col">{first}</th><th scope="col" className="cq-num">{t('lastWeek')}</th><th scope="col" className="cq-num">{t('expected')}</th><th scope="col">{t('trend')}</th></tr></thead>
+    <tbody>{(all ? rows : rows.slice(0, 10)).map((line) => <tr key={line.key}><td className="cq-strong">{nameOf(line)}</td><td className="cq-num">{line.last}</td><td className="cq-num">{line.expected}<span className="cq-small cq-muted block">{t('range', { low: line.low, high: line.high })}</span></td><td><Badge tone={line.trend === 'more' ? 'warning' : 'neutral'} icon={TREND[line.trend]}>{t(`is.${line.trend}`)}</Badge></td></tr>)}</tbody></table></div>
+    {rows.length > 10 && <div className="p-3"><Button type="button" size="sm" variant="ghost" onClick={() => setAll(!all)}>{t(all ? 'less' : 'all', { count: rows.length })}</Button></div>}</> : <p className="cq-muted p-5">{t('noLines')}</p>}</Card>;
+}
+function Predictions() {
+  const t = useTranslations('predictions');
+  const incidents = useTranslations('incidents');
+  const label = useCategoryLabel();
+  const { day } = useDays();
+  const { data, state, stale, reload, refresh } = useLoaded<Forecast>('/forecasts');
+  const [busy, setBusy] = useState('');
+  if (!data) return <div className="cq-content"><PageHeader title={t('title')} /><Card>{state === 'loading' ? <SkeletonList rows={6} /> : <ErrorState kind={state === 'denied' ? 'denied' : 'error'} onRetry={reload} />}</Card></div>;
+  const say = async (feedback: 'USEFUL' | 'NOT_USEFUL') => { setBusy(feedback); try { await apiFetch(`/forecasts/${data.id}/feedback`, { method: 'POST', body: JSON.stringify({ feedback }) }); await refresh(); showToast(t('thanks')); } catch (error) { showToast((error as Error).message, 'danger'); } finally { setBusy(''); } };
+  const { check, city } = data;
+  return (
+    <div className="cq-content">
+      <PageHeader title={t('title')} note={t('note', { from: day(data.period.from), to: day(data.period.to) })} />
+      {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
+      {!data.ready || !city ? <Card><EmptyState icon={FiTrendingUp} title={t(data.enough ? 'quietTitle' : 'fewTitle')}>{data.enough ? t('quietText', { error: check.error, plain: check.plainError }) : t('fewText', { count: data.total, needed: data.needed })}</EmptyState></Card> : <>
+        <Alert tone="neutral" title={t('advice')}>{t('adviceText')}</Alert>
+        <div className="cq-stats" data-three><StatCard label={t('expected')} value={city.expected} note={t('likely', { low: city.low, high: city.high })} /><StatCard label={t('lastWeek')} value={city.last} note={t('reported')} /><StatCard label={t('trend')} value={t(`is.${city.trend}`)} note={t('against')} /></div>
+        <div className="cq-pair cq-even"><Lines title={t('byWard')} first={t('ward')} rows={data.wards} nameOf={(line) => line.name ?? ''} /><Lines title={t('byType')} first={t('type')} rows={data.types} nameOf={(line) => label(line.key)} /></div>
+        <div className="cq-pair cq-even">
+          <Card title={t('good')} description={t('goodText', { weeks: check.weeks })}><div className="cq-stack"><p>{t('error', { error: check.error, plain: check.plainError })}</p><p>{t('inRange')}</p>
+            {data.past.length > 0 && <table className="cq-table"><thead><tr><th scope="col">{t('weekFrom')}</th><th scope="col" className="cq-num">{t('expected')}</th><th scope="col" className="cq-num">{t('came')}</th></tr></thead><tbody>{data.past.map((week) => <tr key={week.from}><td>{day(week.from)}</td><td className="cq-num">{week.expected} <span className="cq-small cq-muted">{t('range', { low: week.low, high: week.high })}</span></td><td className="cq-num">{week.came}</td></tr>)}</tbody></table>}</div></Card>
+          <Card title={t('helped')} description={t('helpedText')}><div className="cq-row">{(['USEFUL', 'NOT_USEFUL'] as const).map((value) => <Button key={value} type="button" variant={data.feedback === value ? 'primary' : 'secondary'} aria-pressed={data.feedback === value} isLoading={busy === value} onClick={() => void say(value)}>{t(`say.${value}`)}</Button>)}</div></Card>
+        </div>
+      </>}
+      {data.assets && data.assets.length > 0 && <Card title={t('assets')} description={t('assetsText')} flush><ul className="cq-list">{data.assets.map((asset) => <li key={asset.id}><Link href={`/admin/assets/${asset.id}`} className="cq-listrow"><span className="cq-grow"><span className="cq-cardtitle block">{asset.name}</span><span className="cq-small cq-muted">{[asset.code, asset.ward].filter(Boolean).join(', ')}</span></span><span className="cq-small">{t('times', { count: asset.count })}</span></Link></li>)}</ul></Card>}
+      <p className="cq-small cq-muted">{t('method')}</p>
+    </div>
+  );
+}

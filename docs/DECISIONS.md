@@ -2,6 +2,26 @@
 
 ---
 
+## ADR-031: A Prediction That Must Beat Repeating Last Week
+
+### Date
+2026-12-25
+
+### Decision
+- Once a day Civique calculates how many problems to expect in the next seven days, per ward and per type, from the last twelve whole weeks. Newer weeks count more.
+- Each time it is tested on the last four weeks without seeing them, and compared with simply repeating the last week. When it is not better, or there are fewer than 30 problems, the page shows no numbers and says why.
+- The range is as wide as it had to be for 8 of 10 tested weeks, so one odd ward does not stretch it for all. What really came is written beside each prediction later.
+- Officials only, each for the own wards. It gives nobody work and changes no priority.
+
+### Reason
+The first version compared a sum of 28 days with a sum of 7, always wrote "passed" and "stable", made up a confidence, and was open to everyone.
+
+### Consequences
+- The endpoints for runs, retries and public hotspots are gone; no page needed them. No migration.
+- It is off until the city admin switches it on under Extra parts.
+
+---
+
 ## ADR-030: Assets With One Number per Kind, Lists That Can Be Taken Back, and a Code That Starts a Report
 
 ### Date

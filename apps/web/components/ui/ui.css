@@ -305,3 +305,6 @@ body:has(.cq-sheet,.cq-dialog) .cq-toasts{bottom:104px!important}
 /* Assets */
 .cq-codelabel{display:grid;justify-items:center;gap:4px;text-align:center}.cq-codelabel img{width:min(240px,100%);height:auto}
 @media print{body:has(.cq-codelabel)>*:not(:has(.cq-codelabel)){display:none!important}body:has(.cq-codelabel) [role=dialog]>*:not(:has(.cq-codelabel)):not(.cq-codelabel){display:none!important}body:has(.cq-codelabel) [role=dialog]{position:static!important;box-shadow:none;border:0;transform:none!important}.cq-codelabel img{width:60mm}}
+
+/* Predictions */
+@media (max-width:719px){.cq-ratescroll[data-trend] .cq-table th:nth-child(4){width:94px;padding-left:4px}.cq-ratescroll[data-trend] .cq-table td:nth-child(4){padding-left:4px}}

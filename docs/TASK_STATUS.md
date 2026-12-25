@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 14 — City assets (branch `rebuild/ui-first`)
+UI-first rebuild, Module 15 — Predictions (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -188,6 +188,12 @@ Not done: building the containers (downloads base images), a test of the AI with
 - [x] The page of a problem and of a field worker's job shows the asset. A scanned code starts a report with its place and type.
 - [x] Closed holes: assets of other cities could be changed, and ids of linked problems were public.
 - [x] `npm run test:integration:assets`. See ADR-030.
+
+### Module 15 — Predictions (built, waiting for review)
+
+- [x] `/admin/predictions`: next week by ward and type with a range, how good it was, a yes or no from officials, and assets that keep failing.
+- [x] It keeps quiet when its own test fails.
+- [x] `npm run test:integration:predictions` and the calculation unit test. See ADR-031.
 
 ### Found while building Module 4
 

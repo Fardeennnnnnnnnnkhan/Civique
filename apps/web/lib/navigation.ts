@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiGrid, FiHeart, FiHelpCircle, FiHome, FiInbox, FiList, FiMail, FiMap, FiPackage, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiGrid, FiHeart, FiHelpCircle, FiHome, FiInbox, FiList, FiMail, FiMap, FiPackage, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiTrendingUp, FiUser, FiUsers } from 'react-icons/fi';
 import type { Feature } from './site';
 import type en from '../messages/en.json';
 
@@ -14,7 +14,7 @@ const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
   worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
   official: [
     { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/reviews', icon: FiCheckSquare }, { key: 'deadlines', href: '/admin/deadlines', icon: FiClock }, { key: 'assets', href: '/admin/assets', icon: FiPackage, feature: 'assets' }, { key: 'map', href: '/map', icon: FiMap }] },
-    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }, { key: 'civicHealth', href: '/civic-health', icon: FiHeart, feature: 'health' }, { key: 'audit', href: '/admin/audit', icon: FiList }] },
+    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'predictions', href: '/admin/predictions', icon: FiTrendingUp, feature: 'predictions' }, { key: 'accountability', href: '/accountability', icon: FiEye }, { key: 'civicHealth', href: '/civic-health', icon: FiHeart, feature: 'health' }, { key: 'audit', href: '/admin/audit', icon: FiList }] },
     { key: 'administration', items: [{ key: 'people', href: '/admin/people', icon: FiUsers }, { key: 'settings', href: '/admin/settings', icon: FiSettings }] },
   ],
 };
