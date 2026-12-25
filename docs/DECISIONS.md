@@ -2,6 +2,27 @@
 
 ---
 
+## ADR-029: A Health Score Made Only of Counted Things
+
+### Date
+2026-12-25
+
+### Decision
+- A ward gets a score from 0 to 100 from six parts: fixed, on time, speed, no danger left open, repairs that last, and confirmed by citizens. It counts the same problems and days as the public figures.
+- A part with fewer than five problems behind it is left out and the others count more. With fewer than five problems, or less than half of the weight measured, there is no score.
+- The city admin sets the weights and sees the effect on every ward before saving. New weights are a new policy; saved days keep the score they had.
+- The score of each day is written down once by the clock.
+
+### Reason
+The first version gave 100 for "confirmed by citizens" as soon as anything was closed, counted unchecked reports, and called many reporters of one problem a recurrence.
+
+### Consequences
+- The names of the parts in saved policies stay; what they measure changed (`m19-v2`). No migration.
+- The endpoints for single policies and for rebuilding snapshots are gone; no page used them.
+- It is off until the city admin switches it on under Extra parts.
+
+---
+
 ## ADR-028: Pilot Operations Without Outside Services
 
 ### Date

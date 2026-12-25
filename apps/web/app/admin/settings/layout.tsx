@@ -8,7 +8,7 @@ import { Alert, Card, ErrorState, NavLink, PageHeader, Select, SkeletonList } fr
 import { SettingsContext } from '@/lib/city-settings';
 import type { CitySettings, Drafts } from '@/lib/city-settings';
 import { useLoaded } from '@/lib/incidents';
-import { maySetUp, settingsPages } from '@/lib/navigation';
+import { maySetUp, settingsPages, switchedOn } from '@/lib/navigation';
 import { useAdminUser } from '../admin-user';
 
 /** Every section shares one copy of the settings, so moving between them neither loads again nor loses a change. */
@@ -30,7 +30,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   }, [unsaved]);
   const shared = useMemo(() => data && { settings: data, refresh, drafts, setDrafts }, [data, refresh, drafts]);
   if (!shared) return <div className="cq-content"><PageHeader title={t('title')} /><Card>{!maySetUp(role) || state === 'denied' ? <ErrorState kind="denied" /> : state === 'loading' ? <SkeletonList rows={6} /> : <ErrorState onRetry={reload} />}</Card></div>;
-  const pages = settingsPages(role);
+  const pages = switchedOn(settingsPages(role), shared.settings.features);
   return (
     <SettingsContext.Provider value={shared}>
       <div className="cq-content">

@@ -12,7 +12,8 @@ import { incidentTitle, useCategoryLabel, useOverview } from '@/lib/incidents';
 import type { QueueIncident } from '@/lib/incidents';
 import { saveLocale } from '@/lib/locale';
 import { useOnline } from '@/lib/online';
-import { activeHref, navigationFor, morePages, shellKind } from '@/lib/navigation';
+import { useSite } from '@/lib/site';
+import { activeHref, navigationFor, morePages, shellKind, switchedOn } from '@/lib/navigation';
 import NotificationBell from './NotificationBell';
 
 export type ShellUser = { id: string; email: string; role: string; displayName?: string | null; cityId?: string | null };
@@ -33,7 +34,8 @@ export default function Shell({ user, onLogout, pending, children }: { user: She
   const guest = !user || user.id === 'guest';
   const role = guest ? 'CITIZEN' : user.role;
   const kind = shellKind(role);
-  const source = navigationFor(role, guest);
+  const features = useSite()?.features;
+  const source = navigationFor(role, guest).map((group) => ({ ...group, items: switchedOn(group.items, features) }));
   const active = activeHref(pathname, source);
   const work = useOverview(kind === 'official').data;
   const counts: Partial<Record<string, number>> = { incidents: work?.views.all, reviews: work?.reviews };
@@ -102,7 +104,7 @@ function OfficialSearch({ role, pages, onClose }: { role: string; pages: Array<{
     apiFetch<{ incidents?: QueueIncident[] }>('/incidents/admin-queue?limit=100').then((data) => { if (live) setIncidents(data.incidents ?? []); }).catch(() => undefined);
     return () => { live = false; };
   }, []);
-  const more = morePages(role).map((page) => ({ label: nav(page.key), href: page.href, icon: page.icon }));
+  const more = switchedOn(morePages(role), useSite()?.features).map((page) => ({ label: nav(page.key), href: page.href, icon: page.icon }));
   return <CommandMenu open onClose={onClose} groups={[
     { label: t('incidents'), items: incidents.map((row) => ({ id: row.id, label: incidentTitle(row, categoryLabel), hint: row.publicTrackingId, icon: FiInbox, onSelect: () => router.push(`/admin/incidents/${row.id}`) })) },
     { label: t('pages'), items: [...pages, ...more].map((page) => ({ id: page.href, label: page.label, icon: page.icon, onSelect: () => router.push(page.href) })) },

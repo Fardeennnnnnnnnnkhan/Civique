@@ -8,6 +8,7 @@ import LoadingState from '@/app/components/LoadingState';
 import Shell from '@/app/components/Shell';
 import type { ShellUser } from '@/app/components/Shell';
 import { logout } from '@/lib/api/client';
+import { useSite } from '@/lib/site';
 import { useSessionUser } from '@/lib/session-user';
 
 /** The shell for pages that anyone may open. Guests see the page at once; others wait until we know who they are. */
@@ -20,6 +21,7 @@ export function PublicFrame({ hadSession, children }: { hadSession: boolean; chi
 
 export function PublicFooter() {
   const t = useTranslations('footer');
+  const site = useSite();
   return <footer className="cq-footer"><p className="cq-muted">{t('pilot')}</p>
-    <Link href="/accountability">{t('figures')}</Link><Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
+    <Link href="/accountability">{t('figures')}</Link>{site?.features.health && <Link href="/civic-health">{t('health')}</Link>}<Link href="/help">{t('help')}</Link><Link href="/privacy">{t('privacy')}</Link><Link href="/accessibility">{t('accessibility')}</Link><Link href="/signin">{t('officials')}</Link></footer>;
 }

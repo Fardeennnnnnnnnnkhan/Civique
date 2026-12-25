@@ -34,6 +34,7 @@
     "test:integration:deadlines": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/deadlines.test.ts",
     "test:integration:people": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/people.test.ts",
     "test:integration:pilot": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/pilot.test.ts",
+    "test:integration:health": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/civicHealth.test.ts",
     "test:integration:figures": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/figures.test.ts",
     "test:integration:settings": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/settings.test.ts",
     "test:integration:answer": "node scripts/test-db.mjs run npx ts-node --transpile-only --project tests/tsconfig.json tests/integration/repairAnswer.test.ts",

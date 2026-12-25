@@ -228,6 +228,15 @@ No module changes status. Results are from `civique_test`, with storage and AI s
 | All other suites, unit tests, typecheck, builds | PASS |
 | Containers built and started | NOT TESTED |
 
+## Rebuild Module 13 Evidence (2026-12-25)
+
+| Check | Result |
+|---|---|
+| `npm run test:integration:health` and the scoring unit test | PASS |
+| Browser at 360, 768 and 1440px: off, on, wards, one ward, weights, Hindi | PASS, no console errors |
+| axe on the three new pages | PASS |
+| All suites, unit tests, typecheck, builds | PASS |
+
 ## P0 Exit Evidence
 
 - [ ] Root lint, strict typecheck, test, and production builds pass deterministically.

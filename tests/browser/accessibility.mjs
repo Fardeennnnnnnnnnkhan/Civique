@@ -1,6 +1,7 @@
 // Opens pages in Chrome and checks them with axe against WCAG 2.2 A and AA, on a phone and on a computer.
 //   npm run dev:test          in one terminal
 //   npm run test:browser      in another
+//   PAGES=/help,/map ROLE=CITIZEN npm run test:browser      only these
 // Pages behind a sign-in are opened with a token of the disposable test stack. It never works anywhere else.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -34,7 +35,7 @@ socket.onmessage = ({ data }) => { const message = JSON.parse(data); if (message
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One tab per role and width, so they run side by side. */
-async function walk(role, width) {
+async function walk(role, width, pages) {
   const { browserContextId } = await raw('Target.createBrowserContext'), { targetId } = await raw('Target.createTarget', { url: 'about:blank', browserContextId }), { sessionId } = await raw('Target.attachToTarget', { targetId, flatten: true });
   const send = (method, params) => raw(method, params, sessionId), run = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
   for (const domain of ['Runtime', 'Network', 'Page', 'Log']) await send(`${domain}.enable`);
@@ -46,7 +47,7 @@ async function walk(role, width) {
     for (const [name, value] of Object.entries({ civique_access: jwt.sign(user, 'integration-test-access-secret-that-is-long-enough', { expiresIn: '10m' }), civique_csrf: 'x'.repeat(32) })) await send('Network.setCookie', { name, value, domain: 'localhost', path: '/' });
   }
   const found = [];
-  for (const page of PAGES[role]) {
+  for (const page of pages) {
     await send('Page.navigate', { url: WEB + page });
     // Ready when the skeletons are gone and the text stopped changing.
     for (let turn = 0, last = ''; turn < 60; turn += 1) { await sleep(250); const now = await run("document.querySelector('.cq-skel,[aria-busy=true]')?'':(document.body?.innerText||'').slice(0,4000)"); if (now && now === last && turn > 3) break; last = now; }
@@ -57,11 +58,15 @@ async function walk(role, width) {
   }
   return found.map((item) => ({ role: role || 'guest', width, ...item }));
 }
-const found = (await Promise.all(Object.keys(PAGES).flatMap((role) => [360, 1280].map((width) => walk(role, width))))).flat();
+const chosen = process.env.PAGES ? { [process.env.ROLE ?? '']: process.env.PAGES.split(',') } : PAGES;
+// A long list is shared between tabs. More than six at once would only slow each other down.
+const parts = Object.entries(chosen).flatMap(([role, pages]) => Array.from({ length: Math.ceil(pages.length / 8) }, (_, index) => [role, pages.slice(index * 8, index * 8 + 8)])).flatMap(([role, pages]) => [360, 1280].map((width) => [role, width, pages]));
+const found = [];
+await Promise.all(Array.from({ length: 6 }, async () => { for (let part = parts.shift(); part; part = parts.shift()) found.push(...await walk(...part)); }));
 chrome.kill(); await pool.end(); await sleep(400); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 // The sign-in and sign-up pages are locked by decision; what is found there is listed but does not fail the run.
 const locked = (item) => ['/signin', '/signup'].includes(item.page), open = found.filter((item) => !locked(item));
 for (const item of found) console.log(`${locked(item) ? 'LOCKED' : 'FOUND '} ${item.role} ${item.width} ${item.page} ${item.id} x${item.nodes ?? 1} ${item.first ?? ''} ${item.why ?? ''}`);
 for (const text of refused) console.log(`BLOCKED ${text}`);
-console.log(`${Object.values(PAGES).flat().length} pages at 2 widths, ${open.length} to fix, ${refused.size} things blocked by the policy.`);
+console.log(`${Object.values(chosen).flat().length} pages at 2 widths, ${open.length} to fix, ${refused.size} things blocked by the policy.`);
 process.exit(open.length || refused.size ? 1 : 0);

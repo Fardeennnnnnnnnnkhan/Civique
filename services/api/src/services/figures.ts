@@ -12,8 +12,8 @@ const DAY = 86_400_000, INDIA = 5.5 * 3_600_000, SLICES = 6;
 export const PERIODS = [30, 90] as const;
 export type Period = (typeof PERIODS)[number];
 export const toPeriod = (value: unknown): Period => PERIODS.find((days) => String(days) === String(value)) ?? 30;
-const midnight = (now: Date) => new Date(Math.floor((now.getTime() + INDIA) / DAY) * DAY - INDIA);
-const dayName = (at: Date) => new Date(at.getTime() + INDIA).toISOString().slice(0, 10);
+export const midnight = (now: Date) => new Date(Math.floor((now.getTime() + INDIA) / DAY) * DAY - INDIA);
+export const dayName = (at: Date) => new Date(at.getTime() + INDIA).toISOString().slice(0, 10);
 
 const fields = {
   category: true, departmentId: true, status: true, createdAt: true, completedAt: true, resolvedAt: true, slaDeadline: true, slaBreached: true, reportCount: true, ward: { select: { id: true, name: true } },

@@ -2,7 +2,7 @@
 
 ## Current Module
 
-UI-first rebuild, Module 12 — Pilot operations (branch `rebuild/ui-first`)
+UI-first rebuild, Module 13 — Civic health (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -175,6 +175,12 @@ Follow-ups: the check reads every entry, so it will take longer as the history g
 - [x] `npm run test:integration:pilot`. See ADR-028.
 
 Not done: building the containers (downloads base images), a test of the AI with labelled Indore photos (needs the photos and live calls), and choosing a host. The locked sign-in and sign-up pages have four texts with too little contrast.
+
+### Module 13 — Civic health (built, waiting for review)
+
+- [x] `/civic-health` with every ward, `/civic-health/<ward>` with the parts and the line over time, and Settings, Health score.
+- [x] Off by default. The menu, the footer and the server follow the switch at once.
+- [x] `npm run test:integration:health`. See ADR-029.
 
 ### Found while building Module 4
 

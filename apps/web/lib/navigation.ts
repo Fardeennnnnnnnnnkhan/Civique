@@ -1,29 +1,27 @@
 import type { IconType } from 'react-icons';
-import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiGrid, FiHelpCircle, FiHome, FiInbox, FiList, FiMail, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBarChart2, FiBell, FiBriefcase, FiCheckSquare, FiClock, FiCornerUpRight, FiEye, FiFileText, FiGrid, FiHeart, FiHelpCircle, FiHome, FiInbox, FiList, FiMail, FiMap, FiSearch, FiSettings, FiShield, FiTag, FiTool, FiUser, FiUsers } from 'react-icons/fi';
+import type { Feature } from './site';
 import type en from '../messages/en.json';
 
 export type NavKey = keyof typeof en.nav;
-export type NavigationItem = { key: NavKey; href: string; icon: IconType };
+export type NavigationItem = { key: NavKey; href: string; icon: IconType; /** Shown only while the city has this part switched on. */ feature?: Feature };
 export type NavigationGroup = { key?: NavKey; items: NavigationItem[] };
 export type ShellKind = 'official' | 'citizen' | 'worker';
 
-/*
- * Socio, predictions, integrations, city tenants, assets and civic health are switched off for the pilot,
- * so nothing links to them.
- */
+/* Extra parts carry their `feature`. They show only while the city has them switched on. */
 const NAVIGATION: Record<ShellKind, NavigationGroup[]> = {
   citizen: [{ items: [{ key: 'home', href: '/', icon: FiHome }, { key: 'map', href: '/map', icon: FiMap }, { key: 'myReports', href: '/my-reports', icon: FiFileText }, { key: 'help', href: '/help', icon: FiHelpCircle }] }],
   worker: [{ items: [{ key: 'today', href: '/admin/worker', icon: FiTool }, { key: 'history', href: '/admin/worker/history', icon: FiClock }, { key: 'profile', href: '/profile', icon: FiUser }] }],
   official: [
     { key: 'work', items: [{ key: 'dashboard', href: '/admin', icon: FiHome }, { key: 'incidents', href: '/admin/incidents', icon: FiInbox }, { key: 'reviews', href: '/admin/reviews', icon: FiCheckSquare }, { key: 'deadlines', href: '/admin/deadlines', icon: FiClock }, { key: 'map', href: '/map', icon: FiMap }] },
-    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }, { key: 'audit', href: '/admin/audit', icon: FiList }] },
+    { key: 'insights', items: [{ key: 'analytics', href: '/admin/analytics', icon: FiBarChart2 }, { key: 'accountability', href: '/accountability', icon: FiEye }, { key: 'civicHealth', href: '/civic-health', icon: FiHeart, feature: 'health' }, { key: 'audit', href: '/admin/audit', icon: FiList }] },
     { key: 'administration', items: [{ key: 'people', href: '/admin/people', icon: FiUsers }, { key: 'settings', href: '/admin/settings', icon: FiSettings }] },
   ],
 };
 
 const SETTINGS: NavigationItem[] = [
   { key: 'areas', href: '/admin/settings/areas', icon: FiMap }, { key: 'departments', href: '/admin/settings/departments', icon: FiBriefcase }, { key: 'types', href: '/admin/settings/types', icon: FiTag }, { key: 'routing', href: '/admin/settings/routing', icon: FiCornerUpRight },
-  { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'contact', href: '/admin/settings/contact', icon: FiMail }, { key: 'features', href: '/admin/settings/features', icon: FiGrid }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
+  { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'contact', href: '/admin/settings/contact', icon: FiMail }, { key: 'features', href: '/admin/settings/features', icon: FiGrid }, { key: 'healthWeights', href: '/admin/settings/health', icon: FiHeart, feature: 'health' }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
 ];
 export const maySetUp = (role: string) => role === 'CITY_ADMIN' || role === 'SUPER_ADMIN';
 export const mayReadHistory = (role: string) => maySetUp(role) || role === 'COMMISSIONER';
@@ -31,6 +29,8 @@ export const mayReadHistory = (role: string) => maySetUp(role) || role === 'COMM
 export const settingsPages = (role: string): NavigationItem[] => (maySetUp(role) ? SETTINGS : []);
 /** Found by search, not in the menu. */
 export const morePages = (role: string): NavigationItem[] => [{ key: 'roles', href: '/admin/people/roles', icon: FiShield }, ...settingsPages(role)];
+
+export const switchedOn = (items: NavigationItem[], features: Record<Feature, boolean> | undefined) => items.filter((item) => !item.feature || features?.[item.feature]);
 
 export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
 const GUEST: NavigationGroup[] = [{ items: [...NAVIGATION.citizen[0].items.slice(0, 2), { key: 'track', href: '/track', icon: FiSearch }, NAVIGATION.citizen[0].items[3]] }];
