@@ -1,0 +1,11 @@
+# AI service. It must never face the internet: only the API and the worker reach it.
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY services/ml/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt && useradd --no-create-home civique
+COPY services/ml/app app
+USER civique
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health')"
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

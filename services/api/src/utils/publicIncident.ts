@@ -1,6 +1,6 @@
 import { IncidentStatus } from '@prisma/client';
 export const PUBLIC_STATUSES: IncidentStatus[] = [IncidentStatus.REPORTED, IncidentStatus.AI_REVIEW, IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED, IncidentStatus.ASSIGNED, IncidentStatus.IN_PROGRESS, IncidentStatus.RESOLUTION_SUBMITTED, IncidentStatus.AI_VERIFICATION, IncidentStatus.CITIZEN_CONFIRMATION, IncidentStatus.RESOLVED, IncidentStatus.ESCALATED, IncidentStatus.REOPENED, IncidentStatus.DISPUTED];
-function approximateCoordinate(value: number): number {
+export function approximateCoordinate(value: number): number {
   // Three decimals are roughly 100m at Indore latitude and prevent household-level mapping.
   return Number(value.toFixed(3));
 }
@@ -9,6 +9,15 @@ export function toPublicIncidentSummary(incident: any) {
 }
 export function toPublicIncidentDetail(incident: any) {
   return { ...toPublicIncidentSummary(incident), resolvedAt: incident.resolvedAt ?? null, resolutionAvailable: Boolean(incident.resolvedAt), lastUpdatedAt: incident.completedAt ?? incident.assignedAt ?? incident.createdAt };
+}
+
+/**
+ * A map window for the public, widened to whole privacy cells. Filtering on exact places would let someone
+ * find a spot by asking for smaller and smaller windows.
+ */
+export function publicWindow([minLng, minLat, maxLng, maxLat]: number[]) {
+  const low = (value: number) => (Math.ceil(value * 1000 - 1e-6) - 0.5) / 1000, high = (value: number) => (Math.floor(value * 1000 + 1e-6) + 0.5) / 1000;
+  return { longitude: { gte: low(minLng), lt: high(maxLng) }, latitude: { gte: low(minLat), lt: high(maxLat) } };
 }
 
 export function clusterPublicIncidents(incidents: Array<{ latitude: number; longitude: number; category?: string; status?: string }>) {

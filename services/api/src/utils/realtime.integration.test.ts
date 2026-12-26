@@ -8,6 +8,7 @@ async function main() {
   const before = await prisma.$queryRawUnsafe<Array<{ sequence: bigint }>>('SELECT COALESCE(MAX(sequence), 0)::bigint AS sequence FROM realtime_events');
   const start = before[0]?.sequence ?? 0n;
 
+  await prisma.incident.create({ data: { id: incidentId, publicTrackingId: 'CIV-REALTIME-TEST', category: 'POTHOLE', status: 'OPEN', latitude: 22.7196, longitude: 75.8577 } });
   await broadcastIncident('incident:created', {
     id: incidentId,
     publicTrackingId: 'CIV-REALTIME-TEST',
@@ -30,6 +31,7 @@ async function main() {
   assert.ok(event.sequence > start, 'event sequence must be monotonically increasing');
 
   await prisma.$executeRawUnsafe('DELETE FROM realtime_events WHERE entity_id = $1::uuid', incidentId);
+  await prisma.incident.delete({ where: { id: incidentId } });
   await prisma.$disconnect();
   console.log('Realtime event persistence/backfill integration test passed.');
 }

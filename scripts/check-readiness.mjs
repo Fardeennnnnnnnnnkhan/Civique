@@ -3,8 +3,8 @@ import 'dotenv/config';
 
 const targets = [
   ['api', process.env.API_READY_URL || 'http://127.0.0.1:5000/ready'],
-  ['ml', `${(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')}/health`],
-  ['web', process.env.WEB_HEALTH_URL || 'http://127.0.0.1:3000'],
+  ['ml', `${(process.env.ML_SERVICE_URL || `http://127.0.0.1:${process.env.ML_PORT || 8000}`).replace(/\/$/, '')}/health`],
+  ['web', process.env.WEB_HEALTH_URL || `http://127.0.0.1:${process.env.WEB_PORT || 3000}`],
 ];
 let failed = false;
 for (const [name, url] of targets) {

@@ -2,9 +2,11 @@ import dotenv from 'dotenv';
 import os from 'os';
 import path from 'path';
 import { loadWorkerConfig } from './env';
+import { Lanes } from './lanes';
 import { logEvent, safeErrorType } from './log';
 import { processOneOutboxEvent } from './lifecycleOutbox';
 import { Job, JobLeaseLostError, claimJob, completeJob, createPool, extendJobLease, failJob, markExhaustedJobsDead } from './queue';
+import { processAccountEmail } from './accountEmail';
 import { processNotificationDelivery } from './notificationDelivery';
 import { processReportClassification } from './reportClassification';
 import { processResolutionVerification } from './resolutionVerification';
@@ -15,8 +17,7 @@ const config = loadWorkerConfig();
 const pool = createPool();
 const workerId = `${os.hostname()}:${process.pid}`;
 let stopping = false;
-let pollTimer: NodeJS.Timeout | undefined;
-let activeJob: Promise<void> | undefined;
+const lanes = new Lanes(config.pollMs, (lane, error) => logEvent({ module: 'worker', operation: lane, status: 'ERROR', errorType: safeErrorType(error) }));
 
 async function processJob(job: Job): Promise<void> {
   logEvent({ module: 'jobs', operation: 'process', jobId: job.id, jobType: job.type, attempt: job.attempts, status: 'STARTED' });
@@ -26,6 +27,9 @@ async function processJob(job: Job): Promise<void> {
       return;
     case 'NOTIFICATION_DELIVERY':
       await processNotificationDelivery(pool, job);
+      return;
+    case 'ACCOUNT_EMAIL':
+      await processAccountEmail(pool, job);
       return;
     case 'RESOLUTION_VERIFICATION':
       await processResolutionVerification(pool, job);
@@ -70,6 +74,8 @@ async function runClaimedJob(job: Job): Promise<void> {
 
     try {
       await failJob(pool, job, failure, workerId);
+      // The System page shows work that gave up. The name of the error is enough; its words may hold an address.
+      if (job.attempts >= job.max_attempts) await pool.query(`INSERT INTO app_errors (fingerprint,source,place,message) VALUES (md5($1||'|'||$2),'worker',$1,$2) ON CONFLICT (fingerprint) DO UPDATE SET count=app_errors.count+1,last_at=NOW(),seen_at=NULL`, [`job ${job.type}`, /^[A-Z][A-Z0-9_]{3,80}$/.test(failure.message) ? failure.message : failure.name]).catch(() => undefined);
       logEvent({
         module: 'jobs',
         operation: 'process',
@@ -87,51 +93,38 @@ async function runClaimedJob(job: Job): Promise<void> {
   }
 }
 
-async function poll(): Promise<void> {
-  if (stopping) return;
-  try {
-    await pool.query(
-      `INSERT INTO service_heartbeats (service,instance,metadata,updated_at)
-       VALUES ('worker',$1,$2::jsonb,NOW())
-       ON CONFLICT (service) DO UPDATE
-       SET instance=EXCLUDED.instance,metadata=EXCLUDED.metadata,updated_at=NOW()`,
-      [workerId, JSON.stringify({ pollMs: config.pollMs, leaseMs: config.leaseMs })],
-    );
-    await markExhaustedJobsDead(pool, config.leaseMs);
-    await pool.query(
-      `INSERT INTO review_tasks (incident_id,type,assigned_to_id,due_at)
-       SELECT id,'CITIZEN_CONFIRMATION_TIMEOUT',triage_owner_id,citizen_confirmation_deadline
-       FROM incidents
-       WHERE status='CITIZEN_CONFIRMATION' AND citizen_confirmation_deadline <= NOW()
-       ON CONFLICT (incident_id,type) DO NOTHING`,
-    );
-    await processOneOutboxEvent(pool);
-    const job = await claimJob(pool, workerId, config.leaseMs);
-    if (job) {
-      activeJob = runClaimedJob(job);
-      await activeJob;
-      activeJob = undefined;
-    }
-  } catch (error) {
-    logEvent({ module: 'worker', operation: 'poll', status: 'ERROR', errorType: safeErrorType(error) });
-  } finally {
-    if (!stopping) pollTimer = setTimeout(() => void poll(), config.pollMs);
-  }
+/** Shows that the worker lives, and looks after what waited too long. */
+async function housekeeping(): Promise<boolean> {
+  await pool.query(
+    `INSERT INTO service_heartbeats (service,instance,metadata,updated_at)
+     VALUES ('worker',$1,$2::jsonb,NOW())
+     ON CONFLICT (service) DO UPDATE
+     SET instance=EXCLUDED.instance,metadata=EXCLUDED.metadata,updated_at=NOW()`,
+    [workerId, JSON.stringify({ pollMs: config.pollMs, leaseMs: config.leaseMs, jobsAtOnce: config.jobsAtOnce })],
+  );
+  await markExhaustedJobsDead(pool, config.leaseMs);
+  await pool.query(
+    `INSERT INTO review_tasks (incident_id,type,assigned_to_id,due_at)
+     SELECT id,'CITIZEN_CONFIRMATION_TIMEOUT',triage_owner_id,citizen_confirmation_deadline
+     FROM incidents
+     WHERE status='CITIZEN_CONFIRMATION' AND citizen_confirmation_deadline <= NOW()
+     ON CONFLICT (incident_id,type) DO NOTHING`,
+  );
+  return false;
+}
+
+async function oneJob(): Promise<boolean> {
+  const job = await claimJob(pool, workerId, config.leaseMs);
+  if (job) await runClaimedJob(job);
+  return Boolean(job);
 }
 
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
-  if (pollTimer) clearTimeout(pollTimer);
   logEvent({ module: 'worker', operation: 'shutdown', signal, status: 'DRAINING' });
 
-  if (activeJob) {
-    await Promise.race([
-      activeJob,
-      new Promise<void>((resolve) => setTimeout(resolve, config.shutdownGraceMs)),
-    ]);
-  }
-
+  await lanes.close(config.shutdownGraceMs);
   await pool.end();
   logEvent({ module: 'worker', operation: 'shutdown', signal, status: 'STOPPED' });
 }
@@ -145,5 +138,8 @@ function reportIdFrom(payload: unknown): string | undefined {
 process.once('SIGTERM', () => void shutdown('SIGTERM'));
 process.once('SIGINT', () => void shutdown('SIGINT'));
 
-logEvent({ module: 'worker', operation: 'startup', workerId, status: 'STARTED', pollMs: config.pollMs, leaseMs: config.leaseMs });
-void poll();
+logEvent({ module: 'worker', operation: 'startup', workerId, status: 'STARTED', pollMs: config.pollMs, leaseMs: config.leaseMs, jobsAtOnce: config.jobsAtOnce });
+lanes.open('housekeeping', housekeeping);
+// Notices never wait for a slow job, and one slow answer of the AI holds up no other job.
+lanes.open('outbox', () => processOneOutboxEvent(pool));
+for (let index = 0; index < config.jobsAtOnce; index += 1) lanes.open('jobs', oneJob);

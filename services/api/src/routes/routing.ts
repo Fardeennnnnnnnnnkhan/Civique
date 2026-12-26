@@ -1,14 +1,14 @@
 import { Router, Response } from 'express';
 import { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
 import { previewRouting, SUPPORTED_CATEGORIES, normalizeCategory, routingScopeError } from '../services/routing';
 
 const router = Router();
 const admins = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
 
 router.get('/categories', async (_req, res) => {
-  const categories = await (prisma as any).category.findMany({ where: { active: true }, orderBy: { name: 'asc' } });
+  const categories = (await prisma.category.findMany({ orderBy: { name: 'asc' } })).filter((category) => category.active || category.key === 'OTHER');
   res.json({ success: true, categories, supported: SUPPORTED_CATEGORIES });
 });
 
@@ -26,7 +26,7 @@ router.get('/rules', authenticateJWT, requireRole(admins), async (req: Authentic
   res.json({ success: true, rules });
 });
 
-router.post('/rules', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/rules', authenticateJWT, requirePermission('settings.manage'), async (req: AuthenticatedRequest, res: Response) => {
   const { category, cityId, wardId, departmentId, priority = 0, effectiveFrom, effectiveUntil } = req.body as Record<string, unknown>;
   if (typeof category !== 'string' || typeof departmentId !== 'string') return res.status(400).json({ success: false, error: { code: 'INVALID_RULE', message: 'category and departmentId are required.' } });
   const actor = await prisma.user.findUnique({ where: { id: req.user!.id } });
@@ -35,12 +35,12 @@ router.post('/rules', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRol
   if (actor?.role !== UserRole.SUPER_ADMIN && actor?.cityId && department.cityId !== actor.cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Department is outside your city scope.' } });
   if (typeof cityId === 'string' && routingScopeError({ cityId, departmentCityId: department.cityId, ruleCityId: cityId })) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Routing rule and department must belong to the selected city.' } });
   const key = normalizeCategory(category);
-  const cat = await (prisma as any).category.upsert({ where: { key }, update: { active: true }, create: { key, name: key.replace(/_/g, ' ') } });
+  const cat = await (prisma as any).category.upsert({ where: { key }, update: {}, create: { key, name: key.replace(/_/g, ' ') } });
   const rule = await (prisma as any).routingRule.create({ data: { categoryId: cat.id, cityId: typeof cityId === 'string' ? cityId : department.cityId, wardId: typeof wardId === 'string' ? wardId : null, departmentId, priority: Number(priority) || 0, effectiveFrom: effectiveFrom ? new Date(String(effectiveFrom)) : new Date(), effectiveUntil: effectiveUntil ? new Date(String(effectiveUntil)) : null } });
   res.status(201).json({ success: true, rule });
 });
 
-router.patch('/rules/:id', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/rules/:id', authenticateJWT, requirePermission('settings.manage'), async (req: AuthenticatedRequest, res: Response) => {
   const existing = await (prisma as any).routingRule.findUnique({ where: { id: req.params.id }, include: { department: true } });
   if (!existing) return res.status(404).json({ success: false, error: { code: 'RULE_NOT_FOUND', message: 'Routing rule not found.' } });
   const actor = await prisma.user.findUnique({ where: { id: req.user!.id } });

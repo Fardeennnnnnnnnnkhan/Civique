@@ -32,7 +32,7 @@ export async function previewRouting(db: RoutingDb, input: { category: string; c
   scopeClauses.push(input.cityId ? { OR: [{ cityId: input.cityId }, { cityId: null }] } : { cityId: null });
   scopeClauses.push(input.wardId ? { OR: [{ wardId: input.wardId }, { wardId: null }] } : { wardId: null });
   const rules: any[] = category ? await client.routingRule.findMany({
-    where: { categoryId: category.id, active: true, effectiveFrom: { lte: now }, AND: [{ OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] }, ...scopeClauses] },
+    where: { categoryId: category.id, active: true, effectiveFrom: { lte: now }, AND: [...(input.cityId ? [{ department: { OR: [{ cityId: input.cityId }, { cityId: null }] } }] : []), { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] }, ...scopeClauses] },
     include: { department: true },
   }) : [];
   rules.sort(compareRoutingRules);

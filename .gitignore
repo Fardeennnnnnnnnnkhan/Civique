@@ -12,6 +12,7 @@ build/
 *.gemini/
 
 # Environment Variables and Credentials
+Login_Credentials.txt
 .env
 .env.local
 .env.development.local
@@ -22,6 +23,9 @@ build/
 apps/web/.env
 services/api/.env
 services/worker/.env
+infra/pilot.env
+backups/
+*.dump
 
 # Python bytecode and test caches
 __pycache__/

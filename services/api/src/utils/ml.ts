@@ -51,6 +51,7 @@ export async function classifyReportImage(
     const response = await fetch(endpoint, {
       method: 'POST',
       body: formData,
+      headers: process.env.ML_SERVICE_KEY ? { 'x-civique-key': process.env.ML_SERVICE_KEY } : {},
       signal: controller.signal,
     });
 

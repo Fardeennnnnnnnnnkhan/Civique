@@ -2,23 +2,34 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { prisma } from '../db';
 import { IncidentStatus, PriorityLevel, UserRole, Prisma } from '@prisma/client';
-import jwt from 'jsonwebtoken';
-import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, officialNeeds, requirePermission, requireRole } from '../middleware/auth';
 import { logIncidentChange, verifyAuditChain } from '../utils/audit';
 import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
 import { createSignedMediaUrl, supabase } from '../utils/supabase';
-import { transitionIncident } from '../services/incidentTransitions';
-import { PUBLIC_STATUSES, clusterPublicIncidents, toPublicEventPayload, toPublicIncidentDetail, toPublicIncidentSummary } from '../utils/publicIncident';
+import { clusterPublicIncidents, publicWindow, toPublicEventPayload } from '../utils/publicIncident';
+import { PUBLIC_INCIDENTS, listIncidents, oneIncident, publicIds } from '../services/publicIncidents';
 import { incidentScope, scopeLabel } from '../utils/scope';
-import { recordRoutingDecision } from '../services/routing';
 import { enqueueJob } from '../jobs/queue';
-import { emitLifecycle } from '../services/workflowEvents';
-import { calculatePriority, priorityPolicyVersion } from '../services/priorityEngine';
-import { PERMISSIONS } from '../services/rbac';
-import { ACCOUNTABILITY_VERSION, accountabilityWindow, averageMetric, percentageMetric, privacyMetric } from '../services/accountabilityPolicy';
+import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
+import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
+import { canTriage, loadPolicyActor } from '../services/policies';
+import { answerForStaff } from '../services/citizenAnswer';
+import { runDeadlines } from '../services/deadlines';
+import { previewRouting } from '../services/routing';
+import { checkPlace, happenedAt, heldSecondsUntil, holdEnded } from '../services/fieldJob';
+import { withoutReporter } from '../utils/reporterPrivacy';
+import { duplicateDistanceMeters } from '../services/duplicateIntelligence';
+import { APPEAL_WINDOW_DAYS } from '../services/resolutionVerificationPolicy';
+import { PERMISSIONS, rightsOf } from '../services/rbac';
+import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
+import { countReviewTasks } from '../services/reviews';
+import { figuresCsv, publicFigures, publicSummary, staffFigures, toPeriod } from '../services/figures';
+import { cityOf } from '../services/site';
+import type { FigureSet } from '../services/figures';
 
 const router = Router();
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 router.get('/public/events', async (req: Request, res: Response) => {
   const rawAfter = typeof req.query.afterSequence === 'string' ? req.query.afterSequence : '0';
@@ -28,9 +39,11 @@ router.get('/public/events', async (req: Request, res: Response) => {
   }
   try {
     const rows = await readRealtimeEvents(BigInt(rawAfter), rawLimit);
+    // An incident can stop being public after its event was stored.
+    const visible = await publicIds(rows.map((row) => row.entity_id));
     return res.json({
       success: true,
-      events: rows.map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: toPublicEventPayload(row.payload, row.entity_id) })),
+      events: rows.filter((row) => visible.has(row.entity_id)).map((row) => ({ version: 1, eventId: `${row.event_type}:${row.entity_id}:${row.sequence}`, entityId: row.entity_id, type: row.event_type, timestamp: row.created_at.toISOString(), sequence: row.sequence.toString(), payload: toPublicEventPayload(row.payload, row.entity_id) })),
       latestSequence: rows.length ? rows[rows.length - 1].sequence.toString() : rawAfter,
       hasMore: rows.length === rawLimit,
     });
@@ -52,121 +65,32 @@ router.get('/work-orders', authenticateJWT, requireRole([UserRole.FIELD_WORKER])
  */
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { status, category, bbox } = req.query;
-    const where: any = {};
-
-    // 1. Try to extract and verify JWT to apply role-based filtering
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      const secret = process.env.JWT_ACCESS_SECRET;
-      if (secret) try {
-        const decoded = jwt.verify(token, secret) as { id: string; email: string | null; role: UserRole };
-        req.user = decoded;
-      } catch (err) {}
-    }
-
-    const isOfficial = Boolean(req.user && req.user.role !== UserRole.CITIZEN);
-    if (!isOfficial) where.isPublic = true;
-
-    // 2. Apply Role-Scoped Geographic or Departmental Filtering for Officials
-    if (req.user && req.user.role !== UserRole.CITIZEN) {
-      const dbUser = await prisma.user.findUnique({
-        where: { id: req.user.id },
-      });
-
-      if (dbUser) {
-        if (dbUser.role === UserRole.FIELD_WORKER) {
-          where.assignedTo = dbUser.id;
-        } else if (dbUser.role === UserRole.WARD_OFFICER) {
-          if (dbUser.wardId) {
-            where.wardId = dbUser.wardId;
-          }
-        } else if (dbUser.role === UserRole.ZONAL_OFFICER) {
-          if (dbUser.zoneId) {
-            where.zoneId = dbUser.zoneId;
-          }
-        } else if (dbUser.role === UserRole.DEPARTMENT_HEAD) {
-          if (dbUser.departmentId) {
-            where.departmentId = dbUser.departmentId;
-          }
-        } else if (dbUser.role === UserRole.CITY_ADMIN || dbUser.role === UserRole.COMMISSIONER) {
-          if (dbUser.cityId) {
-            where.cityId = dbUser.cityId;
-          }
-        }
-      }
-    }
+    const { status, category, bbox, cursor } = req.query;
+    // Signed-in officials see their own area; everyone else sees what is public.
+    await identifyUser(req);
+    const actor = req.user && req.user.role !== UserRole.CITIZEN ? await loadPolicyActor(prisma, req.user.id) : null;
+    const filters: Prisma.IncidentWhereInput[] = actor ? [incidentScope(actor)] : [PUBLIC_INCIDENTS, { cityId: await cityOf(req) }];
 
     if (status) {
-      if (typeof status === 'string' && Object.values(IncidentStatus).includes(status as IncidentStatus)) {
-        where.status = status as IncidentStatus;
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_FILTER',
-            message: `Invalid status filter. Must be one of: ${Object.values(IncidentStatus).join(', ')}`,
-          },
-        });
-      }
+      if (typeof status !== 'string' || !Object.values(IncidentStatus).includes(status as IncidentStatus)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid status filter. Must be one of: ${Object.values(IncidentStatus).join(', ')}` } });
+      filters.push({ status: status as IncidentStatus });
     }
-
-    if (category) {
-      where.category = category as string;
-    }
-
-    if (bbox && typeof bbox === 'string') {
+    if (typeof category === 'string' && category) filters.push({ category });
+    if (typeof bbox === 'string' && bbox) {
       const coords = bbox.split(',').map(Number);
-      if (coords.length === 4 && coords.every((c) => !isNaN(c))) {
-        const [minLng, minLat, maxLng, maxLat] = coords;
-        if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90 || minLng >= maxLng || minLat >= maxLat || (maxLng - minLng) > 20 || (maxLat - minLat) > 20) return res.status(400).json({ success: false, error: { code: 'BBOX_TOO_LARGE', message: 'Map viewport is invalid or too large.' } });
-        where.longitude = { gte: minLng, lte: maxLng };
-        where.latitude = { gte: minLat, lte: maxLat };
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_BBOX',
-            message: 'Bounding box (bbox) must be format minLng,minLat,maxLng,maxLat numbers.',
-          },
-        });
-      }
+      if (coords.length !== 4 || coords.some((value) => !Number.isFinite(value))) return res.status(400).json({ success: false, error: { code: 'INVALID_BBOX', message: 'Bounding box (bbox) must be format minLng,minLat,maxLng,maxLat numbers.' } });
+      const [minLng, minLat, maxLng, maxLat] = coords;
+      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90 || minLng >= maxLng || minLat >= maxLat || (maxLng - minLng) > 20 || (maxLat - minLat) > 20) return res.status(400).json({ success: false, error: { code: 'BBOX_TOO_LARGE', message: 'Map viewport is invalid or too large.' } });
+      filters.push(publicWindow(coords));
     }
+    if (cursor !== undefined && (typeof cursor !== 'string' || !UUID_PATTERN.test(cursor))) return res.status(400).json({ success: false, error: { code: 'INVALID_CURSOR', message: 'The cursor is not valid.' } });
 
-    if (!status && !isOfficial) where.status = { in: PUBLIC_STATUSES };
-    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
-    const incidents = await prisma.incident.findMany({
-      where,
-      select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, ward: { select: { id: true, name: true } }, reportCount: true, createdAt: true },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      take: limit + 1,
-    });
-    const hasMore = incidents.length > limit;
-    const page = incidents.slice(0, limit) as any[];
-    if (page.length) {
-      const workflow = await prisma.$queryRaw<Array<{ id: string; triageOwnerId: string | null; unassignedReason: string | null; triageAssignedAt: Date | null }>>`SELECT id,triage_owner_id "triageOwnerId",unassigned_reason "unassignedReason",triage_assigned_at "triageAssignedAt" FROM incidents WHERE id=ANY(${page.map((item) => item.id)}::uuid[])`;
-      const workflowMap = new Map(workflow.map((item) => [item.id, item]));
-      page.forEach((item) => Object.assign(item, workflowMap.get(item.id)));
-    }
-
-    return res.json({
-      success: true,
-      incidents: page.map(toPublicIncidentSummary),
-      clusters: req.query.cluster === 'true' ? clusterPublicIncidents(page) : undefined,
-      pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id : null },
-    });
-  } catch (error: any) {
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 50, 1), 100);
+    const { rows, incidents, pagination } = await listIncidents({ AND: filters }, limit, cursor);
+    return res.json({ success: true, incidents, clusters: req.query.cluster === 'true' ? clusterPublicIncidents(rows) : undefined, pagination });
+  } catch (error) {
     console.error('Failed to query incidents:', error);
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while fetching incidents.',
-      },
-    });
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The incidents could not be loaded.' } });
   }
 });
 
@@ -313,285 +237,119 @@ router.get('/admin-metrics', authenticateJWT, async (req: AuthenticatedRequest, 
   }
 });
 
+const officialRoles = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
+
 /**
  * GET /api/v1/incidents/admin-queue
- * Scope-correct operational queue. This is intentionally separate from the
- * privacy-safe public map endpoint above.
+ * The incidents of the caller's own area, filtered, sorted and paged by the server.
+ * This is intentionally separate from the privacy-safe public map endpoint above.
  */
-router.get('/admin-queue', authenticateJWT, requireRole([
-  UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/admin-queue', authenticateJWT, requireRole([UserRole.FIELD_WORKER, ...officialRoles]), async (req: AuthenticatedRequest, res: Response) => {
+  const query = parseQueueQuery(req.query);
+  if ('invalid' in query) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid ${query.invalid} filter.` } });
   try {
-    const dbUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!dbUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-    const where: Prisma.IncidentWhereInput = incidentScope(dbUser);
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    const category = typeof req.query.category === 'string' ? req.query.category.trim() : undefined;
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
-    if (status) {
-      if (!Object.values(IncidentStatus).includes(status as IncidentStatus)) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: 'Invalid status filter.' } });
-      where.status = status as IncidentStatus;
-    }
-    if (category) where.category = category;
-    if (search) where.OR = [{ publicTrackingId: { contains: search, mode: 'insensitive' } }, { category: { contains: search, mode: 'insensitive' } }];
-    const requestedLimit = Number(req.query.limit);
-    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100) : 25;
-    const cursor = typeof req.query.cursor === 'string' && req.query.cursor.length > 0 ? req.query.cursor : undefined;
-    const incidents = await prisma.incident.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, reportCount: true, slaDeadline: true, slaBreached: true, createdAt: true, ward: { select: { id: true, name: true } }, departmentId: true, assignedTo: true } });
-    const hasMore = incidents.length > limit;
-    const page = incidents.slice(0, limit);
-    return res.json({ success: true, data: { incidents: page, pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null }, scope: scopeLabel(dbUser) } });
+    const actor = await loadPolicyActor(prisma, req.user!.id);
+    const where = queueFilter(actor, query);
+    // The counts beside views and filters are for the list. Search in the top bar does not need them.
+    const [incidents, total, views, facts] = await Promise.all([
+      queueRows(where, query), prisma.incident.count({ where }),
+      query.view ? viewCounts(actor) : undefined, query.view ? viewFacts(actor, query.view) : undefined,
+    ]);
+    return res.json({ success: true, data: { incidents, pagination: { page: query.page, limit: query.limit, total, hasMore: query.page * query.limit < total }, views, ...facts, scope: scopeLabel(actor) } });
   } catch (error) {
     console.error('Failed to query admin incident queue:', error);
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the operational queue.' } });
   }
 });
 
-/**
- * GET /api/v1/incidents/analytics
- * Computes scoped civic intelligence, category distributions, ward performance, and SLA metrics.
- */
-router.get('/analytics', authenticateJWT, requireRole([
-  UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
+/** GET /api/v1/incidents/admin-queue/export: the same list as a spreadsheet, without anything about the people who reported. */
+router.get('/admin-queue/export', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+  const query = parseQueueQuery(req.query);
+  if ('invalid' in query) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: `Invalid ${query.invalid} filter.` } });
   try {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: req.user!.id },
-      select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true },
-    });
-    if (!dbUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-
-    const where: Prisma.IncidentWhereInput = incidentScope(dbUser);
-
-    const incidents = await prisma.incident.findMany({
-      where,
-      select: {
-        id: true,
-        publicTrackingId: true,
-        category: true,
-        status: true,
-        priority: true,
-        priorityScore: true,
-        slaBreached: true,
-        slaDeadline: true,
-        createdAt: true,
-        resolvedAt: true,
-        wardId: true,
-        ward: { select: { id: true, name: true } },
-        departmentId: true,
-        reportCount: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const now = new Date();
-    const totalIncidents = incidents.length;
-    let resolvedCount = 0;
-    let openCount = 0;
-    let inProgressCount = 0;
-    let breachedCount = 0;
-    let totalResolutionTimeMs = 0;
-    let resolvedWithDurationCount = 0;
-    let totalReports = 0;
-
-    const categoryMap: Record<string, { count: number; resolved: number; highPriority: number }> = {};
-    const priorityMap: Record<string, number> = { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 };
-    const statusMap: Record<string, number> = {};
-    const wardMap: Record<string, { name: string; total: number; resolved: number; breached: number }> = {};
-
-    const dailyMap: Record<string, { date: string; created: number; resolved: number }> = {};
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().split('T')[0];
-      dailyMap[key] = { date: key, created: 0, resolved: 0 };
-    }
-
-    incidents.forEach((inc) => {
-      totalReports += (inc.reportCount || 1);
-
-      const isResolved = inc.status === 'RESOLVED';
-      const isBreached = inc.slaBreached || Boolean(inc.slaDeadline && new Date(inc.slaDeadline) < now && !isResolved && inc.status !== 'REJECTED');
-
-      if (isResolved) {
-        resolvedCount++;
-        if (inc.resolvedAt) {
-          const diff = new Date(inc.resolvedAt).getTime() - new Date(inc.createdAt).getTime();
-          if (diff > 0) {
-            totalResolutionTimeMs += diff;
-            resolvedWithDurationCount++;
-          }
-        }
-      } else if (inc.status !== 'REJECTED') {
-        openCount++;
-        if (inc.status === 'IN_PROGRESS' || inc.status === 'ASSIGNED') {
-          inProgressCount++;
-        }
-      }
-
-      if (isBreached) {
-        breachedCount++;
-      }
-
-      if (priorityMap[inc.priority] !== undefined) {
-        priorityMap[inc.priority]++;
-      }
-
-      statusMap[inc.status] = (statusMap[inc.status] || 0) + 1;
-
-      const cat = inc.category || 'OTHER';
-      if (!categoryMap[cat]) {
-        categoryMap[cat] = { count: 0, resolved: 0, highPriority: 0 };
-      }
-      categoryMap[cat].count++;
-      if (isResolved) categoryMap[cat].resolved++;
-      if (inc.priority === 'HIGH' || inc.priority === 'CRITICAL') categoryMap[cat].highPriority++;
-
-      const wardName = inc.ward?.name || 'General Municipal Area';
-      const wardKey = inc.wardId || 'general';
-      if (!wardMap[wardKey]) {
-        wardMap[wardKey] = { name: wardName, total: 0, resolved: 0, breached: 0 };
-      }
-      wardMap[wardKey].total++;
-      if (isResolved) wardMap[wardKey].resolved++;
-      if (isBreached) wardMap[wardKey].breached++;
-
-      const createdKey = inc.createdAt.toISOString().split('T')[0];
-      if (dailyMap[createdKey]) {
-        dailyMap[createdKey].created++;
-      }
-      if (inc.resolvedAt) {
-        const resolvedKey = inc.resolvedAt.toISOString().split('T')[0];
-        if (dailyMap[resolvedKey]) {
-          dailyMap[resolvedKey].resolved++;
-        }
-      }
-    });
-
-    const activeTicketsCount = openCount;
-    const slaComplianceRate = activeTicketsCount > 0
-      ? Math.max(0, Math.round(((activeTicketsCount - (breachedCount > activeTicketsCount ? activeTicketsCount : breachedCount)) / activeTicketsCount) * 100))
-      : 100;
-
-    const avgResolutionHours = resolvedWithDurationCount > 0
-      ? Math.round((totalResolutionTimeMs / resolvedWithDurationCount) / (1000 * 60 * 60) * 10) / 10
-      : 18.5;
-
-    const aiAnalysisCount = await prisma.aiAnalysis.count();
-    const verifiedAiCount = await prisma.aiAnalysis.count({
-      where: { status: 'COMPLETED' },
-    });
-
-    return res.json({
-      success: true,
-      data: {
-        scope: scopeLabel(dbUser),
-        summary: {
-          totalIncidents,
-          resolvedIncidents: resolvedCount,
-          openIncidents: openCount,
-          inProgressIncidents: inProgressCount,
-          breachedIncidents: breachedCount,
-          slaComplianceRate,
-          totalReports,
-          avgResolutionHours,
-          resolutionRate: totalIncidents > 0 ? Math.round((resolvedCount / totalIncidents) * 100) : 0,
-        },
-        categories: Object.entries(categoryMap).map(([category, stats]) => ({
-          category,
-          count: stats.count,
-          resolved: stats.resolved,
-          highPriority: stats.highPriority,
-          rate: Math.round((stats.resolved / (stats.count || 1)) * 100),
-        })).sort((a, b) => b.count - a.count),
-        priorities: priorityMap,
-        statuses: statusMap,
-        wards: Object.values(wardMap).sort((a, b) => b.total - a.total),
-        trends: Object.values(dailyMap),
-        aiMetrics: {
-          totalEvaluations: aiAnalysisCount,
-          verifiedAuthentic: verifiedAiCount,
-          authenticityRate: aiAnalysisCount > 0 ? Math.round((verifiedAiCount / aiAnalysisCount) * 100) : 98,
-          autoTriageAccuracy: 94.6,
-        },
-      },
-    });
-  } catch (error: any) {
-    console.error('Failed to compute analytics:', error);
-    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to calculate analytics summary.' } });
+    const where = queueFilter(await loadPolicyActor(prisma, req.user!.id), query);
+    if (await prisma.incident.count({ where }) > EXPORT_LIMIT) return res.status(422).json({ success: false, error: { code: 'EXPORT_TOO_LARGE', message: `An export holds up to ${EXPORT_LIMIT} incidents. Narrow the list first.` } });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="civique-incidents-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send(await queueCsv(where, query));
+  } catch (error) {
+    console.error('Failed to export the incident queue:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to export the incidents.' } });
   }
 });
 
-router.get('/public/:id', async (req: Request, res: Response) => {
-  const incident = await prisma.incident.findFirst({ where: { id: req.params.id, isPublic: true, status: { in: PUBLIC_STATUSES } }, select: { id: true, publicTrackingId: true, category: true, status: true, priority: true, priorityScore: true, latitude: true, longitude: true, ward: { select: { id: true, name: true } }, reportCount: true, createdAt: true, assignedAt: true, completedAt: true, resolvedAt: true } });
-  if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Public incident not found.' } });
-  return res.json({ success: true, data: { incident: toPublicIncidentDetail(incident) } });
+/** GET /api/v1/incidents/overview: what needs this official now. */
+router.get('/overview', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const actor = await loadPolicyActor(prisma, req.user!.id);
+    const [overview, reviews] = await Promise.all([officialOverview(actor), countReviewTasks(actor)]);
+    return res.json({ success: true, data: { ...overview, reviews } });
+  } catch (error) {
+    console.error('Failed to load the official overview:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the overview.' } });
+  }
 });
 
-/** Public, privacy-suppressed accountability scorecard. No identity, coordinates, or small cohorts are returned. */
+const sendFigures = (res: Response, figures: FigureSet, csv: boolean, name: string) => {
+  if (!csv) return res.json({ success: true, data: figures });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="civique-${name}-${figures.period.to}.csv"`);
+  return res.send(figuresCsv(figures));
+};
+/** GET /api/v1/incidents/analytics?days=30|90: the public figures for this official's own area, with what is open now. */
+router.get('/analytics', authenticateJWT, requirePermission('analytics.read'), async (req: AuthenticatedRequest, res: Response) => {
+  try { return sendFigures(res, await staffFigures(await loadPolicyActor(prisma, req.user!.id), toPeriod(req.query.days)), req.query.format === 'csv', 'figures'); }
+  catch (error) {
+    console.error('Failed to compute analytics:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The figures could not be counted.' } });
+  }
+});
+
+router.get('/public/summary', async (req: Request, res: Response) => {
+  try { return res.json({ success: true, data: await publicSummary(await cityOf(req)) }); }
+  catch (error) {
+    console.error('Failed to count public incidents:', error);
+    return res.status(503).json({ success: false, error: { code: 'SUMMARY_UNAVAILABLE', message: 'The figures are not available right now.' } });
+  }
+});
+
+/** One problem without identity, exact place, words or photo. An official also finds the ones in their area that are not public yet. */
+router.get('/public/:id', async (req: AuthenticatedRequest, res: Response) => {
+  const missing = () => res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Public incident not found.' } });
+  if (!UUID_PATTERN.test(req.params.id)) return missing();
+  try {
+    await identifyUser(req);
+    const actor = req.user && req.user.role !== UserRole.CITIZEN ? await loadPolicyActor(prisma, req.user.id) : null;
+    const incident = await oneIncident({ AND: [{ id: req.params.id }, actor ? { OR: [PUBLIC_INCIDENTS, incidentScope(actor)] } : PUBLIC_INCIDENTS] });
+    return incident ? res.json({ success: true, data: { incident } }) : missing();
+  } catch (error) {
+    console.error('Failed to read a public incident:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'The problem could not be loaded.' } });
+  }
+});
+
+/** GET /api/v1/incidents/accountability?days=30|90: is the city fixing what people report? Counted for everyone, without small groups. */
 router.get('/accountability', async (req: Request, res: Response) => {
-  try {
-    const window = accountabilityWindow(typeof req.query.days === 'string' ? Number(req.query.days) : undefined);
-    const incidents = await prisma.incident.findMany({ where: { isPublic: true, createdAt: { gte: window.from, lte: window.to }, status: { not: IncidentStatus.REJECTED } }, select: { category: true, status: true, priority: true, slaBreached: true, slaDeadline: true, createdAt: true, resolvedAt: true, ward: { select: { id: true, name: true } }, departmentId: true } });
-    const departmentIds = [...new Set(incidents.map((incident) => incident.departmentId).filter((id): id is string => Boolean(id)))];
-    const departmentNames = new Map((await prisma.department.findMany({ where: { id: { in: departmentIds } }, select: { id: true, name: true } })).map((department) => [department.id, department.name]));
-    const eligible = incidents.length;
-    const resolved = incidents.filter((incident) => incident.status === IncidentStatus.RESOLVED && incident.resolvedAt);
-    const withinSla = resolved.filter((incident) => !incident.slaBreached && (!incident.slaDeadline || incident.resolvedAt!.getTime() <= incident.slaDeadline.getTime()));
-    const resolutionHours = resolved.map((incident) => (incident.resolvedAt!.getTime() - incident.createdAt.getTime()) / 3600000).filter((value) => value >= 0).sort((a, b) => a - b);
-    const categoryCounts = new Map<string, { total: number; resolved: number }>();
-    const wardCounts = new Map<string, { name: string; total: number; resolved: number }>();
-    const departmentCounts = new Map<string, { name: string; total: number; resolved: number }>();
-    for (const incident of incidents) {
-      const category = categoryCounts.get(incident.category) || { total: 0, resolved: 0 }; category.total++; if (incident.status === IncidentStatus.RESOLVED) category.resolved++; categoryCounts.set(incident.category, category);
-      const wardKey = incident.ward?.id || 'unassigned'; const ward = wardCounts.get(wardKey) || { name: incident.ward?.name || 'Municipal area', total: 0, resolved: 0 }; ward.total++; if (incident.status === IncidentStatus.RESOLVED) ward.resolved++; wardCounts.set(wardKey, ward);
-      const departmentKey = incident.departmentId || 'unassigned'; const department = departmentCounts.get(departmentKey) || { name: incident.departmentId ? (departmentNames.get(incident.departmentId) || 'Municipal service') : 'Unassigned service', total: 0, resolved: 0 }; department.total++; if (incident.status === IncidentStatus.RESOLVED) department.resolved++; departmentCounts.set(departmentKey, department);
-    }
-    const median = resolutionHours.length ? resolutionHours[Math.floor((resolutionHours.length - 1) / 2)] : 0;
-    const scorecard = { metricVersion: ACCOUNTABILITY_VERSION, generatedAt: new Date().toISOString(), window: { from: window.from.toISOString(), to: window.to.toISOString(), days: window.days }, methodology: { minimumPublicCohort: 5, excludedStatuses: ['REJECTED'], coordinatePrecision: 'not disclosed', lateEventPolicy: 'recomputed from authoritative incident events' }, summary: { eligibleIncidents: privacyMetric(eligible, eligible), reportVolume: privacyMetric(eligible, eligible), resolutionRate: percentageMetric(resolved.length, eligible), slaCompliance: percentageMetric(withinSla.length, resolved.length), medianResolutionHours: averageMetric(median, resolutionHours.length) }, categories: Array.from(categoryCounts.entries()).map(([category, value]) => ({ category, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed), wards: Array.from(wardCounts.values()).map((value) => ({ name: value.name, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed), departments: Array.from(departmentCounts.values()).map((value) => ({ name: value.name, cohort: value.total, resolutionRate: percentageMetric(value.resolved, value.total) })).filter((value) => !value.resolutionRate.suppressed) };
-    if (req.query.format === 'csv') { res.type('text/csv'); return res.send(['metric, value, suppressed', `report_volume,${scorecard.summary.reportVolume.value ?? ''},${scorecard.summary.reportVolume.suppressed}`, `resolution_rate,${scorecard.summary.resolutionRate.value ?? ''},${scorecard.summary.resolutionRate.suppressed}`, `sla_compliance,${scorecard.summary.slaCompliance.value ?? ''},${scorecard.summary.slaCompliance.suppressed}`, `median_resolution_hours,${scorecard.summary.medianResolutionHours.value ?? ''},${scorecard.summary.medianResolutionHours.suppressed}`].join('\n')); }
-    return res.json({ success: true, data: scorecard });
-  } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'ACCOUNTABILITY_UNAVAILABLE', message: 'Public accountability metrics are temporarily unavailable.' } }); }
+  try { return sendFigures(res, await publicFigures(toPeriod(req.query.days), await cityOf(req)), req.query.format === 'csv', 'public-figures'); }
+  catch (error) {
+    console.error('Failed to compute public figures:', error);
+    return res.status(503).json({ success: false, error: { code: 'ACCOUNTABILITY_UNAVAILABLE', message: 'The figures are not available right now.' } });
+  }
 });
 
-/** Rebuilds durable daily accountability snapshots for the caller's city scope. */
-router.post('/accountability/rebuild', authenticateJWT, requireRole([
-  UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!actor?.cityId) return res.status(403).json({ success: false, error: { code: 'CITY_SCOPE_REQUIRED', message: 'A city-scoped official account is required.' } });
-    const requestedDays = typeof req.body?.days === 'number' ? req.body.days : 30;
-    const window = accountabilityWindow(requestedDays);
-    const snapshots: Array<{ date: string; eligible: number; resolved: number; breached: number }> = [];
-    for (let cursor = new Date(window.from); cursor < window.to; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-      const dayStart = new Date(cursor); const dayEnd = new Date(cursor); dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
-      const rows = await prisma.incident.findMany({ where: { ...incidentScope(actor), isPublic: true, createdAt: { gte: dayStart, lt: dayEnd }, status: { not: IncidentStatus.REJECTED } }, select: { status: true, slaBreached: true } });
-      const payload = { eligible: rows.length, resolved: rows.filter((row) => row.status === IncidentStatus.RESOLVED).length, breached: rows.filter((row) => row.slaBreached).length, computedAt: new Date().toISOString(), metricVersion: ACCOUNTABILITY_VERSION };
-      await prisma.$executeRaw`INSERT INTO accountability_daily_snapshots (city_id,snapshot_date,metric_version,payload,source_watermark) VALUES (${actor.cityId}::uuid,${dayStart.toISOString().slice(0, 10)}::date,${ACCOUNTABILITY_VERSION},${JSON.stringify(payload)}::jsonb,NOW()) ON CONFLICT (city_id,snapshot_date,metric_version) DO UPDATE SET payload=EXCLUDED.payload,source_watermark=EXCLUDED.source_watermark`;
-      snapshots.push({ date: dayStart.toISOString().slice(0, 10), ...payload });
-    }
-    return res.json({ success: true, data: { metricVersion: ACCOUNTABILITY_VERSION, cityId: actor.cityId, rebuilt: snapshots.length, snapshots } });
-  } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'ACCOUNTABILITY_REBUILD_FAILED', message: 'Unable to rebuild accountability snapshots.' } }); }
-});
-
-/** GET /api/v1/incidents/:id — private operational DTO. */
 router.get('/:id/priority-explanation', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
     const incident = actor && await prisma.incident.findFirst({ where: { id: req.params.id, ...incidentScope(actor) }, include: { reports: { orderBy: { createdAt: 'desc' }, take: 1 } } });
     if (!incident) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Incident was not found in your scope.' } });
     const latest = incident.reports[0];
-    const slaHoursRemaining = incident.slaDeadline ? (incident.slaDeadline.getTime() - Date.now()) / 3600000 : null;
-    const evaluation = calculatePriority({ category: incident.category, severity: latest?.severity, reportCount: incident.reportCount, ageHours: (Date.now() - incident.createdAt.getTime()) / 3600000, slaHoursRemaining, corroboratedReports: Math.max(0, incident.reportCount - 1), hazard: latest?.description ? /danger|hazard|blocked|accident|injury/i.test(latest.description) : false });
+    const evaluation = evaluateIncidentPriority(incident, latest, await checkedByOfficial(prisma, incident));
     const overrides = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>('SELECT id,previous_level "previousLevel",override_level "overrideLevel",reason,expires_at "expiresAt",created_at "createdAt" FROM priority_overrides WHERE incident_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY created_at DESC LIMIT 1', incident.id);
     return res.json({ success: true, data: { incidentId: incident.id, currentPriority: incident.priority, currentScore: incident.priorityScore, evaluation, activeOverride: overrides[0] || null } });
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_EXPLANATION_FAILED', message: error.message || 'Unable to calculate priority explanation.' } }); }
 });
 
-router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/priority-override', authenticateJWT, requirePermission('problems.priority'), async (req: AuthenticatedRequest, res: Response) => {
   const level = typeof req.body.level === 'string' ? req.body.level.toUpperCase() : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   const expiry = req.body.expiresAt ? new Date(String(req.body.expiresAt)) : null;
@@ -605,17 +363,34 @@ router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WAR
       const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>('INSERT INTO priority_overrides (incident_id,previous_level,override_level,reason,expires_at,actor_id) VALUES ($1::uuid,$2::"PriorityLevel",$3::"PriorityLevel",$4,$5,$6::uuid) RETURNING id', incident.id, incident.priority, level, reason, expiry, actor.id);
       const updated = await tx.incident.update({ where: { id: incident.id }, data: { priority: level as PriorityLevel, priorityScore: level === 'CRITICAL' ? 100 : level === 'HIGH' ? 75 : level === 'MEDIUM' ? 50 : 20 } });
       await logIncidentChange(tx, incident.id, 'PRIORITY_OVERRIDDEN', actor.id, { previousLevel: incident.priority, level, reason, expiresAt: expiry, policyVersion: priorityPolicyVersion() });
+      await appendTimeline(tx, { incidentId: incident.id, eventType: 'PRIORITY_CHANGED', actorRole: actor.role, visibility: 'OFFICIAL', metadata: { level, reason, until: expiry?.toISOString() ?? null }, correlationId: `priority:${rows[0].id}` });
       return { incident: updated, overrideId: rows[0]?.id };
     });
     return res.json({ success: true, data: result });
   } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.code || 'PRIORITY_OVERRIDE_FAILED', message: error.message } }); }
 });
 
-router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requirePermission('problems.priority'), async (req: AuthenticatedRequest, res: Response) => {
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A revocation reason is required.' } });
-  try { const row = await prisma.$queryRawUnsafe<Array<{ incidentId: string }>>('UPDATE priority_overrides SET revoked_at=NOW(),reason=reason || $1 WHERE id=$2::uuid AND revoked_at IS NULL RETURNING incident_id "incidentId"', ' [Revoked: ' + reason + ']', req.params.overrideId); if (!row[0]) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Active priority override was not found.' } }); return res.json({ success: true, data: { revoked: true, incidentId: row[0].incidentId } }); }
-  catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_REVOKE_FAILED', message: error.message } }); }
+  if (!UUID_PATTERN.test(req.params.overrideId)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Active priority override was not found in your scope.' } });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const actor = await loadPolicyActor(tx, req.user!.id);
+      const notFound = () => Object.assign(new Error('Active priority override was not found in your scope.'), { code: 'NOT_FOUND' });
+      const overrides = await tx.$queryRaw<Array<{ incidentId: string; overrideLevel: PriorityLevel }>>`SELECT incident_id "incidentId",override_level "overrideLevel" FROM priority_overrides WHERE id=${req.params.overrideId}::uuid AND revoked_at IS NULL FOR UPDATE`;
+      if (!overrides[0]) throw notFound();
+      // Out-of-scope overrides answer exactly like missing ones, so IDs cannot be probed.
+      const incident = await tx.incident.findFirst({ where: { AND: [{ id: overrides[0].incidentId }, incidentScope(actor)] } });
+      if (!incident) throw notFound();
+      await tx.$executeRaw`UPDATE priority_overrides SET revoked_at=NOW(),reason=reason || ${` [Revoked: ${reason}]`} WHERE id=${req.params.overrideId}::uuid`;
+      const evaluation = await persistIncidentPriority(tx, incident.id);
+      await logIncidentChange(tx, incident.id, 'PRIORITY_OVERRIDE_REVOKED', actor.id, { overrideId: req.params.overrideId, revokedLevel: overrides[0].overrideLevel, previousLevel: incident.priority, level: evaluation?.level ?? incident.priority, reason, policyVersion: priorityPolicyVersion() });
+      await appendTimeline(tx, { incidentId: incident.id, eventType: 'PRIORITY_RETURNED', actorRole: actor.role, visibility: 'OFFICIAL', metadata: { level: evaluation?.level ?? incident.priority, reason }, correlationId: `priority-returned:${req.params.overrideId}` });
+      return { revoked: true, incidentId: incident.id, priority: evaluation?.level ?? incident.priority, priorityScore: evaluation?.score ?? incident.priorityScore };
+    });
+    return res.json({ success: true, data: result });
+  } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : 500).json({ success: false, error: { code: error.code || 'PRIORITY_REVOKE_FAILED', message: error.message } }); }
 });
 
 router.get('/:id/audit/integrity', authenticateJWT, requirePermission(PERMISSIONS.AUDIT_READ), async (req: AuthenticatedRequest, res: Response) => {
@@ -643,11 +418,19 @@ router.get('/:id/audit/export', authenticateJWT, requirePermission(PERMISSIONS.A
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'AUDIT_EXPORT_FAILED', message: error.message || 'Unable to export audit history.' } }); }
 });
 
+/** What the AI said about a photo, in the few words an official needs. `photo` is "none" when it gave no verdict. */
+const toAnalysis = (analysis: { category: string | null; confidence: Prisma.Decimal | null; status: string; result: Prisma.JsonValue }) => {
+  const result = analysis.result as { category_rationale?: unknown; visual_observations?: unknown } | null;
+  const words = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return { category: analysis.category, confidence: analysis.confidence === null ? null : Number(analysis.confidence), status: analysis.status, photo: photoCheckOf(analysis.result), rationale: words(result?.category_rationale), observations: Array.isArray(result?.visual_observations) ? result.visual_observations.filter((item): item is string => typeof item === 'string') : [] };
+};
+
 router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const held = await rightsOf(req.user!.role);
     const { id } = req.params;
-    const scopedUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!scopedUser) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official access required.' } });
+    const scopedUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, active: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
+    if (!scopedUser?.active) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official access required.' } });
     const incident = await prisma.incident.findFirst({
       where: { id, ...incidentScope(scopedUser) },
       include: {
@@ -656,7 +439,13 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
           orderBy: {
             createdAt: 'desc',
           },
+          include: { aiAnalyses: { orderBy: { createdAt: 'desc' }, take: 1, select: { category: true, confidence: true, status: true, result: true } } },
         },
+        assignee: { select: { id: true, email: true, role: true } },
+        resolutionSubmissions: { orderBy: { submittedAt: 'desc' }, take: 1, select: { notes: true, verificationStatus: true, submittedAt: true, latitude: true, longitude: true, placeCheck: true, siteSafe: true } },
+        workOrder: { select: { status: true, assignedAt: true, startedAt: true, completedAt: true, dueAt: true, heldAt: true, holdReason: true, heldByRole: true, heldSeconds: true } },
+        assignmentHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { reason: true } },
+        slaState: { select: { pausedReason: true, resumeOn: true } },
       },
     });
 
@@ -670,13 +459,28 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
       });
     }
 
-    const reports = await Promise.all(incident.reports.map(async (report) => ({ ...report, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
+    const reports = await Promise.all(incident.reports.map(async ({ aiAnalyses: [analysis], ...report }) => ({ ...withoutReporter(report), analysis: analysis ? toAnalysis(analysis) : null, photoUrl: await createSignedMediaUrl(report.photoUrl).catch(() => null) })));
     const afterPhotoUrls = await Promise.all(incident.afterPhotoUrls.map((path) => path.startsWith('http') ? path : createSignedMediaUrl(path).catch(() => null)));
     const [workflow] = await prisma.$queryRaw<Array<{ triageOwnerId: string | null; triageOwnerEmail: string | null; unassignedReason: string | null; citizenConfirmationDeadline: Date | null }>>`SELECT i.triage_owner_id "triageOwnerId",u.email "triageOwnerEmail",i.unassigned_reason "unassignedReason",i.citizen_confirmation_deadline "citizenConfirmationDeadline" FROM incidents i LEFT JOIN users u ON u.id=i.triage_owner_id WHERE i.id=${incident.id}::uuid`;
-    const timeline = await prisma.$queryRaw<Array<{ sequence: bigint; eventType: string; lifecycleState: string | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>`SELECT sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=${incident.id}::uuid ORDER BY sequence`;
+    const timeline = await prisma.$queryRaw<Array<{ sequence: bigint; eventType: string; lifecycleState: string | null; actorRole: UserRole | null; actorLabel: string | null; metadata: unknown; createdAt: Date }>>`SELECT sequence,event_type "eventType",lifecycle_state "lifecycleState",actor_role "actorRole",actor_label "actorLabel",metadata,created_at "createdAt" FROM incident_timeline_events WHERE incident_id=${incident.id}::uuid ORDER BY sequence`;
+    const department = incident.departmentId ? await prisma.department.findUnique({ where: { id: incident.departmentId }, select: { id: true, name: true } }) : null;
+    // The history names people the way every other list does. Events keep only the id, because citizens' answers are built from them too.
+    const workerIds = [...new Set(timeline.flatMap((event) => { const id = (event.metadata as { workerId?: unknown } | null)?.workerId; return typeof id === 'string' ? [id] : []; }))];
+    const workerNames = new Map((await prisma.user.findMany({ where: { id: { in: workerIds } }, select: { id: true, email: true } })).map((user) => [user.id, user.email]));
+    const usual = scopedUser.role === UserRole.FIELD_WORKER ? null : (await previewRouting(prisma, incident)).department;
+    const { workOrder: order, assignmentHistory: [lastPlan], resolutionSubmissions, slaState, ...facts } = incident;
+    const answer = await answerForStaff(incident.id);
+    const submissions = resolutionSubmissions.map(({ latitude, longitude, ...submission }) => ({ ...submission, metersAway: latitude === null || longitude === null ? null : Math.round(duplicateDistanceMeters(incident, { latitude, longitude })) }));
     return res.json({
       success: true,
-      data: { incident: { ...incident, ...workflow, triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString() })) } },
+      data: { incident: { ...facts, ...workflow, department, answer, resolutionSubmissions: submissions,
+        usualDepartment: usual ? { id: usual.id, name: usual.name } : null,
+        job: order ? { ...order, heldSeconds: heldSecondsUntil(order), note: lastPlan?.reason ?? null } : null,
+        appealUntil: incident.status === IncidentStatus.RESOLVED && incident.resolvedAt ? new Date(incident.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,
+        // Reading an incident and deciding about it are two rights: another officer of the ward may own it.
+        mayPause: held.includes('deadlines.pause') && canTriage(scopedUser, incident),
+        deadlinePause: slaState && incident.deadlinePausedAt ? { reason: slaState.pausedReason, until: slaState.resumeOn } : null,
+        mayDecide: held.includes('problems.decide') && canTriage(scopedUser, incident), triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString(), workerEmail: workerNames.get((event.metadata as { workerId?: string } | null)?.workerId ?? '') ?? null })) } },
     });
   } catch (error: any) {
     console.error('Failed to query incident details:', error);
@@ -690,347 +494,12 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
   }
 });
 
-router.patch('/:id/legacy-status', (_req: Request, res: Response) => res.status(410).json({ success: false, error: { code: 'LEGACY_ENDPOINT_REMOVED', message: 'Use an authorized lifecycle command endpoint.' } }));
-
 /**
  * PATCH /api/v1/incidents/:id/status
  * Updates the status of an incident.
  */
-router.patch('/:id/status', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN, UserRole.FIELD_WORKER
-]), async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/:id/status', authenticateJWT, officialNeeds('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   return res.status(410).json({ success: false, error: { code: 'GENERIC_STATUS_RETIRED', message: 'Use an explicit lifecycle command endpoint.' } });
-});
-
-// Legacy implementation retained only for migration reference; all clients use /status above.
-router.patch('/:id/legacy-status', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER,
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN,
-  UserRole.FIELD_WORKER
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-    const actor = req.user!;
-
-    if (!status || !Object.values(IncidentStatus).includes(status as IncidentStatus)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: `Invalid status value. Must be one of: ${Object.values(IncidentStatus).join(', ')}`,
-        },
-      });
-    }
-
-    const incident = await prisma.incident.findUnique({
-      where: { id },
-    });
-
-    if (!incident) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Incident not found.',
-        },
-      });
-    }
-
-    // Transition validation rules (Rule 18: Incident State Machine)
-    const terminalStates: IncidentStatus[] = ['RESOLVED', 'REJECTED', 'DUPLICATE'];
-    if (terminalStates.includes(incident.status) && status !== incident.status) {
-      if (incident.status === 'RESOLVED' && status === 'REOPENED') {
-        // Reopening is permitted
-      } else {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_STATE_CHANGE',
-            message: 'Cannot update status on a terminal incident state.',
-          },
-        });
-      }
-    }
-
-    if (actor.role === UserRole.FIELD_WORKER) {
-      const allowedWorkerStates: IncidentStatus[] = ['IN_PROGRESS', 'RESOLUTION_SUBMITTED'];
-      if (!allowedWorkerStates.includes(status as IncidentStatus)) {
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Field workers can only transition to IN_PROGRESS or RESOLUTION_SUBMITTED.',
-          },
-        });
-      }
-    }
-
-    const updateData: any = {
-      status: status as IncidentStatus,
-    };
-
-    if (status === 'IN_PROGRESS' && !incident.startedAt) {
-      updateData.startedAt = new Date();
-    } else if (status === 'RESOLVED' && !incident.resolvedAt) {
-      updateData.resolvedAt = new Date();
-      updateData.completedAt = new Date();
-    }
-
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedIncident = await tx.incident.update({
-        where: { id },
-        data: updateData,
-        include: {
-          ward: true,
-          reports: true,
-        },
-      });
-
-      await logIncidentChange(
-        tx,
-        id,
-        'INCIDENT_STATUS_CHANGED',
-        actor.email || actor.id,
-        {
-          previousStatus: incident.status,
-          newStatus: status,
-        }
-      );
-
-      return updatedIncident;
-    }, {
-      timeout: 15000
-    });
-
-    try {
-      broadcastIncident('incident:updated', result);
-    } catch (wsErr) {
-      console.error('Socket broadcast failed on status change:', wsErr);
-    }
-
-    return res.json({
-      success: true,
-      incident: result,
-    });
-  } catch (error: any) {
-    console.error('Failed to update incident status:', error);
-
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while updating status.',
-      },
-    });
-  }
-});
-
-/**
- * POST /api/v1/incidents/:id/assign
- * Assigns an incident to a department and/or a specific field worker.
- */
-router.post('/:id/legacy-assign', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER,
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN
-]), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { departmentId, assignedTo } = req.body;
-    const actor = req.user!;
-
-    // 1. Read incident and check state
-    const incident = await prisma.incident.findUnique({
-      where: { id },
-    });
-
-    if (!incident) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Incident not found.',
-        },
-      });
-    }
-
-    const invalidStates: IncidentStatus[] = ['RESOLVED', 'REJECTED', 'DUPLICATE'];
-    if (invalidStates.includes(incident.status)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_STATE',
-          message: 'Cannot assign an incident that is resolved, rejected, or marked as duplicate.',
-        },
-      });
-    }
-
-    const updateData: any = {
-      assignedBy: actor.id,
-      assignedAt: new Date(),
-      status: IncidentStatus.ASSIGNED,
-    };
-
-    const auditMetadata: any = {};
-
-    // 2. Validate department outside transaction
-    if (departmentId !== undefined) {
-      if (departmentId === null) {
-        updateData.departmentId = null;
-        auditMetadata.departmentId = null;
-      } else {
-        const dept = await prisma.department.findUnique({
-          where: { id: departmentId },
-        });
-        if (!dept) {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: 'DEPARTMENT_NOT_FOUND',
-              message: 'The specified department does not exist.',
-            },
-          });
-        }
-        if (incident.cityId && dept.cityId && dept.cityId !== incident.cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Department is outside the incident city.' } });
-        updateData.departmentId = departmentId;
-        auditMetadata.departmentId = departmentId;
-        auditMetadata.departmentName = dept.name;
-      }
-    }
-
-    // 3. Validate worker outside transaction
-    if (assignedTo !== undefined) {
-      if (assignedTo === null) {
-        updateData.assignedTo = null;
-        updateData.workerRef = null;
-        auditMetadata.assignedTo = null;
-      } else {
-        const worker = await prisma.user.findUnique({
-          where: { id: assignedTo },
-        });
-        if (!worker || worker.role !== UserRole.FIELD_WORKER || !worker.active) {
-          return res.status(400).json({
-            success: false,
-            error: {
-              code: 'FIELD_WORKER_NOT_FOUND',
-              message: 'The assigned user is not a valid field worker.',
-            },
-          });
-        }
-        if (incident.cityId && worker.cityId !== incident.cityId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker is outside the incident city.' } });
-        if (incident.wardId && worker.wardId !== incident.wardId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker is outside the incident ward.' } });
-        if (departmentId && worker.departmentId !== departmentId) return res.status(403).json({ success: false, error: { code: 'OUT_OF_SCOPE', message: 'Worker does not belong to the selected department.' } });
-        updateData.assignedTo = assignedTo;
-        updateData.workerRef = assignedTo;
-        auditMetadata.assignedTo = assignedTo;
-        auditMetadata.workerEmail = worker.email;
-      }
-    }
-
-    // 4. Run database updates in transaction
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedIncident = await tx.incident.update({
-        where: { id },
-        data: updateData,
-        include: {
-          ward: true,
-          reports: true,
-        },
-      });
-
-      await logIncidentChange(
-        tx,
-        id,
-        'INCIDENT_ASSIGNED',
-        actor.email || actor.id,
-        {
-          previousStatus: incident.status,
-          newStatus: IncidentStatus.ASSIGNED,
-          ...auditMetadata,
-        }
-      );
-      await (tx as any).assignmentHistory.create({ data: { incidentId: id, workerId: assignedTo ?? incident.assignedTo, departmentId: departmentId !== undefined ? departmentId : incident.departmentId, action: 'ASSIGNMENT_UPDATED', reason: 'Manual department/worker assignment' } });
-      if (assignedTo) {
-        await (tx as any).workOrder.upsert({ where: { incidentId: id }, update: { workerId: assignedTo, status: 'ASSIGNED', assignedAt: new Date(), startedAt: null, completedAt: null }, create: { incidentId: id, workerId: assignedTo, status: 'ASSIGNED' } });
-      }
-      if (departmentId !== undefined && departmentId !== incident.departmentId) {
-        await recordRoutingDecision(tx, { incidentId: id, category: updatedIncident.category, cityId: updatedIncident.cityId, wardId: updatedIncident.wardId, previousDepartmentId: incident.departmentId });
-      }
-
-      return updatedIncident;
-    }, {
-      timeout: 15000
-    });
-
-    try {
-      broadcastIncident('incident:updated', result);
-    } catch (wsErr) {
-      console.error('Socket broadcast failed on assignment:', wsErr);
-    }
-
-    // Notify field worker and department head of assignment
-    try {
-      const { createNotification, notifyUsers } = require('../utils/notifications');
-      
-      // A. Notify assigned worker
-      if (assignedTo) {
-        createNotification(
-          assignedTo,
-          'Task Assignment',
-          `You have been assigned to Incident #${incident.publicTrackingId} (${incident.category}).`,
-          'INCIDENT_ASSIGNED',
-          id
-        ).catch((err: any) => console.error('Failed to notify assigned worker:', err));
-      }
-
-      // B. Notify department heads
-      if (departmentId) {
-        prisma.user.findMany({
-          where: {
-            role: UserRole.DEPARTMENT_HEAD,
-            departmentId: departmentId,
-            active: true
-          }
-        }).then(heads => {
-          const headIds = heads.map(h => h.id);
-          if (headIds.length > 0) {
-            notifyUsers(
-              headIds,
-              `Incident Assigned to Department`,
-              `Incident #${incident.publicTrackingId} (${incident.category}) has been routed to your department.`,
-              'INCIDENT_ROUTED',
-              id
-            ).catch((err: any) => console.error('Failed to notify department heads:', err));
-          }
-        }).catch((err: any) => console.error('Failed to query department heads for notifications:', err));
-      }
-    } catch (notifErr) {
-      console.error('Notification dispatch failure:', notifErr);
-    }
-
-    return res.json({
-      success: true,
-      incident: result,
-    });
-  } catch (error: any) {
-    console.error('Failed to assign incident:', error);
-
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while assigning incident.',
-      },
-    });
-  }
 });
 
 router.post('/:id/assign', (_req: Request, res: Response) => res.status(410).json({ success: false, error: { code: 'LEGACY_ASSIGNMENT_RETIRED', message: 'Use /route and /assign-worker.' } }));
@@ -1055,26 +524,31 @@ router.post('/:id/start', authenticateJWT, requireRole([
         throw new Error('INCIDENT_NOT_FOUND');
       }
 
-      // Check status: must be ASSIGNED to start work
-      if (incident.status !== IncidentStatus.ASSIGNED) {
-        throw new Error('INVALID_STATUS_TRANSITION');
-      }
+      // A phone that lost the answer sends the same start again.
+      const started = incident.status === IncidentStatus.IN_PROGRESS && incident.assignedTo === actor.id;
+      if (started) return { incident, changed: false };
 
       // Field workers can only start incidents assigned to them
       if (actor.role === UserRole.FIELD_WORKER && incident.assignedTo !== actor.id) {
         throw new Error('UNAUTHORIZED_ASSIGNMENT_OPERATION');
       }
+
+      // Check status: must be ASSIGNED to start work
+      if (incident.status !== IncidentStatus.ASSIGNED) {
+        throw new Error('INVALID_STATUS_TRANSITION');
+      }
       const workOrder = await (tx as any).workOrder.findUnique({ where: { incidentId: id } });
       if (!workOrder || workOrder.status !== 'ASSIGNED' || workOrder.workerId !== incident.assignedTo) throw new Error('STALE_ASSIGNMENT');
+      const startedAt = happenedAt(req.body?.happenedAt, workOrder.assignedAt);
 
       const updatedIncident = await tx.incident.update({
         where: { id },
         data: {
           status: IncidentStatus.IN_PROGRESS,
-          startedAt: new Date(),
+          startedAt,
         },
       });
-      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { status: 'IN_PROGRESS', startedAt: new Date() } });
+      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(workOrder), status: 'IN_PROGRESS', startedAt } });
 
       await logIncidentChange(
         tx,
@@ -1084,11 +558,12 @@ router.post('/:id/start', authenticateJWT, requireRole([
         {
           previousStatus: incident.status,
           newStatus: IncidentStatus.IN_PROGRESS,
+          startedAt,
         }
       );
-      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}` });
+      await emitLifecycle(tx, { incidentId: id, eventType: 'WORK_STARTED', state: IncidentStatus.IN_PROGRESS, actorId: actor.id, actorRole: actor.role, actorLabel: 'Assigned field worker', correlationId: `work-started:${workOrder.id}:${workOrder.assignedAt.getTime()}` });
 
-      return updatedIncident;
+      return { incident: updatedIncident, changed: true };
     }, {
       // Restored Supabase environments can have several-second round trips.
       // The default Prisma interactive timeout is too short for the audited
@@ -1098,14 +573,14 @@ router.post('/:id/start', authenticateJWT, requireRole([
     });
 
     try {
-      broadcastIncident('incident:updated', result);
+      if (result.changed) void broadcastIncident('incident:updated', result.incident);
     } catch (wsErr) {
       console.error('Socket broadcast failed on start work:', wsErr);
     }
 
     return res.json({
       success: true,
-      incident: result,
+      incident: result.incident,
     });
   } catch (error: any) {
     console.error('Failed to start incident repair:', error);
@@ -1220,7 +695,10 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
     }
     const activeOrder = await (prisma as any).workOrder.findUnique({ where: { incidentId: id } });
     if (!activeOrder || activeOrder.status !== 'IN_PROGRESS' || activeOrder.workerId !== incident.assignedTo) return res.status(409).json({ success: false, error: { code: 'STALE_ASSIGNMENT', message: 'No active work order exists for this resolution.' } });
-    if (parsedLat !== null && parsedLng !== null && (Math.abs(parsedLat - incident.latitude) > 0.05 || Math.abs(parsedLng - incident.longitude) > 0.05)) return res.status(400).json({ success: false, error: { code: 'GPS_OUT_OF_TOLERANCE', message: 'Evidence location is too far from the incident.' } });
+    // A wrong pin or a phone without a place must not stop a finished repair. A person checks those.
+    const accuracy = Number(req.body.accuracy);
+    const locationAccuracy = req.body.accuracy !== undefined && req.body.accuracy !== '' && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
+    const place = checkPlace(incident, { latitude: parsedLat, longitude: parsedLng, accuracy: locationAccuracy });
 
     const originalExt = validatedEvidence.original.mimeType === 'image/png' ? 'png' : validatedEvidence.original.mimeType === 'image/webp' ? 'webp' : 'jpg';
     const evidenceStem = crypto.randomBytes(24).toString('hex');
@@ -1260,10 +738,10 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
       });
       const duplicate = await (tx as any).resolutionSubmission.findFirst({ where: { incidentId: id, evidenceSha256: validatedEvidence.sha256 } });
       if (duplicate) throw new Error('DUPLICATE_EVIDENCE');
-      const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng } });
+      const submission = await tx.resolutionSubmission.create({ data: { incidentId: id, workerId: actor.id, evidencePath: uploadedPath, evidenceSha256: validatedEvidence.sha256, notes: resolvedNotes.trim(), captureAt: capturedAt, latitude: parsedLat, longitude: parsedLng, locationAccuracy, distanceMeters: place.meters, placeCheck: place.check, siteSafe: req.body.siteSafe === undefined ? null : String(req.body.siteSafe) === 'true' } });
       await tx.$executeRaw`UPDATE resolution_submissions SET evidence_original_path=${originalPath},evidence_mime_type=${validatedEvidence.mimeType},evidence_width=${validatedEvidence.width ?? null},evidence_height=${validatedEvidence.height ?? null},idempotency_key=${idempotencyKey.trim()} WHERE id=${submission.id}::uuid`;
-      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
-      await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 6 });
+      await (tx as any).workOrder.update({ where: { incidentId: id }, data: { ...holdEnded(activeOrder), status: 'RESOLUTION_SUBMITTED', completedAt: new Date() } });
+      await enqueueJob(tx, { type: 'RESOLUTION_VERIFICATION', payload: { submissionId: submission.id }, idempotencyKey: `resolution-verification:${submission.id}`, maxAttempts: 12 });
 
       await logIncidentChange(
         tx,
@@ -1275,9 +753,11 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
           newStatus: IncidentStatus.AI_VERIFICATION,
           evidencePath: uploadedPath,
           resolvedNotes: resolvedNotes || '',
+          placeCheck: place.check,
+          distanceMeters: place.meters,
         }
       );
-      await emitLifecycle(tx, { incidentId: id, eventType: 'RESOLUTION_SUBMITTED', state: IncidentStatus.AI_VERIFICATION, actorRole: actor.role, actorLabel: 'Assigned field worker', metadata: { submissionId: submission.id }, correlationId: `resolution-submitted:${submission.id}` });
+      await emitLifecycle(tx, { incidentId: id, eventType: 'RESOLUTION_SUBMITTED', state: IncidentStatus.AI_VERIFICATION, actorId: actor.id, actorRole: actor.role, actorLabel: 'Assigned field worker', metadata: { submissionId: submission.id }, correlationId: `resolution-submitted:${submission.id}` });
 
       return { incident: updatedIncident, submissionId: submission.id };
     }, {
@@ -1334,34 +814,10 @@ router.post(['/:id/resolve', '/:id/resolution-submissions'], authenticateJWT, re
   }
 });
 
-/**
- * POST /api/v1/incidents/sla-scan
- * Triggers a manual synchronous scan for SLA breaches.
- */
-router.post('/sla-scan', authenticateJWT, requireRole([
-  UserRole.CITY_ADMIN,
-  UserRole.COMMISSIONER,
-  UserRole.SUPER_ADMIN,
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD
-]), async (req: Request, res: Response) => {
-  try {
-    const { runSlaScan } = require('../jobs/slaEscalation');
-    const stats = await runSlaScan();
-    return res.json({
-      success: true,
-      data: stats
-    });
-  } catch (error: any) {
-    console.error('Failed to trigger manual SLA scan:', error);
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: 'SERVER_ERROR',
-        message: error.message || 'An unexpected error occurred while executing SLA scan.'
-      }
-    });
-  }
+/** Kept for old callers. The clocks are checked every minute anyway. */
+router.post('/sla-scan', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN]), async (_req: Request, res: Response) => {
+  try { return res.json({ success: true, data: await runDeadlines() }); }
+  catch (error) { console.error('Failed to check the deadlines:', error); return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to check the deadlines.' } }); }
 });
 
 export default router;

@@ -1,0 +1,6 @@
+export type Connection = { id: string; provider: string; name: string; url: string | null; status: 'ACTIVE' | 'PAUSED' | 'DISABLED'; lastIn: string | null; lastOut: string | null; waiting: number; failed: number; keyName: string; keyReady: boolean };
+export type Says = 'RECEIVED' | 'IN_PROGRESS' | 'DONE' | 'REJECTED';
+export type Conflict = { id: string; kind: 'SAYS_DONE' | 'SAYS_REJECTED' | 'SAYS_OPEN' | 'OTHER_PROBLEM'; note: string | null; otherTrackingId: string | null; at: string; name: string; externalId: string; incidentId: string | null; trackingId: string | null; status: string | null; category: string | null };
+export type Reference = { id: string; name: string; externalId: string; says: Says | null; seenAt: string; incidentId: string | null; trackingId: string | null; category: string | null; status: string | null };
+export type Out = { id: string; name: string; event: string; trackingId: string | null; problemStatus: string | null; status: 'PENDING' | 'SENDING' | 'RETRYING' | 'DELIVERED' | 'FAILED'; attempts: number; code: number | null; problem: string | null; nextAt: string | null; at: string };
+export type In = { id: string; name: string; externalId: string; trackingId: string | null; says: Says | null; status: 'PROCESSED' | 'REJECTED'; problem: string | null; at: string };

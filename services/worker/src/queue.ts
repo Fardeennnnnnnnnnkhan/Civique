@@ -24,10 +24,14 @@ export function retryDelaySeconds(attempts: number, maximumSeconds = 300): numbe
   return Math.min(maximumSeconds, 2 ** Math.max(0, attempts - 1));
 }
 
+/** A provider that is busy or down needs minutes, not seconds: 20 s, 40 s, 80 s and so on, up to half an hour. */
+export const AI_JOBS = ['REPORT_CLASSIFICATION', 'RESOLUTION_VERIFICATION'];
+export const jobDelaySeconds = (type: string, attempts: number) => (AI_JOBS.includes(type) ? Math.min(1800, 20 * retryDelaySeconds(attempts)) : retryDelaySeconds(attempts));
+
 export function createPool(): Pool {
   return new Pool({
     connectionString: process.env.DATABASE_URL,
-    max: Number(process.env.WORKER_DATABASE_POOL_SIZE || 5),
+    max: Number(process.env.WORKER_DATABASE_POOL_SIZE || 8),
     application_name: 'civique-worker',
   });
 }
@@ -97,7 +101,7 @@ export async function completeJob(pool: Queryable, id: string, workerId: string)
 
 export async function failJob(pool: Queryable, job: Job, error: Error, workerId: string): Promise<void> {
   const terminal = job.attempts >= job.max_attempts;
-  const delay = terminal ? 0 : retryDelaySeconds(job.attempts);
+  const delay = terminal ? 0 : jobDelaySeconds(job.type, job.attempts);
   const result = await pool.query(
     `UPDATE jobs
      SET status=$3, available_at=NOW() + ($4::int * INTERVAL '1 second'),

@@ -1,0 +1,7 @@
+<!-- @dsCard height=300 -->
+<style>body{margin:0;background:var(--background)}.c{position:relative;width:960px;height:300px;overflow:hidden}.c svg{position:absolute;inset:0}.t{position:absolute;left:32px;bottom:30px;width:430px}.t b{display:block;font:900 78px/.95 var(--font-brand,Orbitron,sans-serif);letter-spacing:.02em;color:var(--foreground)}.t span{display:block;margin-top:14px;font:500 14px/20px var(--font-sans,Manrope,sans-serif);color:var(--muted-foreground)}.p{fill:var(--primary)}.a{fill:var(--accent)}.o{fill:var(--highlight)}.m{fill:var(--chart-2)}.w{fill:var(--background)}</style>
+<div class="c"><!-- Blocks: primary 176x300, chart-2 120x188, accent 128x236, highlight 56x92. Arrangement: a skyline of unequal towers standing on the bottom edge and bleeding right.
+Pattern: lit windows, 8px pills at a 24px pitch, because the sign-in drawing marks its towers with dashed window columns. Scales: space-2, space-6, radius-full. -->
+<svg viewBox="0 0 960 300" aria-hidden="true"><path class="m" d="M488 150 608 112V300H488z"/><path class="a" d="M608 106 736 64V300H608z"/><path class="p" d="M736 40 912 0V300H736z"/><path class="m" d="M912 0h48v300h-48z"/><path class="o" d="M552 208h56v92h-56z"/><g id="w"></g></svg>
+<div class="t"><b>Civique</b><span>Report a civic problem and follow it until it is fixed.</span></div></div>
+<script>document.getElementById('w').innerHTML=[768,800,832,864].map((x,i)=>[...Array(9)].map((_,j)=>`<rect class="${(i*3+j*2)%7==0?'o':'w'}" x="${x}" y="${68+j*24}" width="8" height="14" rx="4"/>`).join('')).join('')</script>

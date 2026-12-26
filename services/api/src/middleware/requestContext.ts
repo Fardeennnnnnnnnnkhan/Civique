@@ -8,6 +8,9 @@ export function normalizeRequestId(value: unknown): string {
   return randomUUID();
 }
 
+/** Invitation links carry a secret in the path. It must never reach the log. */
+export const loggedPath = (path: string) => path.replace(/(\/invitations\/)[^/]{32,}/, '$1[redacted]');
+
 export function requestContext(req: Request, res: Response, next: NextFunction): void {
   const startedAt = Date.now();
   const requestId = normalizeRequestId(req.header('x-request-id'));
@@ -22,7 +25,7 @@ export function requestContext(req: Request, res: Response, next: NextFunction):
       operation: 'request',
       requestId,
       method: req.method,
-      path: req.path,
+      path: loggedPath(req.path),
       status: res.statusCode,
       durationMs: Date.now() - startedAt,
     }));

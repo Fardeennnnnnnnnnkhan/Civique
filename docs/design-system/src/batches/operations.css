@@ -1,0 +1,14 @@
+/* Layouts for design batch 2. Tokens only. */
+.cq-stateline{font-size:17px;line-height:25px;font-weight:600;max-width:62ch;margin-top:-8px}
+.cq-taskicon{width:40px;height:40px;flex:none}
+.cq-points{display:grid;gap:10px}.cq-points li{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 28px;gap:12px;align-items:center}.cq-points span span{display:block}.cq-points i{height:10px;border-radius:0 4px 4px 0;background:var(--chart-1)}.cq-points b{text-align:right;font-variant-numeric:tabular-nums}
+.cq-minimap{height:200px;border-radius:var(--radius-md);border:1px solid var(--border)}.cq-key{display:inline-flex;gap:8px;align-items:center}.cq-key i{width:10px;height:10px;border-radius:50%}
+.cq-checkrow{display:flex;gap:10px;align-items:flex-start}.cq-checkrow>svg{margin-top:2px;color:var(--cf-success)}.cq-checkrow[data-state=ask]>svg{color:var(--cf-warning)}.cq-checkrow[data-state=bad]>svg{color:var(--cf-danger)}.cq-checkrow span span{display:block}
+.cq-compare{position:relative;touch-action:pan-y}.cq-compare .cq-over{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--at)) 0 0)}.cq-compare>i{position:absolute;top:0;bottom:0;left:var(--at);width:3px;margin-left:-1.5px;background:var(--background);box-shadow:0 0 0 1px var(--foreground);pointer-events:none}.cq-compare>i::after{content:"";position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px;border-radius:50%;background:var(--background);border:2px solid var(--foreground)}
+.cq-compare input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}.cq-compare:has(input:focus-visible){outline:2px solid var(--ring);outline-offset:2px}
+.cq-tag{position:absolute;top:10px;left:10px;background:var(--background);border:1px solid var(--border);border-radius:var(--radius-full);padding:2px 10px;font-size:13px;font-weight:700;pointer-events:none}.cq-tag[data-end]{left:auto;right:10px}
+.cq-review figure{display:grid;gap:6px;align-content:start}
+.cq-shots{grid-template-columns:repeat(2,minmax(0,1fr))!important}.cq-shoot{width:100%;align-content:center;justify-items:center;padding:12px;text-align:center;min-height:120px}.cq-shoot:hover{background:var(--accent)}
+.cq-stickyin{max-width:648px;margin:0 auto}.cq-answer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@container cq (max-width:719px){.cq-answer{grid-template-columns:minmax(0,1fr)}.cq-taskicon{display:none}.cq-minimap{height:170px}}
+.cq-shots .cq-link{min-height:44px;font-size:14px}

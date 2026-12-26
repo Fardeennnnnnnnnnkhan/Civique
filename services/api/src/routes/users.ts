@@ -3,36 +3,13 @@ import { prisma } from '../db';
 import { UserRole } from '@prisma/client';
 import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
 import { PERMISSIONS, permissionCatalog } from '../services/rbac';
-import { Prisma } from '@prisma/client';
 import { userScope } from '../utils/scope';
 import { z } from 'zod';
-import { AuthTokenPurpose, issueAuthActionToken, revokeOpenAuthActionTokens } from '../services/authTokens';
-import { enqueueOutbox } from '../jobs/queue';
-import { recordSecurityEvent } from '../services/securityEvents';
+import { ACCESS, STAFF_ROLES, changeRole, createPerson, newTemporaryPassword, listPeople, onePerson, peopleStatus, resetTwoStep, setAccess, signOutEverywhere } from '../services/people';
+import { readRoleRights, saveRoleRights } from '../services/roleRights';
+import { loadPolicyActor } from '../services/policies';
 
 const router = Router();
-
-const officialRoles = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
-const userManagerRoles = [UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
-const roleRank: Record<UserRole, number> = {
-  CITIZEN: 0,
-  FIELD_WORKER: 1,
-  WARD_OFFICER: 2,
-  DEPARTMENT_HEAD: 3,
-  ZONAL_OFFICER: 4,
-  COMMISSIONER: 5,
-  CITY_ADMIN: 6,
-  SUPER_ADMIN: 7,
-};
-
-const invitationSchema = z.object({
-  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
-  role: z.nativeEnum(UserRole).refine((role) => role !== UserRole.CITIZEN && role !== UserRole.SUPER_ADMIN),
-  cityId: z.string().uuid(),
-  zoneId: z.string().uuid().optional(),
-  wardId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
-});
 
 router.get('/permissions/catalog', authenticateJWT, requirePermission(PERMISSIONS.ROLES_READ), async (_req: AuthenticatedRequest, res: Response) => res.json({ success: true, data: { permissions: permissionCatalog() } }));
 
@@ -107,6 +84,8 @@ router.post('/:id([0-9a-fA-F-]{36})/delegations', authenticateJWT, requirePermis
 });
 
 router.get('/:id([0-9a-fA-F-]{36})/employment', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), async (req: AuthenticatedRequest, res: Response) => {
+  const actor = await loadPolicyActor(prisma, req.user!.id);
+  if (!await prisma.user.count({ where: { AND: [{ id: req.params.id }, userScope(actor)] } })) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This person is not in your area.' } });
   const profile = await prisma.$queryRaw<Array<Record<string, unknown>>>`SELECT id,user_id "userId",employee_number "employeeNumber",designation,skills,shift,availability,supervisor_id "supervisorId",emergency_phone "emergencyPhone" FROM employment_profiles WHERE user_id=${req.params.id}::uuid`;
   return res.json({ success: true, data: { profile: profile[0] ?? null } });
 });
@@ -114,317 +93,50 @@ router.get('/:id([0-9a-fA-F-]{36})/employment', authenticateJWT, requirePermissi
 router.put('/:id([0-9a-fA-F-]{36})/employment', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), async (req: AuthenticatedRequest, res: Response) => {
   const parsed = z.object({ employeeNumber: z.string().trim().max(60).optional(), designation: z.string().trim().max(120).optional(), skills: z.array(z.string().trim().max(60)).max(30).optional(), shift: z.string().trim().max(80).optional(), availability: z.enum(['AVAILABLE', 'ON_LEAVE', 'OFF_DUTY', 'SUSPENDED']).optional(), supervisorId: z.string().uuid().nullable().optional(), emergencyPhone: z.string().trim().max(30).optional() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Employee profile fields are invalid.' } });
+  // A work profile belongs to someone in the reader's own area.
+  const actor = await loadPolicyActor(prisma, req.user!.id);
+  if (!await prisma.user.count({ where: { AND: [{ id: req.params.id }, userScope(actor)] } })) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This person is not in your area.' } });
   const p = parsed.data;
   const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`INSERT INTO employment_profiles (user_id,employee_number,designation,skills,shift,availability,supervisor_id,emergency_phone) VALUES (${req.params.id}::uuid,${p.employeeNumber ?? null},${p.designation ?? null},${p.skills ?? []},${p.shift ?? null},${p.availability ?? 'AVAILABLE'},${p.supervisorId ?? null}::uuid,${p.emergencyPhone ?? null}) ON CONFLICT (user_id) DO UPDATE SET employee_number=EXCLUDED.employee_number,designation=EXCLUDED.designation,skills=EXCLUDED.skills,shift=EXCLUDED.shift,availability=EXCLUDED.availability,supervisor_id=EXCLUDED.supervisor_id,emergency_phone=EXCLUDED.emergency_phone,updated_at=NOW() RETURNING id,user_id "userId",employee_number "employeeNumber",designation,skills,shift,availability,supervisor_id "supervisorId",emergency_phone "emergencyPhone"`;
   return res.json({ success: true, data: { profile: rows[0] } });
 });
 
-async function validateInvitationScope(actor: { role: UserRole; cityId: string | null }, input: z.infer<typeof invitationSchema>) {
-  if (actor.role !== UserRole.SUPER_ADMIN && actor.cityId !== input.cityId) return 'Invitations must remain within your city scope.';
-  if (roleRank[input.role] >= roleRank[actor.role]) return 'You cannot invite a user at or above your role.';
-  const wardScopedRoles: UserRole[] = [UserRole.FIELD_WORKER, UserRole.WARD_OFFICER];
-  const departmentScopedRoles: UserRole[] = [UserRole.FIELD_WORKER, UserRole.DEPARTMENT_HEAD];
-  if (wardScopedRoles.includes(input.role) && !input.wardId) return 'A ward is required for this role.';
-  if (input.role === UserRole.ZONAL_OFFICER && !input.zoneId) return 'A zone is required for this role.';
-  if (departmentScopedRoles.includes(input.role) && !input.departmentId) return 'A department is required for this role.';
-
-  const [city, zone, ward, department] = await Promise.all([
-    prisma.city.findUnique({ where: { id: input.cityId }, select: { id: true, active: true } }),
-    input.zoneId ? prisma.zone.findUnique({ where: { id: input.zoneId }, select: { cityId: true } }) : null,
-    input.wardId ? prisma.ward.findUnique({ where: { id: input.wardId }, select: { zone: { select: { cityId: true } } } }) : null,
-    input.departmentId ? prisma.department.findUnique({ where: { id: input.departmentId }, select: { cityId: true } }) : null,
-  ]);
-  if (!city?.active) return 'The selected city is unavailable.';
-  if (zone && zone.cityId !== input.cityId) return 'The selected zone is outside the city.';
-  if (ward && ward.zone.cityId !== input.cityId) return 'The selected ward is outside the city.';
-  if (department && department.cityId !== input.cityId) return 'The selected department is outside the city.';
-  if (input.zoneId && !zone) return 'The selected zone does not exist.';
-  if (input.wardId && !ward) return 'The selected ward does not exist.';
-  if (input.departmentId && !department) return 'The selected department does not exist.';
-  return null;
-}
-
-router.post('/invitations', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_INVITE), async (req: AuthenticatedRequest, res: Response) => {
-  const parsed = invitationSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invitation details are invalid.', details: parsed.error.flatten().fieldErrors } });
-  const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true } });
-  if (!actor) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'User-management permission required.' } });
-  const scopeError = await validateInvitationScope(actor, parsed.data);
-  if (scopeError) return res.status(403).json({ success: false, error: { code: 'SCOPE_DENIED', message: scopeError } });
-
-  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, passwordHash: true } });
-  if (existing?.passwordHash) return res.status(409).json({ success: false, error: { code: 'USER_EXISTS', message: 'An activated account already uses this email.' } });
-
-  const result = await prisma.$transaction(async (tx) => {
-    const user = existing
-      ? await tx.user.update({ where: { id: existing.id }, data: { ...parsed.data, active: false } })
-      : await tx.user.create({ data: { ...parsed.data, active: false } });
-    // Official onboarding links are deliberately short-lived and single-use.
-    const issued = await issueAuthActionToken(tx, { userId: user.id, purpose: AuthTokenPurpose.INVITATION, expiresInMs: 60 * 1000, createdById: actor.id });
-    await enqueueOutbox(tx, {
-      topic: 'auth.invitation.requested',
-      payload: { userId: user.id, email: user.email, token: issued.token, expiresInMinutes: 1 },
-      idempotencyKey: `invitation:${issued.record.id}`,
-    });
-    return { user, token: issued.token };
-  });
-
-  return res.status(201).json({ success: true, data: { invitation: { userId: result.user.id, email: result.user.email, role: result.user.role, expiresInMinutes: 1, deliveryStatus: 'QUEUED', ...(process.env.NODE_ENV !== 'production' ? { developmentToken: result.token } : {}) } } });
-});
-
-/** GET /api/v1/users/:id — scoped employee detail without secrets or tokens. */
-router.get('/:id([0-9a-fA-F-]{36})', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), async (req: AuthenticatedRequest, res: Response) => {
+/** Loads who is asking, checks the input and answers. Errors that people can act on keep their code. */
+const handle = <S extends z.ZodTypeAny>(schema: S, work: (actor: Awaited<ReturnType<typeof loadPolicyActor>>, input: z.output<S>, id: string) => Promise<unknown>, status = 200) => async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = schema.safeParse(req.method === 'GET' ? req.query : req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Some of these details are not valid.', details: parsed.error.flatten().fieldErrors } });
   try {
-    const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!actor) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-    const target = await prisma.user.findFirst({
-      where: { id: req.params.id, ...userScope(actor) },
-      select: {
-        id: true,
-        email: true,
-        phoneNumber: true,
-        role: true,
-        active: true,
-        cityId: true,
-        zoneId: true,
-        wardId: true,
-        departmentId: true,
-        mfaEnabled: true,
-        notificationInApp: true,
-        notificationEmail: true,
-        notificationSms: true,
-        createdAt: true,
-        updatedAt: true,
-        city: { select: { id: true, name: true } },
-        zone: { select: { id: true, name: true } },
-        ward: { select: { id: true, name: true } },
-      },
-    });
-    if (!target) return res.status(404).json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found in your assigned scope.' } });
-
-    const [
-      activeIncidentCount,
-      resolvedIncidentCount,
-      workOrderCount,
-      completedWorkOrderCount,
-      sessionCount,
-      securityEventCount,
-      recentSecurityEvents,
-      department,
-      assignedIncidents,
-      workOrders,
-      resolutionSubmissions,
-      assignmentHistory,
-      slaBreachedCount,
-    ] = await Promise.all([
-      prisma.incident.count({ where: { assignedTo: target.id, status: { notIn: ['RESOLVED', 'REJECTED'] } } }),
-      prisma.incident.count({ where: { OR: [{ assignedTo: target.id }, { workerRef: target.id }], status: 'RESOLVED' } }),
-      prisma.workOrder.count({ where: { workerId: target.id } }),
-      prisma.workOrder.count({ where: { workerId: target.id, status: 'COMPLETED' } }),
-      prisma.userSession.count({ where: { userId: target.id } }),
-      prisma.securityEvent.count({ where: { userId: target.id } }),
-      prisma.securityEvent.findMany({
-        where: { userId: target.id },
-        orderBy: { createdAt: 'desc' },
-        take: 15,
-        select: { id: true, type: true, success: true, ipAddress: true, userAgent: true, metadata: true, createdAt: true },
-      }),
-      target.departmentId
-        ? prisma.department.findUnique({
-            where: { id: target.departmentId },
-            select: { id: true, name: true, handledCategories: true, defaultSlaHours: true, warningThresholdHours: true },
-          })
-        : null,
-      prisma.incident.findMany({
-        where: { assignedTo: target.id },
-        orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-        take: 20,
-        select: {
-          id: true,
-          publicTrackingId: true,
-          category: true,
-          status: true,
-          priority: true,
-          priorityScore: true,
-          slaDeadline: true,
-          slaBreached: true,
-          assignedAt: true,
-          startedAt: true,
-          completedAt: true,
-          createdAt: true,
-          resolvedAt: true,
-          resolvedNotes: true,
-          ward: { select: { id: true, name: true } },
-          reports: {
-            take: 1,
-            select: { id: true, title: true, landmark: true, photoUrl: true, severity: true },
-          },
-        },
-      }),
-      prisma.workOrder.findMany({
-        where: { workerId: target.id },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-        select: {
-          id: true,
-          incidentId: true,
-          status: true,
-          assignedAt: true,
-          startedAt: true,
-          completedAt: true,
-          createdAt: true,
-          incident: {
-            select: {
-              id: true,
-              publicTrackingId: true,
-              category: true,
-              status: true,
-              priority: true,
-              slaBreached: true,
-            },
-          },
-        },
-      }),
-      prisma.resolutionSubmission.findMany({
-        where: { workerId: target.id },
-        orderBy: { submittedAt: 'desc' },
-        take: 20,
-        select: {
-          id: true,
-          incidentId: true,
-          evidencePath: true,
-          evidenceOriginalPath: true,
-          notes: true,
-          submittedAt: true,
-          verificationStatus: true,
-          verificationResult: true,
-          verifiedAt: true,
-          incident: {
-            select: {
-              id: true,
-              publicTrackingId: true,
-              category: true,
-              status: true,
-            },
-          },
-        },
-      }),
-      prisma.assignmentHistory.findMany({
-        where: { workerId: target.id },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-        select: {
-          id: true,
-          incidentId: true,
-          action: true,
-          reason: true,
-          createdAt: true,
-          incident: {
-            select: {
-              id: true,
-              publicTrackingId: true,
-              category: true,
-              status: true,
-            },
-          },
-        },
-      }),
-      prisma.incident.count({
-        where: {
-          OR: [{ assignedTo: target.id }, { workerRef: target.id }],
-          slaBreached: true,
-        },
-      }),
-    ]);
-
-    const totalHandled = activeIncidentCount + resolvedIncidentCount;
-    const slaComplianceRate = totalHandled > 0
-      ? Math.max(0, Math.round(((totalHandled - slaBreachedCount) / totalHandled) * 100))
-      : 100;
-
-    return res.json({
-      success: true,
-      data: {
-        employee: {
-          ...target,
-          department,
-          activeIncidentCount,
-          resolvedIncidentCount,
-          workOrderCount,
-          completedWorkOrderCount,
-          sessionCount,
-          securityEventCount,
-          recentSecurityEvents,
-          assignedIncidents,
-          workOrders,
-          resolutionSubmissions,
-          assignmentHistory,
-          performance: {
-            slaComplianceRate,
-            slaBreachedCount,
-            totalWorkOrders: workOrderCount,
-            completedWorkOrders: completedWorkOrderCount,
-            totalAssigned: totalHandled,
-          },
-        },
-      },
-    });
+    const data = await work(await loadPolicyActor(prisma, req.user!.id), parsed.data, req.params.id ?? req.params.role);
+    if (!data) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This person is not in your area.' } });
+    return res.status(status).json({ success: true, data });
   } catch (error) {
-    console.error('Failed to load scoped employee detail:', error);
-    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load employee details.' } });
+    const { code, message, extra } = error as { code?: string; message: string; extra?: object };
+    // Two invitations for one address at the same moment: the second one loses.
+    if (code === 'USER_EXISTS' || code === 'P2002') return res.status(409).json({ success: false, error: { code: 'USER_EXISTS', message: 'This person already has an account.' } });
+    if (peopleStatus(code) !== 500) return res.status(peopleStatus(code)).json({ success: false, error: { code, message, ...extra } });
+    console.error('People request failed:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'This did not work. Please try again.' } });
   }
-});
+};
+const nothing = z.object({}).passthrough();
+const reason = z.string().trim().min(5).max(500), nextUserId = z.string().uuid().nullish().transform((value) => value ?? null);
+const place = { role: z.nativeEnum(UserRole), zoneId: z.string().uuid().nullish(), wardId: z.string().uuid().nullish(), departmentId: z.string().uuid().nullish() };
+const newPersonSchema = z.object({ ...place, email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()), name: z.string().trim().min(1).max(120).nullish().transform((value) => value ?? null), cityId: z.string().uuid() });
+/** GET /api/v1/users/directory — everyone who works on problems in the reader's area. */
+router.get('/directory', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), handle(z.object({ search: z.string().trim().max(100).default(''), role: z.nativeEnum(UserRole).or(z.literal('')).optional(), access: z.enum(ACCESS).or(z.literal('')).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) }), (actor, { role, access, ...rest }) => listPeople(actor, { ...rest, role: role || null, access: access || null })));
+router.post('/', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_INVITE), handle(newPersonSchema, (actor, input) => createPerson(actor, input), 201));
 
-router.patch('/:id/status', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), async (req: AuthenticatedRequest, res: Response) => {
-  const parsed = z.object({ active: z.boolean(), reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Active state and a reason are required.' } });
-  if (req.params.id === req.user!.id) return res.status(409).json({ success: false, error: { code: 'SELF_STATUS_CHANGE', message: 'You cannot change your own account status.' } });
+/** What each role may do. Everyone who works here may read it; only the super admin changes it. */
+router.get('/role-rights', authenticateJWT, requireRole([...STAFF_ROLES, UserRole.SUPER_ADMIN]), handle(nothing, () => readRoleRights()));
+router.put('/role-rights/:role', authenticateJWT, requireRole([UserRole.SUPER_ADMIN]), handle(z.object({ changes: z.record(z.boolean()), reason }), (actor, input, role) => saveRoleRights(actor, role, input.changes, input.reason)));
 
-  const [actor, target] = await Promise.all([
-    prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } }),
-    prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true, active: true } }),
-  ]);
-  if (!actor || !target) return res.status(404).json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found.' } });
-  if (roleRank[target.role] >= roleRank[actor.role]) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You cannot manage a user at or above your role.' } });
-  const scopedTarget = await prisma.user.findFirst({ where: { id: target.id, ...userScope(actor) }, select: { id: true } });
-  if (!scopedTarget) return res.status(403).json({ success: false, error: { code: 'SCOPE_DENIED', message: 'The user is outside your assigned scope.' } });
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.update({ where: { id: target.id }, data: { active: parsed.data.active }, select: { id: true, email: true, role: true, active: true } });
-    if (!parsed.data.active) {
-      await tx.userSession.updateMany({ where: { userId: target.id, revokedAt: null }, data: { revokedAt: new Date() } });
-      await revokeOpenAuthActionTokens(tx, target.id);
-    }
-    await enqueueOutbox(tx, { topic: parsed.data.active ? 'user.activated' : 'user.suspended', payload: { userId: target.id, actorId: actor.id, reason: parsed.data.reason }, idempotencyKey: `user-status:${target.id}:${Date.now()}` });
-    return user;
-  });
-  if (!parsed.data.active) {
-    void recordSecurityEvent(prisma, { type: 'ACCOUNT_SUSPENDED', userId: target.id, success: true, req, metadata: { actorId: actor.id, reason: parsed.data.reason } }).catch(() => undefined);
-  }
-  return res.json({ success: true, data: { user: updated } });
-});
-
-/** GET /api/v1/users/directory — scoped, paginated people directory. */
-router.get('/directory', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const actor = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
-    if (!actor) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official permissions required.' } });
-    const where: Prisma.UserWhereInput = { ...userScope(actor) };
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const role = typeof req.query.role === 'string' ? req.query.role : '';
-    if (search) where.OR = [{ email: { contains: search, mode: 'insensitive' } }, { phoneNumber: { contains: search, mode: 'insensitive' } }];
-    if (role && Object.values(UserRole).includes(role as UserRole)) where.role = role as UserRole;
-    else if (role) return res.status(400).json({ success: false, error: { code: 'INVALID_FILTER', message: 'Invalid role filter.' } });
-    const requestedLimit = Number(req.query.limit); const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100) : 25;
-    const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined;
-    const users = await prisma.user.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), select: { id: true, email: true, phoneNumber: true, role: true, active: true, cityId: true, zoneId: true, wardId: true, departmentId: true, createdAt: true, _count: { select: { assignedIncidents: true } } } });
-    const hasMore = users.length > limit; const page = users.slice(0, limit);
-    return res.json({ success: true, data: { users: page.map(({ _count, ...user }) => ({ ...user, activeIncidentCount: _count.assignedIncidents })), pagination: { limit, hasMore, nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null } } });
-  } catch (error) {
-    console.error('Failed to query scoped user directory:', error);
-    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to load the people directory.' } });
-  }
-});
+const ID = '/:id([0-9a-fA-F-]{36})';
+router.get(ID, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), handle(nothing, (actor, _input, id) => onePerson(actor, id)));
+router.post(`${ID}/temporary-password`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(nothing, (actor, _input, id) => newTemporaryPassword(actor, id), 201));
+router.patch(`${ID}/status`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(z.object({ active: z.boolean(), reason, nextUserId }), (actor, input, id) => setAccess(actor, id, input.active, input.reason, input.nextUserId)));
+router.post(`${ID}/role`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(z.object({ ...place, reason, nextUserId }), (actor, { reason: why, nextUserId: next, ...rest }, id) => changeRole(actor, id, rest, why, next)));
+router.post(`${ID}/sign-out`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(nothing, (actor, _input, id) => signOutEverywhere(actor, id)));
+router.post(`${ID}/reset-two-step`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(z.object({ reason }), (actor, input, id) => resetTwoStep(actor, id, input.reason)));
 
 /**
  * GET /api/v1/users/workers
@@ -464,6 +176,7 @@ router.get('/workers', authenticateJWT, requireRole([
       select: {
         id: true,
         email: true,
+        displayName: true,
         phoneNumber: true,
         role: true,
         wardId: true,
@@ -474,13 +187,14 @@ router.get('/workers', authenticateJWT, requireRole([
           },
         },
         departmentId: true,
+        _count: { select: { workOrders: { where: { status: { in: ['ASSIGNED', 'IN_PROGRESS'] } } } } },
       },
       orderBy: { email: 'asc' },
     });
 
     return res.json({
       success: true,
-      data: { workers },
+      data: { workers: workers.map(({ _count, ...worker }) => ({ ...worker, openJobs: _count.workOrders })) },
     });
   } catch (error: any) {
     console.error('Failed to query field workers:', error);

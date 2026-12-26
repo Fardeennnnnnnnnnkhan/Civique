@@ -1,3 +1,5 @@
+> Replaced by the rebuild on 2026-12-25. See ADR-032 and `services/api/src/services/community.ts`. The rest of this page describes the first version.
+
 # M22 Civique Socio Publishing Runbook
 
 Apply `services/api/prisma/migrations/0030_socio_publishing/migration.sql` only to an approved disposable/restored database.

@@ -3,7 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { hashToken } from '../utils/sessions';
 
 type Db = PrismaClient | Prisma.TransactionClient;
-export const AuthTokenPurpose = { INVITATION: 'INVITATION', PASSWORD_RESET: 'PASSWORD_RESET' } as const;
+export const AuthTokenPurpose = { INVITATION: 'INVITATION', PASSWORD_RESET: 'PASSWORD_RESET', EMAIL_VERIFICATION: 'EMAIL_VERIFICATION' } as const;
 export type AuthTokenPurposeValue = typeof AuthTokenPurpose[keyof typeof AuthTokenPurpose];
 type AuthActionTokenRecord = { id: string; userId: string; purpose: AuthTokenPurposeValue; expiresAt: Date; createdAt: Date; usedAt: Date | null; revokedAt: Date | null };
 
@@ -37,8 +37,7 @@ export async function consumeAuthActionTokenWithDb<T>(
     FROM "auth_action_tokens" WHERE "token_hash" = ${hashToken(token)} LIMIT 1
   `;
   const candidate = candidates[0];
-  const invitationExpired = Boolean(candidate && purpose === AuthTokenPurpose.INVITATION && candidate.createdAt.getTime() + 60 * 1000 <= Date.now());
-  if (!candidate || candidate.purpose !== purpose || candidate.usedAt || candidate.revokedAt || candidate.expiresAt <= new Date() || invitationExpired) return null;
+  if (!candidate || candidate.purpose !== purpose || candidate.usedAt || candidate.revokedAt || candidate.expiresAt <= new Date()) return null;
 
   try {
     return await db.$transaction(async (tx) => {
@@ -57,4 +56,17 @@ export async function consumeAuthActionTokenWithDb<T>(
 
 export async function revokeOpenAuthActionTokens(db: Db, userId: string) {
   return db.$executeRaw`UPDATE "auth_action_tokens" SET "revoked_at" = NOW() WHERE "user_id" = ${userId}::uuid AND "used_at" IS NULL AND "revoked_at" IS NULL`;
+}
+
+export type LinkState = 'VALID' | 'EXPIRED' | 'USED' | 'UNKNOWN';
+
+/** Says whether a link still works without using it up. A replaced link reads as expired. */
+export async function inspectAuthActionToken(db: PrismaClient, token: string, purpose: AuthTokenPurposeValue) {
+  const record = await db.authActionToken.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { user: { include: { city: true, zone: true, ward: true } }, createdBy: { select: { role: true, city: { select: { name: true } } } } },
+  });
+  if (!record || record.purpose !== purpose) return { state: 'UNKNOWN' as LinkState, record: null };
+  const state: LinkState = record.usedAt ? 'USED' : record.revokedAt || record.expiresAt <= new Date() ? 'EXPIRED' : 'VALID';
+  return { state, record };
 }

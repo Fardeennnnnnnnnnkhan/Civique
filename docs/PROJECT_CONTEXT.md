@@ -4,8 +4,10 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## Current Project Status
 
-- **Phase:** P0 — Correct and Accept the Existing Foundation.
-- **Current module:** M25 — Multi-City Control Plane.
+- **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
+- **Latest change (2026-12-26):** user roles and access (temporary passwords, forced first change, switchable role rights). Migration `20270106090000_temporary_passwords_and_role_rights`. API: `POST /users`, `POST /users/:id/temporary-password`, `POST /auth/password/first`, `GET|PUT /users/role-rights`; `/users/invitations` removed.
+- **Current module:** Module 18 — Several cities. Modules 3 to 18 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved. The extra parts are civic health, assets, predictions, community, integrations and several cities.
+- **Scope now:** the report-to-resolution loop. Civic health, assets, predictions, community, integrations and several cities are off until the city admin switches them on. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
 - **Current status authority:** `docs/ACCEPTANCE_MATRIX.md`.
 - **Current implementation truth:** M0 is `VERIFIED`; substantial M1–M13 and UX implementation exists, but each feature module remains `PARTIAL` under the production Definition of Done.
@@ -56,7 +58,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Realtime sockets allow only validated, backend-authorized rooms; public clients reconcile event IDs and sequence gaps from the durable `/incidents/public/events` cursor API after reconnects.
 - API readiness treats database, schema, queue, and required storage failures as blocking; worker and AI outages are degraded so durable Report intake remains available.
 - Worker jobs use owner-bound leases, heartbeat renewal, bounded exponential retry, dead-letter state, and graceful drain.
-- Official accounts can enroll encrypted TOTP secrets; login uses a five-minute signed MFA challenge before issuing normal sessions.
+- Officials must set up two-step sign-in (encrypted TOTP secret, eight hashed recovery codes) before any protected route answers; login uses a five-minute signed challenge. Sessions are HttpOnly cookies only. See ADR-016.
 - Browser-cookie refresh/logout operations use a double-submit CSRF token; bearer-token API calls remain compatible.
 - Security events are append-only application records with request, user-agent, and bounded IP context; secrets and tokens are never stored in event metadata.
 
@@ -80,6 +82,21 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## API Decisions
 
+- Every report the API gives to officials or field workers goes through `withoutReporter` (`services/api/src/utils/reporterPrivacy.ts`). `mayDecide` on `GET /incidents/:id` says if this official may act; the commands check it again.
+- A hold and the finish-by day live on `work_orders` (migration `20261225090000_job_plan_and_hold`, `services/fieldJob.ts`). Steps that citizens must not see use `visibility: 'OFFICIAL'` in `emitLifecycle`. See ADR-022.
+- Deadlines: `services/deadlines.ts` is the only place that sets `incidents.sla_deadline` (`setClock`, `pauseClock`, `resumeClock`). `services/clockwork.ts` runs every minute in the API: deadlines, expired priorities, morning summaries.
+- Notices: `packages/notices` defines events, audiences, choices and words. `emitLifecycle` takes `actorId` (is not told) and `recipients` (instead of the usual people). See ADR-025.
+- Answers about a repair go through `services/citizenAnswer.ts` for accounts and guests alike; `services/repairCheck.ts` gathers what an official needs. The AI worker only moves an incident to `CITIZEN_CONFIRMATION`, never back. See ADR-024.
+- Field work: `apps/web/lib/worker/outbox.ts` keeps and sends every step, `lib/worker/jobs.ts` shows the job as if waiting steps had arrived, and `GET /work-orders/open` answers with everything a job needs offline. `checkPlace` in `services/fieldJob.ts` holds the 150 m rule; `lib/worker/place.ts` repeats the number for the warning. See ADR-023.
+- The record page: `lib/incident-record.ts` decides the state and next action, `components/civique/incident-sheets.tsx` holds one panel per decision.
+- Review tasks are worked out from the current state of incidents by `services/api/src/services/reviews.ts`. Nothing writes to the `review_tasks` table (ADR-021).
+- The official queue (`/incidents/admin-queue`, `/admin-queue/export`, `/overview`) is page based and shares one filter, `queueFilter` in `officialQueue.ts`. Add a filter there, never in one endpoint only.
+- `incidentScope(user)` denies by default. Live rooms follow it too (`canJoinRoom` in `utils/socket.ts`).
+- Duplicates are joined through `/reviews/duplicates/...`. The older `/reports/duplicate-*` routes are gone.
+- What a citizen may know about a report comes only from `services/api/src/services/citizenReport.ts`, for guests and accounts alike. Do not return incident rows to citizens.
+- A deleted citizen account keeps an empty `users` row, because decisions and the audit chain refer to its id.
+
+- The generic incident transition accepts only `AI_REVIEW`, `OPEN`, `REJECTED` and `ESCALATED`. Every other step has its own command (ADR-015).
 - Base path remains `/api/v1`.
 - Public, owner, worker, official, administrator, and forensic DTOs are explicit and allow-listed.
 - Retryable commands use idempotency keys; conflicting administration uses entity versions or ETags.
@@ -88,13 +105,25 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## Frontend Decisions
 
+- The Module 0 design system (`docs/design-system/`, ADR-014) is the source for every new screen. It is derived from the sign-in and sign-up pages, whose UI is locked and must not change.
+- Rebuild and check it with `node docs/design-system/build.mjs <folder>` and `node docs/design-system/check.mjs <folder>`.
+- `apps/web/components/ui` holds the components, `components/ui/ui.css` their styles and `app/globals.css` the only tokens. `/design-system` shows them live; nothing links to it.
+- `app/components/Shell.tsx` is the frame for every role. The menu lives in `lib/navigation.ts`; switched-off features have no link but their pages still open by address.
+- Text lives in `messages/en.json` and `messages/hi.json`; the `civique_locale` cookie holds the choice. Only rebuilt pages are translated. Names shown for people are the part of the email before `@`, because users have no name field.
+- ESLint blocks fixed colours and raw buttons in rebuilt pages. Remove a page from the ignore list in `apps/web/eslint.config.mjs` when it is rebuilt.
+- `lib/incidents.ts` is the shared source for queue data, deadlines and category names. The queue loads at most 500 incidents and says so when there are more.
+- Design batches live in `docs/design-system/src/batches/` and use the Module 0 components. `build.mjs` writes `<folder>/citizen/index.html`, `<folder>/operations/index.html` and `<folder>/administration/index.html`; check each with `node docs/design-system/check.mjs <folder> <screenshots> citizen` (or `operations`, `administration`). Both share the review bar in `review.jsx`.
+- Batch 2 needs backend work that does not exist yet: (done in Modules 6 and 7) hold with a reason, a finish-by date on a job and a 150 m location check; (done in Module 8) a category for "not fixed" answers with an optional photo, and (done in ADR-019) priority that does not add points for citizen-chosen severity. Confirmations must not cover an open form; apply that to the web app's toasts too.
+- Batch 3 needs backend work that does not exist yet: a warning before the deadline and one notice per step without reassigning the job (today the last step hands it to the commissioner), a pause that ends on a date, hours per department, holidays, email delivery and choices per event, invitation links that last 3 days (1 minute today), handing over open jobs when access is turned off, saved settings, a health page, and an audit trail for people and settings (audit entries belong to an incident today). The sidebar gains a Deadlines page. The public figures page has no link from the public pages yet; add one in Module 11.
+- Citizens see plain status words (Accepted, Late, Fixed, Closed, Needs your answer). Officials keep the full status names.
+- Public screens name a problem by type and ward only, because public responses hold no citizen title, words, photo or exact spot.
+- A new screen starts from one of six templates: Overview, List, Record, Wizard, Settings, Map. Never open a popup on top of a popup.
 - Standardized on pure white (`#ffffff` / `bg-white`) universal background and Deep Forest Green (`#143527`) primary brand color across the entire platform.
 - Clean neutral borders (`#eef1ea` / `border-slate-200`) and high-contrast typography replacing conflicting green tones and off-white/pale tints.
 - Existing URLs remain compatible during migration.
 - Citizen and field-worker experiences are mobile-first; official/admin experiences are desktop-efficient and responsive.
 - Shared primitives live in `components/ui`; civic domain components live in feature/domain folders.
 - No new page-local theme literals or mock controls presented as functional.
-- The next bounded UI slice is the M10/UX8 field-worker mobile workflow.
 
 ## AI Decisions
 
@@ -105,10 +134,14 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - Every analysis stores provider/model/prompt/schema/input provenance, status, latency, result, failure, and override outcome.
 - “Authenticity” is expressed as manipulation-risk/evidence signals, never definitive truth or falsity.
 - Public derivatives require privacy redaction independent of the classification result.
+- On `/report` the AI's answer is optional reading (`describeInsights` allow-list) and questions always exist: built-in ones come from `GET /reports/questions`. The citizen's urgency is information for officials and never enters the priority score. See ADR-019.
+- Public data goes through `services/publicIncidents.ts` only. `PUBLIC_INCIDENTS` decides what is public; a problem reported only by guests waits for an official. Round a place (`approximateCoordinate`, `publicWindow`) before filtering or measuring with it. See ADR-020.
+- Public pages live in `apps/web/components/public`, inside `PublicFrame`. `useProblems` loads up to 500 problems and reads them again on live events and every minute. The list mirrors the pins, so pins are not keyboard stops. Map picture sources are in `lib/tiles.ts`.
 
 ## Security Decisions
 
-- Public registration creates only citizens; privileged accounts require invitation and scoped assignment.
+- Public registration creates only citizens. An admin creates official accounts and hands over a temporary password (10 characters, 72 hours, shown once) that must be replaced at first sign-in, followed by two-step setup.
+- Role rights are switchable per role (`services/rbac.ts`, table `role_rights`); reach by area stays fixed. A new protected route must use `requirePermission` or `officialNeeds` and be recorded in `tests/integration/permissions.json`.
 - Authorization is backend-enforced and default-deny.
 - Target access control uses protected role templates, custom roles, stable permissions, scoped assignments, and expiring delegations.
 - Reserved permissions and separation of duties prevent self-elevation.
@@ -136,7 +169,9 @@ This file is Civique's durable engineering memory. Product requirements and modu
 - M5 now provides an explicit idempotent lifecycle transition command backed by the guarded state machine, transactional audit log, and deterministic outbox idempotency key. Database-backed concurrency and cross-scope acceptance remain pending.
 - M6 public map DTOs now generalize coordinates to an approximately 100m grid, omit internal priority scores, optionally return privacy-grid clusters, and provide an accessible list alternative.
 - M8 People Directory now has scoped employee detail and audited suspension/reactivation; protected custom roles, permission assignments, delegations, and organization profiles remain pending.
-- Official invitation links are enforced as one-minute, single-use tokens; successful activation redirects to the `/login` alias route.
+- Official invitation links last 3 days and work once. Accepting one signs the official in only as far as two-step setup.
+- Account emails are `ACCOUNT_EMAIL` jobs. `ACCOUNT_EMAIL_TRANSPORT=resend` sends real email; otherwise development writes to `LOCAL_MAIL_DIR`. With `npm run dev:test`, read them at http://localhost:5101/mail.
+- Migration `20261223120000_accounts_and_access` is additive and required by readiness; apply it to any database before running this code.
 - M8 now includes a compatibility namespaced permission catalog and default-deny guards for workforce read, invitation, and status operations; persistent custom-role assignments remain the next RBAC slice.
 - M8 includes additive migration `0021_rbac_workforce` with persistent permission, role, assignment, scope, delegation, organization, and employment-profile tables. It must be applied to a disposable/approved database before custom-role APIs are exercised.
 - M9 routing precedence is deterministic and explainable: ward rule, city rule, priority, effective date, then stable rule ID; cross-city department and ward assignments are denied.
@@ -254,3 +289,31 @@ Report Form, AI Insights Modal & Platform Loading Screen redesign: replaced the 
 Civique Login Page Redesign: completely redesigned `/signin` and `/login` to match the Dribbble architectural reference with a warm linen canvas (`#f2f4ec`), rounded card shell, role switcher (`🔘 As a Citizen` | `⚪ As an Official`), rounded pill social/form inputs, orange quotation testimonial, and a bespoke SVG architectural building skyline with dashed window columns and geometric trees in Civique's palette. Monorepo typecheck and web build pass.
 
 Finish M25 acceptance with migration `0033_multi_city_control_plane`, full cross-city isolation suites, and browser scope evidence. Carry forward M1–M24 gates; do not enable multi-city operations until every tenant-sensitive surface passes isolation review.
+
+## Local Run Notes — 2026-12-03
+
+- Local database: `civique_demo` on the Docker `civique-postgres` container (35 migrations applied, base seed + demo users). The older `civique` database in the same container holds 5 legacy tables with no migration history and was deliberately left untouched.
+- Ports used locally because 3000/8000 were occupied by other projects: web `3100`, API `5000`, ML `8100`. `npm run dev` hard-codes ML on 8000 and the shared `PORT` env collides with Next, so services were started individually. `CORS_ORIGINS` and `ML_SERVICE_URL` were updated accordingly.
+- Photo storage uses Supabase Storage bucket `report-images`; API and worker both require `SUPABASE_SERVICE_ROLE_KEY` (worker fails classification with `SUPABASE_SERVICE_ROLE_KEY_NOT_CONFIGURED` without it). Database remains local.
+- Auth endpoints are rate limited to 20 attempts per 15 minutes per client (in-memory; resets on API restart).
+- Civic health requires an active policy per city; activated via `POST /civic-health/policies` + `/activate` as CITY_ADMIN.
+- Verified end to end through real APIs: report → AI classification → confirm → acknowledge → route → assign → start → resolve → AI verification (rejected identical photo, accepted real fix) → citizen confirmation → RESOLVED; audit chain valid; notifications reach correct recipients; object-level authorization on notifications; Socio publish/react/comment/corroborate/report/moderate.
+- Removed hard-coded placeholder UI: admin "AI Triage Pass Rate 98.4%", profile karma score/"On-Chain"/fake badges.
+
+### Findings fixed 2026-12-03
+
+- `assign-worker` no longer moves an incident into the worker's ward/department. Precedence is explicit override, then the incident's own geographic ward and routed department, then the worker's values as a fallback only (`services/api/src/routes/workflow.ts`). Verified live: incident in Devi Ahilyaabai assigned to a worker homed in Mundlaa Naayta stayed in Devi Ahilyaabai.
+- Incident `priority`/`priority_score` are now persisted at report intake via the shared `evaluateIncidentPriority`/`persistIncidentPriority` helpers (`services/priorityEngine.ts`), so stored values match `/priority-explanation`. An active manual override is never overwritten. Priority is not yet recalculated on later events (age, SLA proximity, duplicate links after intake, override expiry); that remains an M15 acceptance gap.
+
+### Open findings
+
+- Assets and Predictions admin pages have no navigation entry.
+- `npm test` (API + worker suites) passed with exit 0 on 2026-12-03, run before the priority/assignment edits; `priorityEngine.test.ts` was rerun separately after them. Re-run the full suite before commit.
+
+### Local start (2026-12-03)
+
+- `npm run dev` now honours `WEB_PORT` (default 3000) and `ML_PORT` (default 8000) from `.env`, starts Next directly in `apps/web` without inheriting the API's `PORT`, and prefers `services/ml/venv` for Python. `.env` on this machine sets 3100/8100 because 3000/8000 are used by other local projects. `npm run health:check` reads the same variables; the web check can time out on the first cold compile, so rerun it.
+- After a failed start, orphaned child processes can keep ports held; free them by PID from `ss -ltnp "sport = :<port>"`.
+
+## Web look (2026-12-27, ADR-038)
+Wide-screen layouts, scene illustrations (`components/ui/art.tsx`), earlier lettering kept (no logo mark), new tab icon. API and behaviour unchanged. Uncommitted.

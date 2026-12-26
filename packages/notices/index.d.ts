@@ -1,0 +1,14 @@
+export type Topic = 'work' | 'deadline' | 'hold' | 'answer' | 'digest';
+export type Choice = { app: boolean; email: boolean };
+export type Choices = Record<Topic, Choice>;
+export type Audience = 'owner' | 'heads' | 'worker' | 'admins' | 'oversight';
+export const TOPICS: readonly Topic[];
+export const STAFF_DEFAULTS: Readonly<Choices>;
+export const STAFF_EVENTS: Readonly<Record<string, { topic: Topic; to: readonly Audience[] }>>;
+export function choicesOf(saved: unknown): Choices;
+export function reporterLine(type: string, locale?: string | null): string | null;
+export function staffTitle(type: string, locale?: string | null): string | null;
+export type CityAlerts = { staff: Record<'newReport' | 'repair' | 'job' | 'hold' | 'deadline', Choice>; citizens: Record<'received' | 'started' | 'fixed', Choice> };
+export const CITY_DEFAULTS: Readonly<CityAlerts>;
+export function cityAlertsOf(saved: unknown): CityAlerts;
+export function citySends(alerts: CityAlerts, audience: 'staff' | 'citizens', type: string): Choice;

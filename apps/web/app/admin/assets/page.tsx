@@ -1,17 +1,60 @@
 'use client';
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { FiBox, FiDownload, FiMapPin, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
-import { apiFetch } from '@/lib/api/client';
-import LoadingState from '@/app/components/LoadingState';
 
-type Asset = { id: string; externalId: string; name: string; type: string; typeLabel: string; condition: string; lifecycleState: string; latitude?: number | null; longitude?: number | null };
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { FiPackage, FiPlus, FiRotateCcw, FiUpload } from 'react-icons/fi';
+import { Alert, Button, Card, ConfirmDialog, DataTable, EmptyState, PageHeader, StatCard, TABLE_START, showToast } from '@/components/ui';
+import type { Column } from '@/components/ui';
+import { ImportSheet } from '@/components/assets/import-sheet';
+import { AssetSheet, ConditionBadge } from '@/components/assets/parts';
+import { FeaturePage } from '@/components/public/feature-page';
+import { apiFetch } from '@/lib/api/client';
+import { CONDITIONS, KINDS } from '@/lib/assets';
+import type { Asset } from '@/lib/assets';
+import { useLoaded } from '@/lib/incidents';
+import { shortDate } from '@/lib/locale';
+
+type Row = Asset & { openProblems: number };
+type List = { assets: Row[]; counts: { active: number; bad: number }; pagination: { total: number }; mayManage: boolean };
+type Import = { id: string; file: string; status: 'APPLIED' | 'ROLLED_BACK'; summary: { added: number; changed: number } | null; at: string; undoneAt: string | null };
+
 export default function AssetsPage() {
-  const [assets, setAssets] = useState<Asset[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [importText, setImportText] = useState(''); const [importRun, setImportRun] = useState<any>(null); const [busy, setBusy] = useState(false);
-  const load = () => { setLoading(true); apiFetch<{ assets: Asset[] }>('/assets').then((result) => setAssets(result.assets || [])).catch((err) => setError(err instanceof Error ? err.message : 'Unable to load assets.')).finally(() => setLoading(false)); };
-  useEffect(load, []);
-  const preview = async () => { setBusy(true); setError(''); try { const rows = JSON.parse(importText); const result = await apiFetch<any>('/assets/imports', { method: 'POST', body: JSON.stringify({ cityId: window.localStorage.getItem('civique_city_id'), source: 'admin-console', format: 'JSON', rows }) }); setImportRun(result); } catch (err) { setError(err instanceof Error ? err.message : 'Import preview failed.'); } finally { setBusy(false); } };
-  const apply = async () => { if (!importRun?.importRun?.id) return; setBusy(true); try { await apiFetch(`/assets/imports/${importRun.importRun.id}/apply`, { method: 'POST', body: JSON.stringify({ rows: JSON.parse(importText) }) }); setImportRun(null); setImportText(''); load(); } catch (err) { setError(err instanceof Error ? err.message : 'Import apply failed.'); } finally { setBusy(false); } };
-  if (loading) return <div className="p-8"><LoadingState /></div>;
-  return <main className="min-h-screen bg-white p-4 text-[#0f172a] sm:p-8"><div className="mx-auto max-w-7xl space-y-6"><header className="rounded-3xl border border-[#eef1ea] bg-[#f8fafc] p-6 sm:p-8"><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#143527]"><FiBox /> Civic asset registry</span><h1 className="mt-2 text-2xl font-black text-[#0f172a]">Assets & maintenance history</h1><p className="mt-1 text-sm font-medium text-slate-600">Manage accountable municipal assets without merging them into citizen Incidents.</p></div><button onClick={load} className="inline-flex items-center gap-2 rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 text-xs font-bold text-[#0f172a] hover:bg-[#f1f5f9]"><FiRefreshCw /> Refresh</button></div></header>{error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">{error}</div>}<section className="grid gap-5 lg:grid-cols-[1fr_2fr]"><div className="rounded-2xl border border-[#eef1ea] bg-white p-5"><h2 className="flex items-center gap-2 text-sm font-black text-[#0f172a]"><FiUploadCloud className="text-[#143527]" /> Import preview</h2><p className="mt-2 text-[11px] font-semibold text-slate-500">Paste an array of asset objects with externalId, type, name, latitude, longitude, and condition. Preview validates before apply.</p><textarea value={importText} onChange={(event) => setImportText(event.target.value)} rows={9} className="mt-4 w-full rounded-xl border border-slate-200 p-3 font-mono text-[11px] outline-none focus:border-[#143527] focus:ring-2 focus:ring-[#143527]/20" placeholder={'[{"externalId":"LIGHT-001","type":"STREETLIGHT","name":"MG Road light","latitude":22.72,"longitude":75.85}]'} /><div className="mt-3 flex gap-2"><button disabled={busy} onClick={preview} className="rounded-xl bg-[#143527] px-3 py-2 text-xs font-bold text-white hover:bg-[#0e271c] disabled:opacity-50">Preview import</button>{importRun?.importRun?.status === 'PREVIEW' && !(importRun.errors?.length) && <button disabled={busy} onClick={apply} className="rounded-xl bg-[#143527] px-3 py-2 text-xs font-bold text-white hover:bg-[#0e271c] disabled:opacity-50">Apply {importRun.importRun.rowCount} rows</button>}</div>{importRun && <p className="mt-3 text-[11px] font-bold text-slate-600">Checksum: <code>{importRun.checksum || 'existing idempotent run'}</code>{importRun.errors?.length ? ` · ${importRun.errors.length} validation errors` : ' · ready for apply'}</p>}</div><div className="rounded-2xl border border-[#eef1ea] bg-white p-5"><div className="flex items-center justify-between"><h2 className="text-sm font-black text-[#0f172a]">Asset directory</h2><span className="text-xs font-bold text-slate-500">{assets.length} visible assets</span></div><div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="pb-3">Asset</th><th className="pb-3">Type</th><th className="pb-3">Condition</th><th className="pb-3">Location</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.id} className="border-b border-slate-50"><td className="py-3"><Link href={`/admin/assets/${asset.id}`} className="font-bold text-[#143527] hover:underline">{asset.name}</Link><div className="font-mono text-[10px] text-slate-500">{asset.externalId}</div></td><td className="py-3 font-bold">{asset.typeLabel || asset.type}</td><td className="py-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-black">{asset.condition}</span></td><td className="py-3 text-slate-500">{asset.latitude ? <span className="inline-flex items-center gap-1"><FiMapPin /> {asset.latitude.toFixed(4)}, {asset.longitude?.toFixed(4)}</span> : 'Restricted'}</td></tr>)}</tbody></table>{!assets.length && <div className="py-12 text-center text-xs font-bold text-slate-500">No assets are registered yet.</div>}</div></div></section></div></main>;
+  return <FeaturePage feature="assets"><Assets /></FeaturePage>;
+}
+function Assets() {
+  const t = useTranslations('assets');
+  const incidents = useTranslations('incidents');
+  const locale = useLocale();
+  const router = useRouter();
+  const [query, setQuery] = useState({ ...TABLE_START, limit: 25 });
+  const [open, setOpen] = useState<'add' | 'import' | 'undo' | ''>(''), [busy, setBusy] = useState(false);
+  const { data, state, busy: loading, stale, reload, refresh } = useLoaded<List>(`/assets?${new URLSearchParams({ search: query.search, kind: query.filters.kind ?? '', condition: query.filters.condition ?? '', retired: query.filters.state === 'retired' ? 'true' : 'false', page: String(query.page), limit: String(query.limit) })}`);
+  const files = useLoaded<{ imports: Import[] }>(data?.mayManage ? '/assets/imports' : null), newest = files.data?.imports.find((item) => item.status === 'APPLIED');
+  const columns = useMemo<Column<Row>[]>(() => [
+    { key: 'name', header: t('name'), render: (row) => <><Link href={`/admin/assets/${row.id}`} className="cq-link" onClick={(event) => event.stopPropagation()}>{row.name}</Link><span className="cq-small cq-muted block">{row.code}</span></> },
+    { key: 'kind', header: t('kindLabel'), render: (row) => t(`kind.${row.kind}`) },
+    { key: 'ward', header: t('ward'), render: (row) => <>{row.ward ?? ''}<span className="cq-small cq-muted block">{row.department ?? t('nobody')}</span></> },
+    { key: 'open', header: t('openProblems'), numeric: true, hideMedium: true, render: (row) => row.openProblems },
+    { key: 'condition', header: t('conditionLabel'), render: (row) => <ConditionBadge condition={row.condition} /> },
+  ], [t]);
+  const undo = async () => { setBusy(true); try { const { removed, restored, kept } = await apiFetch<{ removed: number; restored: number; kept: number }>(`/assets/imports/${newest!.id}/rollback`, { method: 'POST', body: '{}' }); showToast(t('undone', { removed, restored, kept })); await Promise.all([refresh(), files.refresh()]); } catch (error) { showToast((error as Error).message, 'danger'); } finally { setBusy(false); setOpen(''); } };
+  const add = data?.mayManage && <Button type="button" icon={FiPlus} onClick={() => setOpen('add')}>{t('add')}</Button>;
+  return (
+    <div className="cq-content">
+      <PageHeader title={t('title')} note={t('note')} actions={data?.mayManage && <><Button type="button" variant="secondary" icon={FiUpload} onClick={() => setOpen('import')}>{t('import.title')}</Button>{add}</>} />
+      {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
+      {data && data.counts.active > 0 && <div className="cq-pair"><StatCard label={t('inUse')} value={data.counts.active} /><StatCard label={t('needRepair')} value={data.counts.bad} tone={data.counts.bad ? 'warning' : undefined} /></div>}
+      <DataTable<Row> label={t('title')} rows={data?.assets ?? []} columns={columns} state={state} onRetry={reload} search={(row) => row.name} rowLabel={(row) => row.name} onRowClick={(row) => router.push(`/admin/assets/${row.id}`)}
+        remote={{ query, onChange: setQuery, total: data?.pagination.total ?? 0, busy: loading }}
+        filters={[{ key: 'kind', label: t('allKinds'), options: KINDS.map((value) => ({ value, label: t(`kind.${value}`) })) }, { key: 'condition', label: t('anyCondition'), options: CONDITIONS.map((value) => ({ value, label: t(`condition.${value}`) })) }, { key: 'state', label: t('inUse'), options: [{ value: 'retired', label: t('outOfUse') }] }]}
+        empty={<EmptyState icon={FiPackage} title={t('emptyTitle')} action={add}>{t('emptyText')}</EmptyState>}
+        mobile={(row) => <Link href={`/admin/assets/${row.id}`} className="cq-personcard"><span className="cq-cardtitle">{row.name}</span><span className="cq-small cq-muted">{[t(`kind.${row.kind}`), row.code, row.ward].filter(Boolean).join(', ')}</span><span><ConditionBadge condition={row.condition} /></span></Link>} />
+      {files.data && files.data.imports.length > 0 && <Card title={t('files')} action={newest && <Button type="button" size="sm" variant="ghost" icon={FiRotateCcw} onClick={() => setOpen('undo')}>{t('undo')}</Button>} flush><ul className="cq-list">{files.data.imports.map((item) => <li key={item.id} className="cq-listrow"><span className="cq-grow"><span className="cq-cardtitle block">{item.file}</span><span className="cq-small cq-muted">{[shortDate(item.at, locale), item.summary && t('fileSummary', { added: item.summary.added, changed: item.summary.changed }), item.undoneAt && t('fileUndone', { date: shortDate(item.undoneAt, locale) })].filter(Boolean).join('. ')}</span></span></li>)}</ul></Card>}
+      {open === 'add' && <AssetSheet onClose={() => setOpen('')} onDone={(id) => { showToast(t('added')); router.push(`/admin/assets/${id}`); }} />}
+      {open === 'import' && <ImportSheet onClose={() => setOpen('')} onDone={({ added, changed }) => { setOpen(''); showToast(t('imported', { added, changed })); void refresh(); void files.refresh(); }} />}
+      <ConfirmDialog open={open === 'undo'} title={t('undoTitle')} description={t('undoText', { file: newest?.file ?? '' })} confirmLabel={t('undo')} isLoading={busy} onClose={() => setOpen('')} onConfirm={() => void undo()} />
+    </div>
+  );
 }

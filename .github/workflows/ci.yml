@@ -87,5 +87,37 @@ jobs:
       - name: Build web
         run: npm run build:web
 
-      - name: Compile-check Python service
-        run: python -m compileall -q services/ml/app
+      - name: Look for secrets
+        run: npm run check:secrets
+
+      - name: Test the AI service
+        working-directory: services/ml
+        run: |
+          pip install -r requirements.txt httpx
+          python -m unittest app.test_access app.test_groq_provider app.test_classifier app.test_gemini
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every suite gets its own empty database.
+        suite: [accounts, access, golden, reporting, tracking, public, workspace, incident, field, answer, deadlines, people, settings, figures, pilot, health, assets, predictions, community, connections, cities, permissions, outbox]
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgrespassword, POSTGRES_DB: civique }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/civique
+      DIRECT_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/civique
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run prisma:generate --workspace=services/api
+      - run: npm run test:db:setup
+      - run: npm run test:integration:${{ matrix.suite }}

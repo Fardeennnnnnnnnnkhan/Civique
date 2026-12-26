@@ -2,6 +2,272 @@
 
 ## Current Module
 
+User roles and access (2026-12-26, built on the user's request, waiting for review): demo buttons removed from sign-in; admins add people with a temporary password that must be changed at first sign-in; role rights are switchable and enforced by the server. All 23 integration suites pass. Not committed. Hindi text for it needs a fluent review.
+
+Before that: UI-first rebuild, Module 18 — Several cities (branch `rebuild/ui-first`)
+
+## UI-First Rebuild (2026-12-23)
+
+**Waiting for:** the user's review of Modules 3 to 18. All planned modules are built. All three design batches are approved.
+
+- [x] Closed three access holes: legacy status/assign routes removed, generic transition limited, priority override revoke scoped and audited (`npm run test:integration:access`).
+- [x] Reproducible `civique_test` database (`npm run test:db:setup`). Migrations also proven from an empty database: 35 migrations, 85 wards, 8 demo users.
+- [x] Golden-flow test from report to resolution (`npm run test:integration:golden`). It passes since Module 8.
+- [x] Module 0 design system: sources in `docs/design-system/`, private artifact https://claude.ai/artifact/EewYq1wcwLVn4Jq6aQFeVe. Checked at 360, 768 and 1440px.
+- [x] The user approved the look.
+- [x] Module 0 built in `apps/web`: tokens, `components/ui`, one shell per role, Hindi and English, `/design-system` reference, lint rule for rebuilt pages.
+- [x] Moved to the new design with real data: citizen home, dashboard, incident queue with preview and assignment, field worker Today and History, settings index.
+- [x] Design batch 1 made: 17 screens for Modules 1 to 4, private artifact https://claude.ai/artifact/Xyi6PGMLKyjRt4mX9Vph4R, sources in `docs/design-system/src/batches/`.
+- [x] Design batch 1 approved on 2026-12-23, including recovery codes, an optional citizen name, a copy of your data, and deleting an account.
+- [x] Design batch 2 made: 12 screens for Modules 5 to 8, private artifact https://claude.ai/artifact/L27bSc1iZpVpdQJDCxBTia.
+- [x] Design batch 2 approved on 2026-12-23. An official may accept a repair photo taken more than 150 m from the pin, with a written reason. The deadline keeps running while a job is on hold.
+- [x] Design batch 3 made: 10 screens for Modules 9 to 11, private artifact https://claude.ai/artifact/8tDgBR5ULn8CB6TQFw6EJT.
+- [x] Design batch 3 approved on 2026-12-23, including 3-day invitations, fixed roles for the pilot, and late work staying with its field worker.
+- [x] Every page is rebuilt in the new design. The sign-in and sign-up pages keep their locked look.
+- [ ] Hindi text needs a review by a fluent speaker.
+- [x] Refreshing a session has its own limit and no longer uses up the sign-in limit.
+
+### Module 1 — Sign-in and accounts (built, waiting for review)
+
+- [x] Sign-in and sign-up look identical: 0 pixel and 0 style or position differences at 360, 768 and 1440px. The demo row is absent from production builds.
+- [x] Verify email, forgot and reset password, accept invitation, two-step setup with recovery codes, in English and Hindi.
+- [x] HttpOnly cookies only; refresh works and has its own limit; two-step sign-in enforced for officials; worker sends account emails; Google sign-in for citizens behind settings.
+- [x] `npm run test:integration:accounts` covers the whole lifecycle; an invited official can activate, enrol and sign in, also proven in a browser.
+
+Follow-ups: replace recovery codes or move to a new phone (Module 3 profile and Module 9 people pages), Hindi account emails, and a fluent reader for the Hindi text.
+
+### Module 2 — Report a problem (built, waiting for review)
+
+- [x] `/report` in four steps, "Is it one of these?", and `/report/sent` with a tracking number and secret code, for guests and signed-in citizens, in English and Hindi.
+- [x] The photo is made smaller and its hidden details removed in the browser. The draft is kept on the device for 7 days. Offline reports send themselves when the page is open and connected. A retry never makes a second report.
+- [x] No default city-centre location. GPS, ward search and a pin that can be dragged or moved with the keyboard.
+- [x] Works with the AI off. Follow-up answers reach the AI. The AI can no longer reject a report alone. AI results are saved, including after a failed first attempt.
+- [x] One audit writer, `@civique/audit`, for the API and the worker. A linked duplicate must match type, city and distance.
+- [x] `/ready` reported a missing schema since Module 1; fixed. New notifications arrived without a date or link; fixed.
+
+- [x] Restored on 2026-12-24 after the user found them missing: the AI insights and filling in the form from them, four or five questions for every type (also with the AI off), the urgency choice, and six example texts. See ADR-019.
+- [x] Urgency reaches officials as information. It no longer adds points to the priority (it added up to 25).
+
+Different from the old page on purpose: no separate title field, no made-up repair times per urgency, no invented AI values, no fixed department per type, no typing of coordinates, and an AI "reject" does not block sending.
+
+Follow-ups: guests cannot look up their report until `/track` (Module 3); unreviewed guest reports appeared on the public map (fixed in Module 4); guests need a way to stop emails and to confirm a repair (Modules 3, 8, 9); questions written by the model are English only; behind a proxy all visitors would share one rate limit until `trust proxy` is set (Module 12).
+
+### Module 3 — Track and citizen account (built, waiting for review)
+
+- [x] `/track` and `/track/report` for guests; `/report/[id]`, citizen home, `/my-reports` and `/profile` for accounts, in English and Hindi. Guests and account holders get their progress from one server function, so it cannot differ.
+- [x] Ten wrong codes in 15 minutes stop lookups from that connection; 30 for one report. The code never appears in an address.
+- [x] Citizens no longer receive field workers' email addresses, AI details or raw event data from the API.
+- [x] Guests can add, change or stop email updates. Account holders choose which emails they get. Notices inside Civique use the same plain sentences.
+- [x] Copy of your data, delete account, device names, and new recovery codes for officials.
+- [x] An official can give a reason when closing a report without a repair (`reason` on `/incidents/:id/transition`); the citizen sees it. No official page asks for it yet (Module 5).
+- [x] Found while testing: simultaneous reports in one ward deadlocked, and most failed with an error. Fixed, with a test.
+- [x] `npm run test:integration:tracking` covers all of this.
+
+Follow-ups: guests cannot confirm a repair (Module 8); an official's new phone (Module 9); people behind one mobile network address share the lookup limit.
+
+### Module 4 — Public site and live map (built, waiting for review)
+
+- [x] Landing page with one main action and a real map; `/map` with search, filters, a list that matches the pins, and a panel for one problem; `/help`, `/privacy` and `/accessibility`. English and Hindi.
+- [x] Every feature of the old map is kept: search, type and status filters, late problems, second map style, zoom, whole city, legend, tracking number with copy, live updates, and the link for officials.
+- [x] New on the map: a link to one problem (`/map?problem=`), problems at one spot share a pin, "I see this too", and "Open your report" for its reporter.
+- [x] A guest's report is public only after an official has checked it. Closed two ways to work out an exact spot, and live updates about problems that are not public. See ADR-020.
+- [x] No invented figures. 30-day figures appear only with at least 5 reported and 5 fixed.
+- [x] `npm run test:integration:public` proves that public answers hold no identity, exact place or private photo.
+
+Removed from the old map because it was not true: "24h Municipal Dispatch", claims about geotags and photos, a placeholder description, and made-up coordinates.
+
+Follow-ups: the design of `/accountability` (Module 11, it only got the menu); acknowledging, assigning and worker changes are not sent live, so the map reads again every minute; `/assets/:id` lists linked incident ids (switched off for now).
+
+### Module 5 — Official workspace (built, waiting for review)
+
+- [x] Dashboard, one incident queue, review-task inbox (`/admin/reviews`) and duplicate review (`/admin/duplicates`), in English and Hindi, with real data.
+- [x] The queue does search, filters, sorting, paging and export on the server. The old `/admin/reports` page is part of it and forwards to it.
+- [x] Each role sees only its own area: lists, counts, export, one record, duplicate matches and live update rooms. An official without an area sees nothing.
+- [x] Joining two reports of one problem moves everything to the open incident and closes the empty one as a duplicate. It can be undone. See ADR-021.
+- [x] Closing without a repair asks for a reason, which the citizen reads. The API refuses fewer than 5 characters.
+- [x] `/admin/incidents/[id]` keeps its buttons and sections and shows only real data. Redesigned in Module 6.
+- [x] `npm run test:integration:workspace`. The older reporting suite expected an exact distance where Module 4 gives one from the public place; its expectation is corrected.
+
+Shown differently from the old pages: the queue lists incidents, and the reports of each are in its preview; a duplicate match says "very likely" or "possible" instead of a score in percent.
+
+Follow-ups: the top-bar search reads only 100 incidents. The other follow-ups are done in Module 6.
+
+### Module 6 — Incident record (built, waiting for review)
+
+- [x] `/admin/incidents/[id]` in English and Hindi: one sentence that says where the problem stands, one next action for each state, and four sections: overview, photos, work and history.
+- [x] One side panel for each decision: type, department, field worker with a finish-by day, priority with its reasons, and checking the repair. The incident queue uses the same assignment panel.
+- [x] Put a job on hold with a reason, go on, change the plan, or give the job to someone else. The deadline keeps running.
+- [x] Officials and field workers no longer receive the reporter's name, phone number or account id.
+- [x] Sending to a department and assigning are in the audit chain.
+- [x] Words about a danger count only after an official has checked the report. A priority set by hand ends on its date.
+- [x] Changing the type also changes the department, unless it was chosen by hand.
+- [x] Accepting, assigning and checking a repair now reach the public map live.
+- [x] `npm run test:integration:incident`. The worker's event test has a script too: `npm run test:integration:outbox`. See ADR-022.
+
+Shown differently from the old page: field workers are sorted by ward, department and open jobs instead of two filters; the audit check and download appear only for the roles that may use them.
+
+Added to the design: officials can also put a job on hold, not only the field worker.
+
+Follow-ups: checking a repair does not show the AI's opinion (Module 8); notices are English only (fixed in Module 9).
+
+### Module 7 — Field worker (built, waiting for review)
+
+- [x] Today, one job, "Show the repair", "Waiting to send" and History, made for a phone, in English and Hindi. The profile shows role, department and ward.
+- [x] Works without a signal: start, hold, carry on and the repair are kept on the phone and sent once, in order.
+- [x] 150 m place check with the distance shown before sending. Too far away or no sure place: the repair is accepted and an official decides, with a warning in the check panel.
+- [x] A job that came back shows why, from the citizen or the official, and the officer's note.
+- [x] An unfinished repair form is kept on the phone.
+- [x] Fixed on the way: starting a job a second time was not recorded in the history, and a repair was refused when the pin on the map was wrong.
+- [x] `npm run test:integration:field`. See ADR-023.
+
+Different from the design: the photo can also be chosen from the phone, as before. A sent-back job is started again by its field worker after the officer assigns it.
+
+Follow-ups: opening Civique from nothing without a signal needs a service worker; directions open OpenStreetMap in the browser, not the phone's map app; the old English modal for people (`UserStatusModal`) waits for Module 10; after the last escalation step a job shows as "Stopped" until an official acts (Module 9).
+
+### Module 8 — Is it fixed? (built, waiting for review)
+
+- [x] `/admin/incidents/[id]/repair`: before and after with a slider or side by side, four checks (place, person, time, reused photo), the AI's opinion, and the decision with a reason. Review tasks lead straight to it.
+- [x] Citizens and guests answer on their report: yes, or no with a category, words and an optional photo. Open again within 7 days, and a clear message when that time is over.
+- [x] The AI no longer sends a repair back on its own, and its check is in the audit chain. **The golden flow passes completely for the first time.**
+- [x] The answer and photo reach the official and the field worker, without a name.
+- [x] `npm run test:integration:answer`. See ADR-024.
+
+### Module 9 — Deadlines and notifications (built, waiting for review)
+
+- [x] `/admin/deadlines`: late, due soon, paused, and who was told. Pause and start again there or on the incident.
+- [x] One clock per problem and one notice per step. A late job stays with its field worker.
+- [x] `/notifications` and "What you get" for staff, with emails per kind and a morning summary. The bell links there.
+- [x] Notices and all emails in English and Hindi.
+- [x] Citizens see until when a paused repair has to wait.
+- [x] Closed a hole: any department head could restart the deadline of another area.
+- [x] `npm run test:integration:deadlines`. See ADR-025.
+
+Follow-ups: real email needs a mail service (`ACCOUNT_EMAIL_TRANSPORT`); guests who reported before this module get English emails; the settings for these rules are in Module 10.
+
+### Module 10 — People, roles and settings (built, waiting for review)
+
+- [x] `/admin/people`: everyone who works on problems, with search, role and access filters, open work and last sign-in. Invite with only what the role needs.
+- [x] `/admin/people/[id]`: details, work, repairs, account history; change role, sign out everywhere, reset two-step sign-in, turn access off with a takeover of open jobs, turn it on, send the invitation again.
+- [x] `/admin/people/roles`: what each role can do.
+- [x] `/admin/settings`: areas with a ward map that can be checked, replaced and brought back; departments; problem types; routing with exceptions and "Try it"; deadline rules; who is told; system.
+- [x] The report page offers only the types that are on, and the AI suggests only what it may.
+- [x] Every change is kept in a sealed history (`admin_events`).
+- [x] Closed holes: anyone with access to people could read or change the work profile of someone in another area; a new report switched a problem type on again.
+- [x] `npm run test:integration:people` and `test:integration:settings`. See ADR-026.
+
+Follow-ups: one ward per person (the design showed several); maps already open in a browser may show old borders for up to an hour; error texts from the server are English only; the page that shows the history of changes is Module 11.
+
+### Module 11 — Figures and history (built, waiting for review)
+
+- [x] `/admin/analytics`: reported, fixed, on time and typical time for the official's own area, by type, department and ward, with a download. Also what is open now and how often the AI agreed with officials.
+- [x] `/accountability`: the same figures for everyone, linked from the landing page and the footer.
+- [x] `/admin/audit`: who changed what, when and why, with search, a download and a check that finds changed, removed and cut-off entries.
+- [x] No invented figure is left in these pages or their server code. When there is too little, they say so.
+- [x] `npm run test:integration:figures`. See ADR-027.
+
+Follow-ups: the check reads every entry, so it will take longer as the history grows; a copy of the newest seals outside the database (Module 12).
+
+### Module 12 — Pilot operations (built, waiting for review)
+
+- [x] Settings: contact and data, extra parts, and errors on the System page.
+- [x] Personal data is erased after the period that the city chose. Nothing happens before it chose one.
+- [x] Protective headers, a key for the AI service, limits per visitor behind a proxy, a page for errors and one for unknown addresses.
+- [x] Backup with seals and a restore drill (`npm run backup`), container files, and `docs/runbooks/PILOT_OPERATIONS.md`.
+- [x] `npm run test:browser` checks 39 pages with axe at two widths. CI runs every integration suite, the tests of the AI service and a search for secrets.
+- [x] `npm run test:integration:pilot`. See ADR-028.
+
+Not done: building the containers (downloads base images), a test of the AI with labelled Indore photos (needs the photos and live calls), and choosing a host. The locked sign-in and sign-up pages have four texts with too little contrast.
+
+### Module 13 — Civic health (built, waiting for review)
+
+- [x] `/civic-health` with every ward, `/civic-health/<ward>` with the parts and the line over time, and Settings, Health score.
+- [x] Off by default. The menu, the footer and the server follow the switch at once.
+- [x] `npm run test:integration:health`. See ADR-029.
+
+### Module 14 — City assets (built, waiting for review)
+
+- [x] `/admin/assets` and `/admin/assets/<id>`: add, change, write down work, take out of use, print a code, load a list and take it back.
+- [x] The page of a problem and of a field worker's job shows the asset. A scanned code starts a report with its place and type.
+- [x] Closed holes: assets of other cities could be changed, and ids of linked problems were public.
+- [x] `npm run test:integration:assets`. See ADR-030.
+
+### Module 15 — Predictions (built, waiting for review)
+
+- [x] `/admin/predictions`: next week by ward and type with a range, how good it was, a yes or no from officials, and assets that keep failing.
+- [x] It keeps quiet when its own test fails.
+- [x] `npm run test:integration:predictions` and the calculation unit test. See ADR-031.
+
+### Module 16 — Community (built, waiting for review)
+
+- [x] `/socio`, `/socio/<id>`, `/socio/mine`: publish, support, affected, save, follow, comment, report, hide a person, ask for a second look.
+- [x] `/admin/moderation`: cases, second looks and "affects me too" marks of the own area.
+- [x] Deleting an account and erasing old data cover posts and comments; the copy of your data contains them.
+- [x] `npm run test:integration:community`. See ADR-032.
+
+### Module 17 — Other systems (built, waiting for review)
+
+- [x] `/admin/integrations`: connections, contradictions, numbers and messages; the numbers also stand beside a problem.
+- [x] Signed messages in both directions, retries, and notices when something does not arrive.
+- [x] `npm run test:integration:connections`. The contract is in `docs/runbooks/M24_GOVERNMENT_INTEGRATIONS.md`. See ADR-033.
+- [ ] No real system is connected. That needs a written agreement.
+
+### Module 18 — Several cities (built, waiting for review)
+
+- [x] `/admin/tenants` for the super admin: add, prepare, open, rename and close a city, and choose the one to work on.
+- [x] Visitors choose a city when there is more than one; map, list, figures, community and civic health follow.
+- [x] Fixed: a rule without a city could send a problem to a department of another city; daily scores and predictions ran for the first city only.
+- [x] `npm run test:integration:cities`. See ADR-034.
+
+### Test of the whole platform (2026-12-25)
+
+- [x] One problem from the first photo to "fixed" through the screens of citizen or guest, ward officer, department head, field worker and city admin, with a rejected repair in between; once with AI and account, once without both. Notices, emails, the public map and the sealed history checked on the way.
+- [x] 215 addresses with 9 kinds of visitors, and 20 actions on a real problem by 7 people who have nothing to do with it (`npm run test:integration:permissions`).
+- [x] Every link of all roles followed, in English and Hindi for most: about 300 pages without an error or a missing text.
+- [x] Found and fixed: the slow worker, limits shared by strangers, "Indore" on Hindi pages, the ward map that vanished after ten undone ones, starting a job told a stranger its state, closed cities in a public list, "late" for repairs already sent, a wrong sentence of the history check.
+
+### Test with the real AI (2026-12-25, with the user's permission)
+
+- [x] Photo checks: a pothole at 95 %, a logo and a black photo refused, a drawn picture recognised as not a photo, answers of the citizen used, false orders in the text ignored.
+- [x] Repair checks: a good repair passes, the same hole again and a foreign photo are refused, false orders in the notes ignored.
+- [x] The whole way through the platform with the real AI in the test preview (`http://localhost:5101/ai/real`).
+- [ ] Only drawings from `test-assets/` were available. How good it is with real photos of Indore is not known.
+- [ ] Decide on a paid plan for the AI before the pilot. See ADR-036.
+
+### Before the pilot
+
+- [ ] Decisions and accounts of the user: mail service, hosting, place search, support address, how long data stays.
+- [ ] Container builds (`infra/`) were never run, because base images must be downloaded.
+- [ ] Hindi read by a fluent speaker, a screen reader, a real phone, a printed code, the AI with real photos of the city.
+
+### Found while building Module 4
+
+- [x] One lifecycle event whose incident no longer exists stopped the worker for good. Fixed on 2026-12-24: a failed event keeps its error and is tried up to 10 times over about 8 minutes, then it is set aside (`published_at` empty, `attempts` 10; set `attempts` to 0 to try again). Other events and jobs continue. No migration. Test: `services/worker/src/lifecycleOutbox.integration.test.ts` (the command is at its top).
+- [x] `/admin/incidents/[id]` showed an invented "Ward 44 Officer (Assigned)" when nobody owns the incident. Fixed in Module 5.
+
+### Found while restoring the report page
+
+- [x] Words such as "danger" or "accident" in the description added 20 priority points, also when the text came from the AI. Fixed in Module 6.
+- [x] `routes/incidents.ts` fell back to 98 for `authenticityRate`, an invented figure. Fixed in Module 11.
+
+### Known defects shown by the golden-flow test
+
+- [x] AI classification could not be saved (missing `chain_sequence`). Fixed in Module 2.
+- [x] Routing and assignment were not written to the audit chain. Fixed in Module 6.
+- [x] The worker's AI verification was not written to the audit chain. Fixed in Module 8.
+
+A report reaches `RESOLVED` with the AI confident, unsure or unavailable; only the audit entry above is missing.
+
+### Needs the user
+
+- [ ] Decide whether to use a street search service (`PLACE_SEARCH_URL`). What people type would be sent to it. Without one, only ward names can be searched. Not yet tried against a real service.
+- [ ] Enter the support email and how long personal data is kept under Settings, Contact and data. Until then `/help`, `/accessibility` and `/privacy` say that they are not decided.
+- [ ] Google sign-in: create a free OAuth client in Google Cloud and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Not yet tried against the real Google.
+- [ ] Choose the mail service for account emails. Until then they are only written to a local folder.
+- [ ] Put the web app and API on one parent domain before a staging or pilot release.
+- [ ] Change any password from `Login_Credentials.txt` that is still in use. The file is no longer tracked but remains in git history.
+
+## Previous Module
+
 M25 — Multi-City Control Plane
 
 ## ML Render Memory Fix (2026-09-24)
@@ -533,3 +799,6 @@ Run M6 public DTO redaction, clustering, and browser accessibility evidence agai
 - [ ] Verify resolution submission end-to-end with a real assigned field-worker account against the restored Supabase database.
 
 See [`ACCEPTANCE_MATRIX.md`](ACCEPTANCE_MATRIX.md) for module-by-module evidence.
+
+## 2026-12-27 — Wide-screen redesign
+- [x] Layouts fill large screens, new drawings, tab icon (ADR-038); not yet committed

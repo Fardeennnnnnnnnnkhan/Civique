@@ -7,6 +7,23 @@ export const REQUIRED_COLUMNS = [
   'notifications.idempotency_key',
   'audit_logs.chain_sequence',
   'audit_logs.hash_version',
+  'users.email_verified_at',
+  'users.sessions_revoked_at',
+  'reports.follow_up_answers',
+  'users.deleted_at',
+  'user_sessions.device',
+  'notification_preferences.email_progress',
+  'work_orders.held_at',
+  'resolution_submissions.place_check',
+  'resolution_decisions.category',
+  'incidents.deadline_paused_at',
+  'notifications.data',
+  'wards.active',
+  'users.community_blocked_until',
+  'integration_adapters.active_since',
+  'users.working_city_id',
+  'tenant_settings.display_name_hi',
+  'asset_import_runs.rows',
 ] as const;
 
 export const REQUIRED_TABLES = [
@@ -17,6 +34,11 @@ export const REQUIRED_TABLES = [
   'jobs',
   'outbox_events',
   'audit_chain_heads',
+  'admin_events',
+  'admin_event_head',
+  'app_errors',
+  'recovery_codes',
+  'report_access',
 ] as const;
 
 export type ReadinessSnapshot = {

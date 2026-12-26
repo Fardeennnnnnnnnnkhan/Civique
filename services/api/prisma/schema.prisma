@@ -55,6 +55,7 @@ enum JobStatus {
 enum AuthTokenPurpose {
   INVITATION
   PASSWORD_RESET
+  EMAIL_VERIFICATION
 }
 
 enum SecurityEventType {
@@ -68,6 +69,18 @@ enum SecurityEventType {
   LOGOUT
   PASSWORD_RESET
   ACCOUNT_SUSPENDED
+  ACCOUNT_REGISTERED
+  EMAIL_VERIFIED
+  INVITATION_ACCEPTED
+  RECOVERY_CODE_USED
+  GOOGLE_LINKED
+  ACCOUNT_DELETED
+  DATA_EXPORTED
+  RECOVERY_CODES_REPLACED
+  SIGNED_OUT_EVERYWHERE
+  TWO_STEP_RESET
+  ROLE_CHANGED
+  ACCESS_RESTORED
 }
 
 enum MediaAssetKind {
@@ -93,6 +106,8 @@ model User {
   email             String?  @unique
   phoneNumber       String?  @unique @map("phone_number")
   passwordHash      String?  @map("password_hash")
+  mustChangePassword         Boolean   @default(false) @map("must_change_password")
+  temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at")
   role              UserRole @default(CITIZEN)
   cityId            String?  @map("city_id") @db.Uuid
   zoneId            String?  @map("zone_id") @db.Uuid
@@ -102,10 +117,16 @@ model User {
   mfaSecretEncrypted String?  @map("mfa_secret_encrypted")
   mfaEnabled        Boolean  @default(false) @map("mfa_enabled")
   mfaEnrolledAt     DateTime? @map("mfa_enrolled_at")
+  displayName       String?   @map("display_name") @db.VarChar(120)
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  googleSubject     String?   @unique @map("google_subject")
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
   notificationInApp Boolean  @default(true) @map("notification_in_app")
   notificationEmail Boolean  @default(true) @map("notification_email")
   notificationSms   Boolean  @default(true) @map("notification_sms")
   oversightNotifications Boolean @default(false) @map("oversight_notifications")
+  deletedAt         DateTime? @map("deleted_at")
+  locale             String   @default("en")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -128,6 +149,7 @@ model User {
   triageAssignmentsMade   TriageAssignment[]      @relation("TriageAssigner")
   resolutionDecisions     ResolutionDecision[]
   authActionTokens        AuthActionToken[]         @relation("AuthTokenUser")
+  recoveryCodes           RecoveryCode[]
   issuedAuthActionTokens  AuthActionToken[]         @relation("AuthTokenIssuer")
   securityEvents           SecurityEvent[]
   roleAssignments          UserRoleAssignment[] @relation("RoleAssignmentUser")
@@ -175,6 +197,19 @@ model AuthActionToken {
   @@map("auth_action_tokens")
 }
 
+/// One-time codes that replace the authenticator app when a phone is lost. Only keyed hashes are stored.
+model RecoveryCode {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
+}
+
 model UserSession {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId       String    @map("user_id") @db.Uuid
@@ -185,6 +220,7 @@ model UserSession {
   replacedById String?   @map("replaced_by_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
   lastUsedAt   DateTime? @map("last_used_at")
+  device       String?
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
@@ -217,8 +253,10 @@ model Report {
   citizenPhone       String?   @map("citizen_phone")
   landmark           String?   @map("landmark")
   severity           String?   @default("MEDIUM") @map("severity")
+  followUpAnswers    Json?     @map("follow_up_answers")
   createdAt          DateTime  @default(now()) @map("created_at")
   idempotencyKey     String?   @unique @map("idempotency_key")
+  erasedAt           DateTime? @map("erased_at")
 
   // Relations
   incident    Incident?    @relation(fields: [incidentId], references: [id], onDelete: SetNull)
@@ -226,10 +264,25 @@ model Report {
   mediaAssets MediaAsset[]
   aiAnalyses  AiAnalysis[]
   timelineEvents IncidentTimelineEvent[]
+  access      ReportAccess?
+  resolutionDecisions ResolutionDecision[]
 
   @@index([incidentId])
   @@index([createdAt])
   @@map("reports")
+}
+
+/// Tracking number, hashed secret code and guest contact. Never include it in a list of reports.
+model ReportAccess {
+  reportId       String   @id @map("report_id") @db.Uuid
+  trackingNumber String   @unique @map("tracking_number")
+  codeHash       String?  @map("code_hash")
+  contactEmail   String?  @map("contact_email")
+  locale         String   @default("en")
+  createdAt      DateTime @default(now()) @map("created_at")
+  report         Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@map("report_access")
 }
 
 model MediaAsset {
@@ -302,6 +355,7 @@ model Incident {
   resolvedNotes    String?        @map("resolved_notes")
   slaDeadline      DateTime?      @map("sla_deadline")
   slaBreached      Boolean        @default(false) @map("sla_breached")
+  deadlinePausedAt DateTime?      @map("deadline_paused_at")
   isPublic         Boolean        @default(true) @map("is_public")
   assignedTo       String?        @map("assigned_to") @db.Uuid
   triageOwnerId    String?        @map("triage_owner_id") @db.Uuid
@@ -316,6 +370,7 @@ model Incident {
   completedAt      DateTime?      @map("completed_at")
   createdAt        DateTime       @default(now()) @map("created_at")
   resolvedAt       DateTime?      @map("resolved_at")
+  erasedAt DateTime? @map("erased_at")
 
   // Relations
   city                  City?                  @relation(fields: [cityId], references: [id], onDelete: SetNull)
@@ -338,6 +393,7 @@ model Incident {
   reviewTasks           ReviewTask[]
   slaState              IncidentSla?
   slaEvents             SlaEscalationEvent[]
+  deadlineNotices       DeadlineNotice[]
 
   @@index([status, createdAt])
   @@index([cityId, status])
@@ -373,6 +429,9 @@ model GeographyDataset {
   effectiveDate DateTime?             @map("effective_date")
   status        GeographyImportStatus @default(VALIDATING)
   importedAt    DateTime?             @map("imported_at")
+  cityId        String?               @map("city_id") @db.Uuid
+  before        Json?
+  undoneAt      DateTime?             @map("undone_at")
   createdAt     DateTime              @default(now()) @map("created_at")
   wards         Ward[]
 
@@ -423,6 +482,7 @@ model Ward {
   boundary       Json // GeoJSON Polygon or MultiPolygon geometry
   sourceCode     String?  @map("source_code")
   datasetId      String?  @map("dataset_id") @db.Uuid
+  active         Boolean  @default(true)
   createdAt      DateTime @default(now()) @map("created_at")
   idempotencyKey String?  @unique @map("idempotency_key")
   updatedAt      DateTime @updatedAt @map("updated_at")
@@ -463,6 +523,7 @@ model Category {
   name         String
   description  String?
   active       Boolean       @default(true)
+  aiSuggests   Boolean       @default(true) @map("ai_suggests")
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   routingRules RoutingRule[]
@@ -520,6 +581,11 @@ model WorkOrder {
   startedAt   DateTime? @map("started_at")
   completedAt DateTime? @map("completed_at")
   status      String    @default("ASSIGNED")
+  dueAt       DateTime? @map("due_at")
+  heldAt      DateTime? @map("held_at")
+  holdReason  String?   @map("hold_reason")
+  heldByRole  UserRole? @map("held_by_role")
+  heldSeconds Int       @default(0) @map("held_seconds")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   incident    Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
@@ -558,6 +624,10 @@ model ResolutionSubmission {
   captureAt          DateTime @map("capture_at")
   latitude           Float?
   longitude          Float?
+  locationAccuracy   Float?   @map("location_accuracy")
+  distanceMeters     Int?     @map("distance_meters")
+  placeCheck         String?  @map("place_check")
+  siteSafe           Boolean? @map("site_safe")
   submittedAt        DateTime @default(now()) @map("submitted_at")
   verificationStatus String   @default("PENDING") @map("verification_status")
   verificationResult Json?    @map("verification_result")
@@ -611,13 +681,17 @@ model IncidentTimelineEvent {
 model ResolutionDecision {
   id             String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   incidentId     String                   @map("incident_id") @db.Uuid
-  citizenId      String                   @map("citizen_id") @db.Uuid
+  citizenId      String?                  @map("citizen_id") @db.Uuid
+  reportId       String?                  @map("report_id") @db.Uuid
+  category       String?
+  photoPath      String?                  @map("photo_path")
   action         ResolutionDecisionAction
   notes          String?
   idempotencyKey String                   @unique @map("idempotency_key")
   createdAt      DateTime                 @default(now()) @map("created_at")
   incident       Incident                 @relation(fields: [incidentId], references: [id], onDelete: Cascade)
-  citizen        User                     @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  citizen        User?                    @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  report         Report?                  @relation(fields: [reportId], references: [id], onDelete: SetNull)
 
   @@index([incidentId, createdAt])
   @@map("resolution_decisions")
@@ -659,6 +733,10 @@ model SlaPolicy {
   tier2Hours        Int           @default(48) @map("tier2_hours")
   commissionerHours Int           @default(72) @map("commissioner_hours")
   workingCalendar   Json?         @map("working_calendar")
+  zoneLateHours     Int           @default(24) @map("zone_late_hours")
+  cityLateHours     Int           @default(48) @map("city_late_hours")
+  stopOnDaysOff     Boolean       @default(true) @map("stop_on_days_off")
+  holidays          Json          @default("[]")
   active            Boolean       @default(true)
   effectiveFrom     DateTime      @default(now()) @map("effective_from")
   effectiveUntil    DateTime?     @map("effective_until")
@@ -681,6 +759,11 @@ model IncidentSla {
   pausedReason    String?              @map("paused_reason")
   pausedSeconds   Int                  @default(0) @map("paused_seconds")
   currentTier     Int                  @default(0) @map("current_tier")
+  round           Int                  @default(1)
+  hours           Int?
+  skipsDaysOff    Boolean              @default(false) @map("skips_days_off")
+  resumeOn        DateTime?            @map("resume_on")
+  remainingSeconds Int?                @map("remaining_seconds")
   lastEvaluatedAt DateTime?            @map("last_evaluated_at")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
@@ -724,6 +807,7 @@ model AuditLog {
   // Relations
   incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
 
+  @@index([timestamp(sort: Desc), id], map: "audit_logs_time_idx")
   @@map("audit_logs")
 }
 
@@ -736,6 +820,7 @@ model Notification {
   incidentId String?  @map("incident_id") @db.Uuid
   read       Boolean  @default(false)
   idempotencyKey String? @unique @map("idempotency_key")
+  data       Json?
   createdAt  DateTime @default(now()) @map("created_at")
 
   // Relations
@@ -747,12 +832,86 @@ model Notification {
   @@map("notifications")
 }
 
+model AdminEvent {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence     BigInt    @unique @default(autoincrement())
+  cityId       String?   @map("city_id") @db.Uuid
+  area         String
+  action       String
+  actorId      String?   @map("actor_id") @db.Uuid
+  actorRole    UserRole? @map("actor_role")
+  targetId     String?   @map("target_id") @db.Uuid
+  reason       String?
+  details      Json      @default("{}")
+  previousHash String    @map("previous_hash")
+  currentHash  String    @map("current_hash")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([targetId, sequence(sort: Desc)], map: "admin_events_target_idx")
+  @@index([cityId, area, sequence(sort: Desc)], map: "admin_events_area_idx")
+  @@index([createdAt(sort: Desc), id], map: "admin_events_time_idx")
+  @@map("admin_events")
+}
+
+/// The newest entry of admin_events. Without it, removing the last line would leave a chain that still fits.
+model AdminEventHead {
+  id           Int      @id @default(1)
+  headHash     String   @map("head_hash")
+  headSequence BigInt   @map("head_sequence")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("admin_event_head")
+}
+
+model CitySettings {
+  cityId    String   @id @map("city_id") @db.Uuid
+  alerts    Json?
+  supportEmail String? @map("support_email")
+  /// Months after closing. Null: not decided, so nothing is erased.
+  keepMonths   Int?    @map("keep_months")
+  features     Json?
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("city_settings")
+}
+
+model AppError {
+  fingerprint String    @id
+  source      String
+  place       String
+  message     String
+  count       Int       @default(1)
+  firstAt     DateTime  @default(now()) @map("first_at")
+  lastAt      DateTime  @default(now()) @map("last_at")
+  seenAt      DateTime? @map("seen_at")
+
+  @@index([lastAt(sort: Desc)], map: "app_errors_last_idx")
+  @@map("app_errors")
+}
+
+model DeadlineNotice {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  incidentId  String    @map("incident_id") @db.Uuid
+  round       Int
+  step        String
+  toldRole    UserRole? @map("told_role")
+  toldUserIds String[]  @default([]) @map("told_user_ids") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  incident    Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, round, step], map: "deadline_notices_once")
+  @@map("deadline_notices")
+}
+
 model NotificationPreference {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String   @unique @map("user_id") @db.Uuid
   inApp     Boolean  @default(true)
   email     Boolean  @default(false)
   sms       Boolean  @default(false)
+  emailProgress Boolean @default(true) @map("email_progress")
+  emailAction Boolean @default(true) @map("email_action")
+  choices   Json?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -938,4 +1097,16 @@ model EmploymentProfile {
   updatedAt      DateTime @updatedAt @map("updated_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@map("employment_profiles")
+}
+
+/// What an admin switched on or off for a role. No row means the usual right.
+model RoleRight {
+  role      UserRole
+  rightKey  String   @map("right_key") @db.VarChar(60)
+  allowed   Boolean
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@id([role, rightKey])
+  @@map("role_rights")
 }
