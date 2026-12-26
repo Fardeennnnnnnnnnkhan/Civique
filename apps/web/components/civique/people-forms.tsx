@@ -2,13 +2,14 @@
 
 import { useSite } from '@/lib/site';
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
-import { FiCheckCircle, FiClock, FiSend, FiSlash } from 'react-icons/fi';
+import { useLocale, useTranslations } from 'next-intl';
+import { FiCheckCircle, FiClock, FiCopy, FiSend, FiSlash } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
-import { Alert, Badge, Combobox, ErrorState, FormField, Input, RadioGroup, Select, SkeletonList } from '@/components/ui';
+import { Alert, Badge, Button, Combobox, Dialog, ErrorState, FormField, Input, RadioGroup, Select, SkeletonList, showToast } from '@/components/ui';
 import type { Tone } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import { personName, useLoaded } from '@/lib/incidents';
+import { shortDateTime } from '@/lib/locale';
 import { nameOf, rolesBelow, usePlaces } from '@/lib/people';
 import type { Access, Person, StaffRole } from '@/lib/people';
 import { DecisionSheet, Reason } from './incident-sheets';
@@ -38,7 +39,26 @@ function PlaceFields({ value, set, places, mine, tried }: { value: Place; set: (
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export function InviteSheet({ mine, cityId, onClose, onDone }: { mine: string; cityId: string | null; onClose: () => void; onDone: (name: string) => void }) {
+export type Issued = { userId: string; email: string; temporaryPassword: string; expiresAt: string };
+
+/** The only time the temporary password can be read. If it is lost, a new one is made on the person's page. */
+export function PasswordDialog({ name, issued, onClose }: { name: string; issued: Issued; onClose: () => void }) {
+  const t = useTranslations('people');
+  const locale = useLocale();
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => showToast(t('copied')), () => showToast(t('copyFailed'), 'danger'));
+  return (
+    <Dialog open title={t('passwordTitle', { name })} description={t('passwordText')} onClose={onClose}
+      actions={<><Button type="button" variant="secondary" icon={FiCopy} onClick={() => copy(`${t('email')}: ${issued.email}\n${t('temporaryPassword')}: ${issued.temporaryPassword}`)}>{t('copyBoth')}</Button><Button type="button" onClick={onClose}>{t('passwordDone')}</Button></>}>
+      <dl className="cq-dl" data-one>
+        <div><dt>{t('email')}</dt><dd>{issued.email}</dd></div>
+        <div><dt>{t('temporaryPassword')}</dt><dd><code className="cq-mono cq-secret">{issued.temporaryPassword}</code></dd></div>
+      </dl>
+      <p className="cq-small cq-muted">{t('passwordEnds', { time: shortDateTime(issued.expiresAt, locale) })}</p>
+    </Dialog>
+  );
+}
+
+export function AddPersonSheet({ mine, cityId, onClose, onDone }: { mine: string; cityId: string | null; onClose: () => void; onDone: (name: string, issued: Issued) => void }) {
   const t = useTranslations('people');
   const site = useSite();
   const { places, state, reload } = usePlaces(cityId ?? site?.cityId ?? null);
@@ -46,8 +66,8 @@ export function InviteSheet({ mine, cityId, onClose, onDone }: { mine: string; c
   const [place, setPlace] = useState<Place>({ role: '', departmentId: '', wardId: '', zoneId: '' });
   const goodEmail = EMAIL.test(email.trim());
   return (
-    <DecisionSheet title={t('inviteTitle')} subject={t('inviteText')} confirm={t('send')} disabled={!places} valid={Boolean(name.trim()) && goodEmail && isComplete(place)} onClose={onClose}
-      onSave={async () => { await apiFetch('/users/invitations', { method: 'POST', body: JSON.stringify({ ...toBody(place), name: name.trim(), email: email.trim(), cityId: places!.cityId }) }); onDone(name.trim()); }}>
+    <DecisionSheet title={t('addTitle')} subject={t('addText')} confirm={t('create')} disabled={!places} valid={Boolean(name.trim()) && goodEmail && isComplete(place)} onClose={onClose}
+      onSave={async () => { onDone(name.trim(), await apiFetch<Issued>('/users', { method: 'POST', body: JSON.stringify({ ...toBody(place), name: name.trim(), email: email.trim(), cityId: places!.cityId }) })); }}>
       {(tried) => state === 'loading' ? <SkeletonList rows={5} /> : !places ? <ErrorState onRetry={reload} /> : <>
         <FormField label={t('name')} error={tried && !name.trim() ? t('needName') : ''}><Input value={name} maxLength={120} autoComplete="off" onChange={(event) => setName(event.target.value)} /></FormField>
         <FormField label={t('email')} error={tried && !goodEmail ? t('needEmail') : ''}><Input type="email" value={email} maxLength={254} autoComplete="off" onChange={(event) => setEmail(event.target.value)} /></FormField>

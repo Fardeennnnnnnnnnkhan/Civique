@@ -9,7 +9,7 @@ import { InsightsSheet } from '@/components/report/insights';
 import { DetailsStep, NearbyList, PhotoStep, PlaceStep, ReviewStep, sendFailure } from '@/components/report/steps';
 import type { AdviceState, Nearby, SendFailure } from '@/components/report/steps';
 import type { City } from '@/components/report/spot-map';
-import { Alert, Button, ButtonLink, Dialog, EmptyState, Progress, Stepper, showToast } from '@/components/ui';
+import { Alert, Button, ButtonLink, Dialog, EmptyState, Progress, Stepper, showToast , ReportArt } from '@/components/ui';
 import { apiFetch, apiUploadWithProgress, logout, mayBeSignedIn } from '@/lib/api/client';
 import type { ApiError } from '@/lib/api/client';
 import { CATEGORIES } from '@/lib/incidents';
@@ -285,7 +285,7 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
   const error = tried ? problem : '';
   if (user && user.role !== 'CITIZEN') return <Shell user={user} onLogout={signOut}><div className="cq-content" data-narrow><EmptyState icon={FiShield} title={t('officialTitle')} action={<><Button type="button" onClick={() => void signOut()}>{t('officialSignOut')}</Button><ButtonLink href="/admin" variant="secondary">{t('officialBack')}</ButtonLink></>}>{t('officialText')}</EmptyState></div></Shell>;
 
-  return <Shell user={user ?? null} onLogout={signOut} pending={draft.queued ? 1 : 0}><div className="cq-content" data-narrow>
+  return <Shell user={user ?? null} onLogout={signOut} pending={draft.queued ? 1 : 0}><div className="cq-content cq-split"><div className="cq-splitmain">
     <Stepper steps={steps} current={matches ? 2 : step} />
     {matches ? <>
       <div className="cq-stack" data-gap="6"><div className="cq-stack" data-gap="2"><h1 className="cq-title" tabIndex={-1} ref={heading}>{t('nearbyTitle')}</h1><p className="cq-muted">{t('nearbyText')}</p></div><NearbyList items={matches} onJoin={answerNearby} /></div>
@@ -311,5 +311,5 @@ function Wizard({ start, wasResumed }: { start: Draft; wasResumed: boolean }) {
       <Button type="button" variant="ghost" onClick={() => { finished.current = true; void clearDraft().then(() => router.push('/')); }}>{t('leaveDelete')}</Button>
       <Button type="button" onClick={() => { finished.current = true; void saveDraft(draft).then((saved) => { showToast(t(saved ? 'leaveKept' : 'leaveNotKept'), saved ? 'success' : 'danger'); router.push('/'); }); }}>{t('leaveKeep')}</Button>
     </>} />
-  </div></Shell>;
+  </div><aside className="cq-splitart"><ReportArt /></aside></div></Shell>;
 }

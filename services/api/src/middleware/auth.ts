@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../db';
-import { hasPermission, Permission } from '../services/rbac';
+import { can, Permission } from '../services/rbac';
 import { needsTwoStepSetup, readCookie, userForAccessToken } from '../services/accountAccess';
 
 export interface AuthenticatedRequest extends Request {
@@ -20,7 +20,7 @@ const presentedToken = (req: Request) => {
 
 const deny = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
 
-function authenticate({ beforeTwoStep }: { beforeTwoStep: boolean }) {
+function authenticate({ beforeTwoStep, beforeNewPassword = false }: { beforeTwoStep: boolean; beforeNewPassword?: boolean }) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const token = presentedToken(req);
     if (!token) return deny(res, 401, 'UNAUTHORIZED', 'Access token required');
@@ -32,6 +32,7 @@ function authenticate({ beforeTwoStep }: { beforeTwoStep: boolean }) {
         const csrf = readCookie(req.headers.cookie, 'civique_csrf');
         if (!csrf || csrf !== req.headers['x-csrf-token']) return deny(res, 403, 'CSRF_REQUIRED', 'CSRF token required');
       }
+      if (!beforeNewPassword && user.mustChangePassword) return deny(res, 403, 'PASSWORD_CHANGE_REQUIRED', 'Choose your own password before you continue.');
       if (!beforeTwoStep && needsTwoStepSetup(user)) return deny(res, 403, 'TWO_STEP_SETUP_REQUIRED', 'Set up two-step sign-in before you continue.');
       req.user = { id: user.id, email: user.email, role: user.role };
     } catch (error) {
@@ -46,6 +47,8 @@ function authenticate({ beforeTwoStep }: { beforeTwoStep: boolean }) {
 export const authenticateJWT = authenticate({ beforeTwoStep: false });
 /** Only for the few account routes an official needs while setting up two-step sign-in. */
 export const authenticateBeforeTwoStep = authenticate({ beforeTwoStep: true });
+/** Only for asking who is signed in, and for replacing a temporary password. */
+export const authenticateBeforeNewPassword = authenticate({ beforeTwoStep: true, beforeNewPassword: true });
 
 /** For public routes that show officials more. Anything short of full access is treated as a visitor. */
 export async function identifyUser(req: AuthenticatedRequest): Promise<void> {
@@ -53,7 +56,7 @@ export async function identifyUser(req: AuthenticatedRequest): Promise<void> {
   if (!token) return;
   try {
     const user = await userForAccessToken(token);
-    if (user && !needsTwoStepSetup(user)) req.user = { id: user.id, email: user.email, role: user.role };
+    if (user && !user.mustChangePassword && !needsTwoStepSetup(user)) req.user = { id: user.id, email: user.email, role: user.role };
   } catch (error) {
     if (!(error instanceof jwt.JsonWebTokenError)) throw error;
   }
@@ -102,7 +105,7 @@ export function requireRole(allowedRoles: UserRole[]) {
 export function requirePermission(permission: Permission) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
-    let allowed = hasPermission(req.user.role, permission);
+    let allowed = await can(req.user.role, permission);
     try {
       const rows = await prisma.$queryRaw<Array<{ allowed: boolean }>>`SELECT EXISTS (SELECT 1 FROM user_role_assignments ura JOIN role_permissions rp ON rp.role_id=ura.role_id JOIN permissions p ON p.id=rp.permission_id WHERE ura.user_id=${req.user.id}::uuid AND ura.status='ACTIVE' AND ura.starts_at<=NOW() AND (ura.expires_at IS NULL OR ura.expires_at>NOW()) AND p.key=${permission}) OR EXISTS (SELECT 1 FROM delegations d WHERE d.delegatee_id=${req.user.id}::uuid AND d.permission=${permission} AND d.starts_at<=NOW() AND d.expires_at>NOW() AND d.revoked_at IS NULL) AS allowed`;
       allowed = allowed || Boolean(rows[0]?.allowed);
@@ -110,4 +113,10 @@ export function requirePermission(permission: Permission) {
     if (!allowed) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Permission denied.' } });
     next();
   };
+}
+
+/** For addresses that a field worker also uses for their own jobs: officials need the right, the worker does not. */
+export function officialNeeds(permission: Permission) {
+  const check = requirePermission(permission);
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => (req.user?.role === UserRole.FIELD_WORKER ? next() : check(req, res, next));
 }

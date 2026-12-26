@@ -5,7 +5,8 @@ import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole }
 import { PERMISSIONS, permissionCatalog } from '../services/rbac';
 import { userScope } from '../utils/scope';
 import { z } from 'zod';
-import { ACCESS, changeRole, invite, inviteAgain, listPeople, onePerson, peopleStatus, resetTwoStep, setAccess, signOutEverywhere } from '../services/people';
+import { ACCESS, STAFF_ROLES, changeRole, createPerson, newTemporaryPassword, listPeople, onePerson, peopleStatus, resetTwoStep, setAccess, signOutEverywhere } from '../services/people';
+import { readRoleRights, saveRoleRights } from '../services/roleRights';
 import { loadPolicyActor } from '../services/policies';
 
 const router = Router();
@@ -105,7 +106,7 @@ const handle = <S extends z.ZodTypeAny>(schema: S, work: (actor: Awaited<ReturnT
   const parsed = schema.safeParse(req.method === 'GET' ? req.query : req.body ?? {});
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Some of these details are not valid.', details: parsed.error.flatten().fieldErrors } });
   try {
-    const data = await work(await loadPolicyActor(prisma, req.user!.id), parsed.data, req.params.id);
+    const data = await work(await loadPolicyActor(prisma, req.user!.id), parsed.data, req.params.id ?? req.params.role);
     if (!data) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This person is not in your area.' } });
     return res.status(status).json({ success: true, data });
   } catch (error) {
@@ -120,17 +121,18 @@ const handle = <S extends z.ZodTypeAny>(schema: S, work: (actor: Awaited<ReturnT
 const nothing = z.object({}).passthrough();
 const reason = z.string().trim().min(5).max(500), nextUserId = z.string().uuid().nullish().transform((value) => value ?? null);
 const place = { role: z.nativeEnum(UserRole), zoneId: z.string().uuid().nullish(), wardId: z.string().uuid().nullish(), departmentId: z.string().uuid().nullish() };
-const invitationSchema = z.object({ ...place, email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()), name: z.string().trim().min(1).max(120).nullish().transform((value) => value ?? null), cityId: z.string().uuid() });
-/** Only outside production the answer holds the link, for people who develop without a mail service. */
-const invitationAnswer = ({ user, token, expiresAt }: Awaited<ReturnType<typeof invite>>) => ({ invitation: { userId: user.id, email: user.email, role: user.role, expiresAt, deliveryStatus: 'QUEUED', ...(process.env.NODE_ENV !== 'production' ? { token } : {}) } });
-
+const newPersonSchema = z.object({ ...place, email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()), name: z.string().trim().min(1).max(120).nullish().transform((value) => value ?? null), cityId: z.string().uuid() });
 /** GET /api/v1/users/directory — everyone who works on problems in the reader's area. */
 router.get('/directory', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), handle(z.object({ search: z.string().trim().max(100).default(''), role: z.nativeEnum(UserRole).or(z.literal('')).optional(), access: z.enum(ACCESS).or(z.literal('')).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) }), (actor, { role, access, ...rest }) => listPeople(actor, { ...rest, role: role || null, access: access || null })));
-router.post('/invitations', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_INVITE), handle(invitationSchema, async (actor, input) => invitationAnswer(await invite(actor, input)), 201));
+router.post('/', authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_INVITE), handle(newPersonSchema, (actor, input) => createPerson(actor, input), 201));
+
+/** What each role may do. Everyone who works here may read it; only the super admin changes it. */
+router.get('/role-rights', authenticateJWT, requireRole([...STAFF_ROLES, UserRole.SUPER_ADMIN]), handle(nothing, () => readRoleRights()));
+router.put('/role-rights/:role', authenticateJWT, requireRole([UserRole.SUPER_ADMIN]), handle(z.object({ changes: z.record(z.boolean()), reason }), (actor, input, role) => saveRoleRights(actor, role, input.changes, input.reason)));
 
 const ID = '/:id([0-9a-fA-F-]{36})';
 router.get(ID, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_READ), handle(nothing, (actor, _input, id) => onePerson(actor, id)));
-router.post(`${ID}/invitation`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_INVITE), handle(nothing, async (actor, _input, id) => invitationAnswer(await inviteAgain(actor, id)), 201));
+router.post(`${ID}/temporary-password`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(nothing, (actor, _input, id) => newTemporaryPassword(actor, id), 201));
 router.patch(`${ID}/status`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(z.object({ active: z.boolean(), reason, nextUserId }), (actor, input, id) => setAccess(actor, id, input.active, input.reason, input.nextUserId)));
 router.post(`${ID}/role`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(z.object({ ...place, reason, nextUserId }), (actor, { reason: why, nextUserId: next, ...rest }, id) => changeRole(actor, id, rest, why, next)));
 router.post(`${ID}/sign-out`, authenticateJWT, requirePermission(PERMISSIONS.PEOPLE_STATUS), handle(nothing, (actor, _input, id) => signOutEverywhere(actor, id)));

@@ -3,7 +3,7 @@
 import { useSite } from '@/lib/site';
 import type { ReactNode } from 'react';
 import { FiChevronDown } from 'react-icons/fi';
-import { Icon, PageHeader } from '@/components/ui';
+import { Icon, PageHeader, CityMapArt } from '@/components/ui';
 import { PublicFooter, PublicFrame } from './frame';
 
 export type DocSection = { id: string; title: string; body: ReactNode };
@@ -12,9 +12,10 @@ export function DocPage({ hadSession, title, note, sections }: { hadSession: boo
   return <PublicFrame hadSession={hadSession}>
     <div className="cq-content">
       <PageHeader title={title} note={note} />
-      <div className="cq-settings">
+      <div className="cq-settings cq-docgrid">
         <nav aria-label={title}>{sections.map((section) => <a key={section.id} href={`#${section.id}`} className="cq-nav">{section.title}</a>)}</nav>
         <div className="cq-doc">{sections.map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}><h2 id={`${section.id}-title`} className="cq-section">{section.title}</h2>{section.body}</section>)}</div>
+        <aside className="cq-splitart"><CityMapArt /></aside>
       </div>
     </div>
     <PublicFooter />

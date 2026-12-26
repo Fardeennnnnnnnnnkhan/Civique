@@ -1,9 +1,10 @@
+import { can } from '../services/rbac';
 import express, { Request, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
 import { SAYS, linkReference, listConnections, listReferences, messages, numbersOf, openConflicts, receive, retryDelivery, saveConnection, sendTest, setStatus, settleConflict, trusted, unlinkReference } from '../services/integrations';
 import { loadPolicyActor } from '../services/policies';
 import type { PolicyActor } from '../services/policies';
@@ -46,11 +47,11 @@ const handle = <S extends z.ZodTypeAny>(schema: S, work: (actor: PolicyActor, ci
   }
 };
 const ID = '([0-9a-fA-F-]{36})', nothing = z.object({}).passthrough();
-const read = [authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN])], change = [authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];
+const read = [authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN])], change = [authenticateJWT, requirePermission('settings.manage')];
 const everyone = [authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];
 const connection = z.object({ name: z.string().trim().min(2).max(80), url: z.string().trim().max(500).nullish().transform((value) => value || null) });
 router.use(featureGate('integrations'));
-router.get('/adapters', ...read, handle(nothing, async (actor, cityId) => ({ adapters: await listConnections(cityId), mayStart: actor.role === UserRole.SUPER_ADMIN, mayChange: actor.role !== UserRole.COMMISSIONER })));
+router.get('/adapters', ...read, handle(nothing, async (actor, cityId) => ({ adapters: await listConnections(cityId), mayStart: actor.role === UserRole.SUPER_ADMIN, mayChange: await can(actor.role, 'settings.manage') })));
 router.post('/adapters', ...change, handle(connection.extend({ provider: z.string().trim().toLowerCase().regex(/^[a-z0-9](-?[a-z0-9]){1,39}$/) }), async (actor, cityId, input) => ({ id: await saveConnection(actor, cityId, null, input) }), 201));
 router.put(`/adapters/:id${ID}`, ...change, handle(connection, async (actor, cityId, input, req) => ({ id: await saveConnection(actor, cityId, req.params.id, { ...input, provider: '' }) })));
 router.patch(`/adapters/:id${ID}/status`, ...change, handle(z.object({ status: z.enum(['ACTIVE', 'PAUSED', 'DISABLED']), approvalReference: z.string().trim().max(200).nullish() }), (actor, cityId, input, req) => setStatus(actor, cityId, req.params.id, input.status, input.approvalReference ?? null)));

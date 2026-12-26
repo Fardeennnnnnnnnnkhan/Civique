@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { FiCamera, FiCheckCircle, FiEye, FiMap, FiTool } from 'react-icons/fi';
-import { ButtonLink, EmptyState, Icon, Skyline } from '@/components/ui';
+import { ButtonLink, CityMapArt, EmptyState, Icon, ReportArt, RoadCrewArt } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import { kindOf, useProblems } from '@/lib/public-problems';
 import type { PublicSummary } from '@/lib/public-problems';
@@ -50,7 +50,7 @@ export function Landing() {
           <div><dt>{t('fixed')}</dt><dd>{recent.fixed}</dd></div>
           <div><dt>{t('time')}</dt><dd>{recent.medianHours < 48 ? t('hours', { count: recent.medianHours }) : t('days', { count: Math.round(recent.medianHours / 24) })}</dd></div>
         </dl><p className="cq-small cq-muted">{t('counted')} <Link href="/accountability" className="cq-link">{t('allFigures')}</Link></p></section>}
-      <div className="cq-landingart"><Skyline /></div>
+      <div className="cq-landingart" aria-hidden="true"><ReportArt /><CityMapArt /><RoadCrewArt /></div>
     </div>
     <PublicFooter />
   </>;

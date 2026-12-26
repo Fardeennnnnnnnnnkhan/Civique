@@ -15,17 +15,6 @@ import {
 } from 'react-icons/fi';
 import { API_BASE, apiFetch, type ApiError } from '../../lib/api/client';
 
-// Local development only. Production builds drop this block, so they never contain the password or the row of demo accounts.
-const DEMO = process.env.NODE_ENV === 'development' ? {
-  password: 'CiviqueDemo2026!',
-  accounts: [
-    { label: 'Citizen', mail: 'demo.citizen@civique.local', role: 'CITIZEN' as const },
-    { label: 'Ward Officer', mail: 'demo.wardofficer@civique.local', role: 'OFFICIAL' as const },
-    { label: 'Field Worker', mail: 'demo.fieldworker@civique.local', role: 'OFFICIAL' as const },
-    { label: 'Super Admin', mail: 'demo.superadmin@civique.local', role: 'OFFICIAL' as const },
-  ],
-} : null;
-
 const NOTICES: Record<string, string> = {
   'google-unavailable': 'Google sign-in is not set up yet. Use your email and password.',
   'google-cancelled': 'Google sign-in was cancelled. Try again, or use your email and password.',
@@ -37,7 +26,6 @@ const noChanges = () => () => undefined;
 const readNotice = () => NOTICES[new URLSearchParams(window.location.search).get('notice') || ''] || '';
 
 export default function SignInPage() {
-  const [roleType, setRoleType] = useState<'CITIZEN' | 'OFFICIAL'>('CITIZEN');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -64,7 +52,7 @@ export default function SignInPage() {
 
     setIsLoading(true);
     try {
-      const res = await apiFetch<any>(mfaChallenge ? '/auth/mfa/verify' : '/auth/login', {
+      const res = await apiFetch<{ user?: { role?: string }; data?: { user?: { role?: string } }; nextStep?: string | null }>(mfaChallenge ? '/auth/mfa/verify' : '/auth/login', {
         method: 'POST',
         body: JSON.stringify(
           mfaChallenge
@@ -75,7 +63,7 @@ export default function SignInPage() {
       const loggedInUser = res?.user || res?.data?.user;
       setSuccessMsg('Authentication confirmed. Entering Civique...');
       const targetRoute =
-        res?.nextStep === 'TWO_STEP_SETUP' ? '/two-step-setup' : loggedInUser?.role && loggedInUser.role !== 'CITIZEN' ? '/admin' : '/';
+        res?.nextStep === 'PASSWORD_CHANGE' ? '/change-password' : res?.nextStep === 'TWO_STEP_SETUP' ? '/two-step-setup' : loggedInUser?.role && loggedInUser.role !== 'CITIZEN' ? '/admin' : '/';
       setTimeout(() => router.push(targetRoute), 350);
     } catch (err) {
       const apiError = err as ApiError;
@@ -91,17 +79,8 @@ export default function SignInPage() {
     }
   };
 
-  const handleQuickFill = (roleEmail: string, role: 'CITIZEN' | 'OFFICIAL' = 'CITIZEN') => {
-    if (!DEMO) return;
-    setEmail(roleEmail);
-    setPassword(DEMO.password);
-    setRoleType(role);
-    setErrorMsg('');
-  };
-
   const handleGoogle = () => {
     setNoticeSeen(true);
-    if (roleType === 'OFFICIAL') return setErrorMsg(NOTICES['google-official']);
     window.location.assign(`${API_BASE}/auth/google/start`);
   };
 
@@ -139,31 +118,6 @@ export default function SignInPage() {
             </p>
           </div>
 
-          {/* Role Radio Switcher */}
-          <div className="flex items-center justify-center gap-6 mb-4 text-xs sm:text-sm font-semibold text-[#192b21]">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="roleSelector"
-                checked={roleType === 'CITIZEN'}
-                onChange={() => setRoleType('CITIZEN')}
-                className="size-4 accent-[#143527] cursor-pointer"
-              />
-              <span>As a Citizen</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="roleSelector"
-                checked={roleType === 'OFFICIAL'}
-                onChange={() => setRoleType('OFFICIAL')}
-                className="size-4 accent-[#143527] cursor-pointer"
-              />
-              <span>As an Official</span>
-            </label>
-          </div>
-
           {/* Email & Password Form */}
           <form onSubmit={handleSubmit} className="space-y-3">
             
@@ -197,7 +151,7 @@ export default function SignInPage() {
                     id="signin-email"
                     type="email"
                     required
-                    placeholder="citizen@civique.local"
+                    placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full bg-transparent text-xs sm:text-sm font-medium text-[#192b21] placeholder:text-[#9ca8a0] focus:outline-none"
@@ -296,7 +250,7 @@ export default function SignInPage() {
           {/* Centered OR Divider */}
           <div className="relative my-3 flex items-center justify-center">
             <div className="w-full border-t border-[#e2e7dc]" />
-            <span className="absolute bg-white px-3 text-[10px] font-bold text-[#8d9e92] uppercase tracking-wider">
+            <span className="absolute bg-white px-3 text-[10px] font-bold text-[#5b6e62] uppercase tracking-wider">
               OR
             </span>
           </div>
@@ -336,30 +290,10 @@ export default function SignInPage() {
               Sign Up
             </Link>
           </div>
-
-          {/* Quick Demo Credentials Footer Pills */}
-          {DEMO && <div className="mt-3.5 pt-2.5 border-t border-[#e8ece3] text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8d9e92] block mb-1.5">
-              Quick Demo Accounts (Password: <code className="font-mono text-black font-semibold">{DEMO.password}</code>)
-            </span>
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {DEMO.accounts.map((c) => (
-                <button
-                  key={c.mail}
-                  type="button"
-                  onClick={() => handleQuickFill(c.mail, c.role)}
-                  className="rounded-full bg-white border border-[#dce2d6] px-2.5 py-0.5 text-[10px] font-bold text-[#35483e] hover:bg-[#143527] hover:text-white hover:border-[#143527] transition-all cursor-pointer shadow-2xs"
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>}
-
         </div>
 
         {/* Footer Note */}
-        <p className="text-[11px] text-[#8a9b8e] text-center lg:text-left shrink-0">
+        <p className="text-[11px] text-[#5b6e62] text-center lg:text-left shrink-0">
           © 2026 Civique Platform. Indore Municipal Corporation (IMC).
         </p>
       </div>

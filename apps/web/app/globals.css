@@ -15,6 +15,7 @@
   --primary-foreground: #ffffff;
   --secondary: #ffffff;
   --secondary-foreground: var(--foreground);
+  --canvas: #f7f9f6;
   --muted: #f6f8f4;
   --muted-foreground: #5b6e62;
   --accent: #e8f3ec;

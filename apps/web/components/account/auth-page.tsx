@@ -6,14 +6,16 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { IconType } from 'react-icons';
 import { FiAlertCircle } from 'react-icons/fi';
-import { Button, ButtonLink, Icon, Skyline, Wordmark, showToast } from '@/components/ui';
+import { Button, ButtonLink, ART, Icon, Wordmark, showToast } from '@/components/ui';
 import type { Tone } from '@/components/ui';
 
 export type Line = 'report' | 'password' | 'official' | 'twoStep';
+const SCENE = { report: 'report', password: 'secure', official: 'crew', twoStep: 'secure' } as const;
 
 /** The frame of every account page, matching the sign-in and sign-up pages. */
 export function AuthPage({ title, intro, line, icon, tone = 'neutral', children }: { title: string; intro?: ReactNode; line: Line; icon?: IconType; tone?: Tone; children?: ReactNode }) {
   const t = useTranslations('account');
+  const Art = ART[SCENE[line]];
   return (
     <div className="cq-ui cq-auth">
       <div className="cq-authside">
@@ -26,7 +28,7 @@ export function AuthPage({ title, intro, line, icon, tone = 'neutral', children 
         </main>
         <p className="cq-small cq-muted">{t('footer')}</p>
       </div>
-      <aside className="cq-authart"><p>{t(`line.${line}`)}</p><Skyline /></aside>
+      <aside className="cq-authart"><p>{t(`line.${line}`)}</p><Art /></aside>
     </div>
   );
 }

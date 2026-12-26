@@ -1,15 +1,16 @@
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { AuthTokenPurpose, IncidentStatus, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { userScope } from '../utils/scope';
 import type { ScopedUser } from '../utils/scope';
 import { revokeAllSessions } from '../utils/sessions';
-import { officialArea, sendInvitationEmail } from './accountEmails';
 import { recordAdminEvent } from './adminHistory';
 import { revokeOpenAuthActionTokens } from './authTokens';
 import { CLOCK_RUNS } from './deadlines';
 import { deviceLabel } from './deviceLabel';
 import { giveJob } from './fieldJob';
-import { PERMISSIONS, hasPermission } from './rbac';
+import { PERMISSIONS, can } from './rbac';
 import { assignLeastLoadedWardOfficer } from './triageAssignment';
 
 /** People who work on problems. Citizens are never listed or managed here. */
@@ -24,22 +25,27 @@ export type Access = (typeof ACCESS)[number];
 const openInvitation = (now: Date): Prisma.AuthActionTokenWhereInput => ({ purpose: AuthTokenPurpose.INVITATION, usedAt: null, revokedAt: null, expiresAt: { gt: now } });
 /** Someone who never opened the account has no password and no Google sign-in. */
 const neverOpened = { passwordHash: null, googleSubject: null, active: false } satisfies Prisma.UserWhereInput;
+/** "invited" waits for the first sign-in; "expired" needs a new temporary password. */
 const accessFilter = (access: Access, now: Date): Prisma.UserWhereInput => ({
-  active: { active: true }, invited: { ...neverOpened, authActionTokens: { some: openInvitation(now) } }, expired: { ...neverOpened, authActionTokens: { none: openInvitation(now) } }, off: { active: false, OR: [{ passwordHash: { not: null } }, { googleSubject: { not: null } }] },
+  active: { active: true, mustChangePassword: false },
+  invited: { OR: [{ active: true, mustChangePassword: true, temporaryPasswordExpiresAt: { gt: now } }, { ...neverOpened, authActionTokens: { some: openInvitation(now) } }] },
+  expired: { OR: [{ active: true, mustChangePassword: true, temporaryPasswordExpiresAt: { lte: now } }, { ...neverOpened, authActionTokens: { none: openInvitation(now) } }] },
+  off: { active: false, OR: [{ passwordHash: { not: null } }, { googleSubject: { not: null } }] },
 })[access];
 const inArea = (actor: Actor): Prisma.UserWhereInput => ({ AND: [userScope(actor), { role: { in: actor.role === UserRole.SUPER_ADMIN ? [...STAFF_ROLES, UserRole.SUPER_ADMIN] : STAFF_ROLES }, deletedAt: null }] });
 
 const fields = {
-  id: true, email: true, displayName: true, phoneNumber: true, role: true, active: true, passwordHash: true, googleSubject: true, cityId: true, zoneId: true, wardId: true, departmentId: true, createdAt: true, mfaEnabled: true,
+  id: true, email: true, displayName: true, phoneNumber: true, role: true, active: true, passwordHash: true, googleSubject: true, mustChangePassword: true, temporaryPasswordExpiresAt: true, cityId: true, zoneId: true, wardId: true, departmentId: true, createdAt: true, mfaEnabled: true,
   city: { select: { name: true } }, zone: { select: { name: true } }, ward: { select: { name: true } }, authActionTokens: { where: { purpose: AuthTokenPurpose.INVITATION }, orderBy: { createdAt: 'desc' }, take: 1, select: { expiresAt: true, usedAt: true, revokedAt: true } },
   sessions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, lastUsedAt: true } },
 } satisfies Prisma.UserSelect;
 type Row = Prisma.UserGetPayload<{ select: typeof fields }>;
-function toPerson({ passwordHash, googleSubject, authActionTokens: [invitation], sessions: [session], city, zone, ward, ...person }: Row, departments: Map<string, string>, now: Date) {
+function toPerson({ passwordHash, googleSubject, mustChangePassword, temporaryPasswordExpiresAt, authActionTokens: [invitation], sessions: [session], city, zone, ward, ...person }: Row, departments: Map<string, string>, now: Date) {
   const opened = Boolean(passwordHash || googleSubject);
   const open = invitation && !invitation.usedAt && !invitation.revokedAt && invitation.expiresAt > now;
-  const access: Access = person.active ? 'active' : opened ? 'off' : open ? 'invited' : 'expired';
-  return { ...person, access, name: person.displayName, department: person.departmentId ? departments.get(person.departmentId) ?? null : null, city: city?.name ?? null, zone: zone?.name ?? null, ward: ward?.name ?? null, lastSeenAt: session ? session.lastUsedAt ?? session.createdAt : null, invitationEndsAt: access === 'invited' ? invitation.expiresAt : null };
+  const waiting = temporaryPasswordExpiresAt && temporaryPasswordExpiresAt > now ? 'invited' : 'expired';
+  const access: Access = person.active ? (mustChangePassword ? waiting : 'active') : opened ? 'off' : open ? 'invited' : 'expired';
+  return { ...person, access, name: person.displayName, department: person.departmentId ? departments.get(person.departmentId) ?? null : null, city: city?.name ?? null, zone: zone?.name ?? null, ward: ward?.name ?? null, lastSeenAt: session ? session.lastUsedAt ?? session.createdAt : null, invitationEndsAt: access === 'invited' ? (mustChangePassword ? temporaryPasswordExpiresAt : invitation.expiresAt) : null };
 }
 const OPEN_JOB = { status: { in: ['ASSIGNED', 'IN_PROGRESS'] as string[] } };
 const departmentNames = async () => new Map((await prisma.department.findMany({ select: { id: true, name: true } })).map((item) => [item.id, item.name]));
@@ -56,18 +62,18 @@ export async function listPeople(actor: Actor, { search, role, access, page, lim
     ...[{}, { role: UserRole.FIELD_WORKER }, { role: UserRole.WARD_OFFICER }].map((extra) => prisma.user.count({ where: { AND: [inArea(actor), { active: true }, extra] } })),
   ]);
   const open = new Map([...jobs.map((item) => [item.workerId, item._count] as const), ...owned.map((item) => [item.triageOwnerId!, item._count] as const)]);
-  return { people: rows.map((row) => { const { mfaEnabled: _mfa, createdAt: _created, ...person } = toPerson(row, departments, now); return { ...person, openWork: open.get(row.id) ?? 0 }; }), counts: { active: counts[0], workers: counts[1], officers: counts[2] }, pagination: { page, limit, total }, mayInvite: hasPermission(actor.role, PERMISSIONS.PEOPLE_INVITE) };
+  return { people: rows.map((row) => { const { mfaEnabled: _mfa, createdAt: _created, ...person } = toPerson(row, departments, now); return { ...person, openWork: open.get(row.id) ?? 0 }; }), counts: { active: counts[0], workers: counts[1], officers: counts[2] }, pagination: { page, limit, total }, mayInvite: await can(actor.role, PERMISSIONS.PEOPLE_INVITE) };
 }
 
 /** Whether `actor` may change this account: a higher rank, the right to do so, and never their own. */
-const mayManage = (actor: Actor, target: { id: string; role: UserRole }) => hasPermission(actor.role, PERMISSIONS.PEOPLE_STATUS) && target.id !== actor.id && RANK[target.role] < RANK[actor.role];
+const mayManage = async (actor: Actor, target: { id: string; role: UserRole }) => target.id !== actor.id && RANK[target.role] < RANK[actor.role] && await can(actor.role, PERMISSIONS.PEOPLE_STATUS);
 
 export async function onePerson(actor: Actor, id: string) {
   const now = new Date();
   const row = await prisma.user.findFirst({ where: { AND: [{ id }, inArea(actor)] }, select: fields });
   if (!row) return null;
   const person = toPerson(row, await departmentNames(), now);
-  const manage = mayManage(actor, person);
+  const manage = await mayManage(actor, person);
   const work = { select: { id: true, publicTrackingId: true, category: true, status: true, slaDeadline: true, deadlinePausedAt: true, resolvedAt: true, ward: { select: { name: true } }, reports: { orderBy: { createdAt: 'asc' as const }, take: 1, select: { title: true } } } };
   const [events, sessions, jobs, openJobs, repairs, repairCount, owned, ownedCount, fixed, late, assignments, department, routes] = await Promise.all([
     prisma.adminEvent.findMany({ where: { targetId: id }, orderBy: { sequence: 'desc' }, take: 50, select: { id: true, action: true, actorId: true, actorRole: true, reason: true, details: true, createdAt: true } }),
@@ -124,7 +130,7 @@ async function target(tx: Prisma.TransactionClient, actor: Actor, id: string) {
   const person = await tx.user.findFirst({ where: { AND: [{ id }, inArea(actor)] } });
   if (!person) throw fail('NOT_FOUND', 'This person is not in your area.');
   if (id === actor.id) throw fail('SELF_STATUS_CHANGE', 'You cannot change your own account here.');
-  if (!mayManage(actor, person)) throw fail('FORBIDDEN', 'You cannot change someone at or above your own role.');
+  if (!await mayManage(actor, person)) throw fail('FORBIDDEN', 'You cannot change someone at or above your own role.');
   return person;
 }
 
@@ -159,7 +165,7 @@ export async function setAccess(actor: Actor, id: string, active: boolean, reaso
   return prisma.$transaction(async (tx) => {
     const person = await target(tx, actor, id);
     if (person.active === active) throw fail('INVALID_STATE', active ? 'This person can already sign in.' : 'Access is already off.');
-    if (active && !person.passwordHash && !person.googleSubject) throw fail('INVALID_STATE', 'This person has not accepted the invitation yet. Send it again.');
+    if (active && !person.passwordHash && !person.googleSubject) throw fail('INVALID_STATE', 'This person has no password yet. Make a temporary one.');
     await tx.user.update({ where: { id }, data: { active } });
     let moved = { jobs: 0, problems: 0 };
     if (!active) {
@@ -216,27 +222,46 @@ export async function resetTwoStep(actor: Actor, id: string, reason: string) {
   });
 }
 
-/** Invites someone, or sends a new link. An older link stops working. */
-export async function invite(actor: Actor, input: Place & { email: string; name: string | null }) {
+/** Letters and digits that cannot be mistaken for each other when read out or copied by hand. */
+const SMALL = 'abcdefghjkmnpqrstuvwxyz', CAPITAL = 'ABCDEFGHJKMNPQRSTUVWXYZ', DIGIT = '23456789';
+export const TEMPORARY_PASSWORD_LIFETIME_MS = 72 * 60 * 60 * 1000;
+export function temporaryPassword(): string {
+  const pick = (from: string) => from[crypto.randomInt(from.length)];
+  const characters = [pick(SMALL), pick(CAPITAL), pick(DIGIT), ...Array.from({ length: 7 }, () => pick(SMALL + CAPITAL + DIGIT))];
+  for (let index = characters.length - 1; index > 0; index -= 1) { const other = crypto.randomInt(index + 1); [characters[index], characters[other]] = [characters[other], characters[index]]; }
+  return characters.join('');
+}
+const newCredentials = async () => {
+  const password = temporaryPassword();
+  return { password, data: { passwordHash: await bcrypt.hash(password, 12), mustChangePassword: true, temporaryPasswordExpiresAt: new Date(Date.now() + TEMPORARY_PASSWORD_LIFETIME_MS), active: true } };
+};
+
+/** Makes the account. The temporary password is in this answer and nowhere else. */
+export async function createPerson(actor: Actor, input: Place & { email: string; name: string | null }) {
   const place = await placeFor(actor, input);
+  const { password, data: credentials } = await newCredentials();
   return prisma.$transaction(async (tx) => {
     const existing = await tx.user.findUnique({ where: { email: input.email }, select: { id: true, passwordHash: true, active: true, googleSubject: true, deletedAt: true, role: true } });
     if (existing && (existing.passwordHash || existing.active || existing.googleSubject || existing.deletedAt || existing.role === UserRole.CITIZEN)) throw fail('USER_EXISTS', 'This person already has an account.');
-    const data = { ...place, email: input.email, displayName: input.name, active: false };
+    const data = { ...place, ...credentials, email: input.email, displayName: input.name, emailVerifiedAt: new Date() };
     const user = existing ? await tx.user.update({ where: { id: existing.id }, data }) : await tx.user.create({ data });
-    return finishInvitation(tx, actor, user, 'INVITED');
+    await revokeOpenAuthActionTokens(tx, user.id);
+    await recordAdminEvent(tx, { cityId: user.cityId, area: 'people', action: 'ACCOUNT_CREATED', actorId: actor.id, actorRole: actor.role, targetId: user.id, details: { role: user.role } });
+    return { userId: user.id, email: input.email, role: user.role, temporaryPassword: password, expiresAt: credentials.temporaryPasswordExpiresAt };
   });
 }
-async function finishInvitation(tx: Prisma.TransactionClient, actor: Actor, user: { id: string; email: string | null; role: UserRole; cityId: string | null; zoneId: string | null; wardId: string | null; departmentId: string | null }, action: 'INVITED' | 'INVITED_AGAIN') {
-  await revokeOpenAuthActionTokens(tx, user.id);
-  const issued = await sendInvitationEmail(tx, { id: user.id, email: user.email!, role: user.role }, await officialArea(tx, user), actor.id);
-  await recordAdminEvent(tx, { cityId: user.cityId, area: 'people', action, actorId: actor.id, actorRole: actor.role, targetId: user.id, details: { role: user.role } });
-  return { user, ...issued };
-}
-export async function inviteAgain(actor: Actor, id: string) {
+
+/** For someone who forgot the password or never used the first one. They are signed out everywhere. */
+export async function newTemporaryPassword(actor: Actor, id: string) {
+  const { password, data } = await newCredentials();
   return prisma.$transaction(async (tx) => {
     const person = await target(tx, actor, id);
-    if (person.active || person.passwordHash || person.googleSubject) throw fail('INVALID_STATE', 'This person already opened the account.');
-    return finishInvitation(tx, actor, person, 'INVITED_AGAIN');
+    if (!person.active && (person.passwordHash || person.googleSubject)) throw fail('INVALID_STATE', 'Turn access on first.');
+    await tx.user.update({ where: { id }, data: { ...data, emailVerifiedAt: person.emailVerifiedAt ?? new Date() } });
+    await revokeAllSessions(id, tx);
+    await revokeOpenAuthActionTokens(tx, id);
+    await tx.securityEvent.create({ data: { type: 'PASSWORD_RESET', userId: id, success: true, metadata: { actorId: actor.id, reason: 'TEMPORARY_PASSWORD_ISSUED' } } });
+    await recordAdminEvent(tx, { cityId: person.cityId, area: 'people', action: 'PASSWORD_ISSUED', actorId: actor.id, actorRole: actor.role, targetId: id });
+    return { userId: id, email: person.email!, temporaryPassword: password, expiresAt: data.temporaryPasswordExpiresAt };
   });
 }

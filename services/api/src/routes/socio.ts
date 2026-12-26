@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, identifyUser, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, requirePermission, requireRole } from '../middleware/auth';
 import { appeal, cases, cityUpdate, claims, comment, complain, decide, editComment, feed, follow, hidePerson, mark, myPage, onePost, publish, reviewAppeal, reviewClaim, setAlias, showPerson, withdraw } from '../services/community';
 import type { Reader } from '../services/community';
 import { loadPolicyActor } from '../services/policies';
@@ -28,7 +28,7 @@ const maybe = async (req: AuthenticatedRequest, _res: Response, next: NextFuncti
 const reader = (req: AuthenticatedRequest): Reader => (req.user ? { id: req.user.id, role: req.user.role as UserRole } : null);
 // Counted per person: many phones share one internet address.
 const citizen = [authenticateJWT, requireRole([UserRole.CITIZEN]), rateLimit({ windowMs: 60_000, max: 60, keyGenerator: (req) => perPerson(req), standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'TOO_MANY', message: 'Please wait a minute.' } } })];
-const official = [authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];
+const official = [authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), requirePermission('moderation.manage')];
 const ID = '([0-9a-fA-F-]{36})', nothing = z.object({}).passthrough(), uuid = z.string().uuid(), reason = z.string().trim().min(5).max(500), flag = z.enum(['true', 'false']).optional();
 const target = z.object({ postId: uuid.nullish().transform((value) => value ?? null), commentId: uuid.nullish().transform((value) => value ?? null) });
 const one = (value: { postId: string | null; commentId: string | null }) => { if (Boolean(value.postId) === Boolean(value.commentId)) throw Object.assign(new Error('This is gone already.'), { code: 'NOT_FOUND' }); return value; };

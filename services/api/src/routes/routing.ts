@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
 import { previewRouting, SUPPORTED_CATEGORIES, normalizeCategory, routingScopeError } from '../services/routing';
 
 const router = Router();
@@ -26,7 +26,7 @@ router.get('/rules', authenticateJWT, requireRole(admins), async (req: Authentic
   res.json({ success: true, rules });
 });
 
-router.post('/rules', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/rules', authenticateJWT, requirePermission('settings.manage'), async (req: AuthenticatedRequest, res: Response) => {
   const { category, cityId, wardId, departmentId, priority = 0, effectiveFrom, effectiveUntil } = req.body as Record<string, unknown>;
   if (typeof category !== 'string' || typeof departmentId !== 'string') return res.status(400).json({ success: false, error: { code: 'INVALID_RULE', message: 'category and departmentId are required.' } });
   const actor = await prisma.user.findUnique({ where: { id: req.user!.id } });
@@ -40,7 +40,7 @@ router.post('/rules', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRol
   res.status(201).json({ success: true, rule });
 });
 
-router.patch('/rules/:id', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/rules/:id', authenticateJWT, requirePermission('settings.manage'), async (req: AuthenticatedRequest, res: Response) => {
   const existing = await (prisma as any).routingRule.findUnique({ where: { id: req.params.id }, include: { department: true } });
   if (!existing) return res.status(404).json({ success: false, error: { code: 'RULE_NOT_FOUND', message: 'Routing rule not found.' } });
   const actor = await prisma.user.findUnique({ where: { id: req.user!.id } });

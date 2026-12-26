@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FiEye, FiEyeOff, FiCheck, FiAlertCircle, FiArrowRight, FiUser, FiMail, FiLock } from 'react-icons/fi';
+import { ReportArt } from '../../components/ui/art';
 import { PENDING_EMAIL_KEY, apiFetch } from '../../lib/api/client';
 
 export default function SignUpPage() {
@@ -231,7 +232,7 @@ export default function SignUpPage() {
         </div>
 
         {/* Footer Note */}
-        <p className="text-[11px] text-[#8a9b8e] text-center lg:text-left shrink-0">
+        <p className="text-[11px] text-[#5b6e62] text-center lg:text-left shrink-0">
           © 2026 Civique Platform. Indore Municipal Corporation (IMC).
         </p>
       </div>
@@ -265,144 +266,8 @@ export default function SignUpPage() {
 
         </div>
 
-        {/* Bottom: The Architectural Building Skyline (Anchored flush to bottom & right like Dribbble) */}
-        <div className="absolute bottom-0 right-0 w-[96%] xl:w-[92%] 2xl:w-[88%] h-[58vh] xl:h-[64vh] max-h-[620px] pointer-events-none flex items-end justify-end">
-          <svg
-            viewBox="0 0 760 500"
-            preserveAspectRatio="xMaxYMax meet"
-            className="w-full h-full select-none"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            {/* Background Skyline Buildings */}
-            <polygon
-              points="90,450 170,340 220,380 220,496 90,496"
-              fill="#d8ece4"
-              stroke="#143527"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <line x1="105" y1="435" x2="155" y2="375" stroke="#143527" strokeWidth="2.5" />
-            <line x1="120" y1="450" x2="170" y2="390" stroke="#143527" strokeWidth="2.5" />
-            <line x1="135" y1="465" x2="185" y2="405" stroke="#143527" strokeWidth="2.5" />
-            <line x1="150" y1="480" x2="200" y2="420" stroke="#143527" strokeWidth="2.5" />
-
-            <polygon
-              points="180,300 300,195 370,245 370,496 180,496"
-              fill="#ffffff"
-              stroke="#143527"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="180,300 220,260 340,165 300,195"
-              fill="#eaf4ee"
-              stroke="#143527"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <line x1="220" y1="320" x2="220" y2="496" stroke="#143527" strokeWidth="2" strokeDasharray="6 6" />
-            <line x1="250" y1="300" x2="250" y2="496" stroke="#143527" strokeWidth="2" strokeDasharray="6 6" />
-            <line x1="280" y1="280" x2="280" y2="496" stroke="#143527" strokeWidth="2" strokeDasharray="6 6" />
-            <line x1="310" y1="260" x2="310" y2="496" stroke="#143527" strokeWidth="2" strokeDasharray="6 6" />
-            <line x1="340" y1="270" x2="340" y2="496" stroke="#143527" strokeWidth="2" strokeDasharray="6 6" />
-
-            <polygon
-              points="370,245 450,205 450,496 370,496"
-              fill="#ffffff"
-              stroke="#143527"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <line x1="390" y1="265" x2="390" y2="485" stroke="#143527" strokeWidth="2.5" strokeDasharray="8 6" />
-            <line x1="410" y1="255" x2="410" y2="485" stroke="#143527" strokeWidth="2.5" strokeDasharray="8 6" />
-            <line x1="430" y1="245" x2="430" y2="485" stroke="#143527" strokeWidth="2.5" strokeDasharray="8 6" />
-
-            {/* Central Hero Skyscraper */}
-            <polygon
-              points="450,160 565,90 565,496 450,496"
-              fill="#fcfcf8"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="565,90 635,130 635,496 565,496"
-              fill="#f7f6ec"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="450,160 510,80 625,20 565,90"
-              fill="#e8f3ec"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-
-            <line x1="475" y1="190" x2="475" y2="485" stroke="#ea580c" strokeWidth="3.2" strokeDasharray="10 8" strokeLinecap="round" />
-            <line x1="500" y1="175" x2="500" y2="485" stroke="#ea580c" strokeWidth="3.2" strokeDasharray="10 8" strokeLinecap="round" />
-            <line x1="525" y1="160" x2="525" y2="485" stroke="#ea580c" strokeWidth="3.2" strokeDasharray="10 8" strokeLinecap="round" />
-            <line x1="548" y1="145" x2="548" y2="485" stroke="#ea580c" strokeWidth="3.2" strokeDasharray="10 8" strokeLinecap="round" />
-
-            {/* Rightmost Skyscraper */}
-            <polygon
-              points="635,130 730,175 730,496 635,496"
-              fill="#ffffff"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="730,175 760,195 760,496 730,496"
-              fill="#f4f7f4"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="635,130 680,95 760,140 730,175"
-              fill="#e8f3ec"
-              stroke="#143527"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <line x1="665" y1="190" x2="665" y2="496" stroke="#143527" strokeWidth="2.2" strokeDasharray="8 6" />
-            <line x1="695" y1="210" x2="695" y2="496" stroke="#143527" strokeWidth="2.2" strokeDasharray="8 6" />
-            <line x1="745" y1="230" x2="745" y2="496" stroke="#143527" strokeWidth="2.2" strokeDasharray="8 6" />
-
-            {/* Foreground Pavilion */}
-            <polygon
-              points="330,385 420,335 420,496 330,496"
-              fill="#fae4dd"
-              stroke="#143527"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <line x1="345" y1="395" x2="405" y2="360" stroke="#e07a5f" strokeWidth="2.5" />
-            <line x1="345" y1="415" x2="405" y2="380" stroke="#e07a5f" strokeWidth="2.5" />
-            <line x1="345" y1="435" x2="405" y2="400" stroke="#e07a5f" strokeWidth="2.5" />
-            <line x1="345" y1="455" x2="405" y2="420" stroke="#e07a5f" strokeWidth="2.5" />
-            <line x1="345" y1="475" x2="405" y2="440" stroke="#e07a5f" strokeWidth="2.5" />
-
-            {/* Foreground Trees */}
-            <circle cx="230" cy="435" r="32" fill="#ffffff" stroke="#143527" strokeWidth="3" />
-            <line x1="230" y1="467" x2="230" y2="496" stroke="#143527" strokeWidth="3" />
-            <line x1="230" y1="425" x2="215" y2="415" stroke="#143527" strokeWidth="2.5" />
-            <line x1="230" y1="440" x2="245" y2="430" stroke="#143527" strokeWidth="2.5" />
-
-            <circle cx="640" cy="445" r="42" fill="#ffffff" stroke="#143527" strokeWidth="3.2" />
-            <line x1="640" y1="487" x2="640" y2="496" stroke="#143527" strokeWidth="3.2" />
-            <line x1="640" y1="435" x2="625" y2="425" stroke="#143527" strokeWidth="2.5" />
-            <line x1="640" y1="450" x2="655" y2="440" stroke="#143527" strokeWidth="2.5" />
-
-            <circle cx="705" cy="470" r="22" fill="#ffffff" stroke="#143527" strokeWidth="3" />
-            <line x1="705" y1="492" x2="705" y2="496" stroke="#143527" strokeWidth="3" />
-
-            {/* Baseline Ground Line */}
-            <line x1="40" y1="496" x2="760" y2="496" stroke="#143527" strokeWidth="3.5" />
-          </svg>
+        <div className="pointer-events-none flex min-h-0 flex-1 items-end px-8 xl:px-14 pb-6">
+          <div className="mx-auto w-full max-w-[760px]"><ReportArt /></div>
         </div>
 
       </div>

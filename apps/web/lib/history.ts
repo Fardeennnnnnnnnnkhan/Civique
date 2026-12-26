@@ -4,7 +4,7 @@ import { useCategoryLabel } from './incidents';
 import { shortDate } from './locale';
 
 export const KINDS = ['incident', 'people', 'settings', 'automatic'] as const;
-export type Change = { group: 'type' | 'route' | 'hours' | 'rule' | 'staff' | 'citizens'; key: string; part: 'active' | 'aiSuggests' | 'app' | 'email' | null; from: string | number | boolean | null; to: string | number | boolean | null };
+export type Change = { group: 'type' | 'route' | 'hours' | 'rule' | 'staff' | 'citizens' | 'right'; key: string; part: 'active' | 'aiSuggests' | 'app' | 'email' | null; from: string | number | boolean | null; to: string | number | boolean | null };
 export type Entry = {
   id: string; number: string; kind: (typeof KINDS)[number]; event: string; at: string; seal: string; sealBefore: string | null;
   who: { type: 'staff' | 'citizen' | 'system' | 'former'; name: string | null; role: 'FIELD_WORKER' | null };
@@ -23,11 +23,12 @@ export function useHistoryText(locale: string) {
   const priority = useTranslations('priority');
   const alerts = useTranslations('settings.alertsPart');
   const label = useCategoryLabel();
+  const rights = useTranslations('rights');
   const level = (value: string) => (['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(value) ? priority(value as 'LOW') : value);
   const plain = (value: Change['from']) => (value === null || value === '' ? t('nothing') : typeof value === 'boolean' ? t(value ? 'on' : 'off') : String(value));
   const title = (entry: Entry) => { const key = `event.${entry.event}` as 'event.INCIDENT_CREATED'; return t.has(key) ? t(key) : entry.event.replaceAll('_', ' ').toLowerCase().replace(/^./, (letter) => letter.toUpperCase()); };
   const change = ({ group, key, part, from, to }: Change) => {
-    const name = group === 'type' || group === 'route' ? label(key) : group === 'staff' || group === 'citizens' ? alerts(`row.${key as 'job'}`) : group === 'rule' && RULES.some((rule) => rule === key) ? t(`rule.${key as 'warningHours'}`) : key;
+    const name = group === 'type' || group === 'route' ? label(key) : group === 'staff' || group === 'citizens' ? alerts(`row.${key as 'job'}`) : group === 'right' ? rights(`right.${key.replace('.', '_') as 'audit_read'}`) : group === 'rule' && RULES.some((rule) => rule === key) ? t(`rule.${key as 'warningHours'}`) : key;
     return { name: part ? `${name}, ${t(`part.${part}`)}` : name, value: `${plain(from)} → ${plain(to)}` };
   };
   const detail = ({ event, facts, changes }: Entry) => {

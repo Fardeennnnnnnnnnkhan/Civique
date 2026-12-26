@@ -2,7 +2,7 @@ import { Response, Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, officialNeeds, requireRole } from '../middleware/auth';
 import { ASSET_KINDS, CONDITIONS, WORK, addWork, applyImport, assetsFor, importsOf, linkAsset, listAssets, oneAsset, previewImport, publicAsset, retireAsset, saveAsset, undoImport, unlinkAsset } from '../services/assets';
 import type { AssetKind } from '../services/assets';
 import { loadPolicyActor } from '../services/policies';
@@ -50,7 +50,8 @@ router.post(`/assets/:id${ID}/maintenance-events`, ...officials, handle(z.object
 }, 201));
 
 const forIncidents = [featureGate('assets'), authenticateJWT, requireRole([UserRole.FIELD_WORKER, ...OFFICIALS])];
+const changeLinks = [...forIncidents, officialNeeds('problems.decide')];
 router.get(`/incidents/:id${ID}/assets`, ...forIncidents, handle(nothing, (actor, _input, req) => assetsFor(actor, req.params.id)));
-router.post(`/incidents/:id${ID}/asset-links`, ...forIncidents, handle(z.object({ assetId: z.string().uuid() }), (actor, input, req) => linkAsset(actor, req.params.id, input.assetId), 201));
-router.delete(`/incidents/:id${ID}/asset-links/:link${ID}`, ...forIncidents, handle(nothing, (actor, _input, req) => unlinkAsset(actor, req.params.id, req.params.link)));
+router.post(`/incidents/:id${ID}/asset-links`, ...changeLinks, handle(z.object({ assetId: z.string().uuid() }), (actor, input, req) => linkAsset(actor, req.params.id, input.assetId), 201));
+router.delete(`/incidents/:id${ID}/asset-links/:link${ID}`, ...changeLinks, handle(nothing, (actor, _input, req) => unlinkAsset(actor, req.params.id, req.params.link)));
 export default router;

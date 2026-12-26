@@ -1,3 +1,4 @@
+import { can } from './rbac';
 import crypto from 'crypto';
 import { IncidentStatus, Prisma } from '@prisma/client';
 import { prisma } from '../db';
@@ -141,7 +142,7 @@ export async function duplicateReview(actor: PolicyActor, reference: string) {
     orderBy: { createdAt: 'desc' }, select: problemFields,
   });
   if (!source) throw fail('NOT_FOUND', 'The problem was not found in your area.');
-  const canDecide = canTriage(actor, source);
+  const canDecide = await can(actor.role, 'problems.decide') && canTriage(actor, source);
   if (source.status === IncidentStatus.DUPLICATE) {
     const [join] = await joinOf(prisma, source.id);
     // The other problem may have moved out of this official's area since.

@@ -23,19 +23,26 @@ const SETTINGS: NavigationItem[] = [
   { key: 'areas', href: '/admin/settings/areas', icon: FiMap }, { key: 'departments', href: '/admin/settings/departments', icon: FiBriefcase }, { key: 'types', href: '/admin/settings/types', icon: FiTag }, { key: 'routing', href: '/admin/settings/routing', icon: FiCornerUpRight },
   { key: 'rules', href: '/admin/settings/rules', icon: FiClock }, { key: 'alerts', href: '/admin/settings/alerts', icon: FiBell }, { key: 'contact', href: '/admin/settings/contact', icon: FiMail }, { key: 'features', href: '/admin/settings/features', icon: FiGrid }, { key: 'healthWeights', href: '/admin/settings/health', icon: FiHeart, feature: 'health' }, { key: 'system', href: '/admin/settings/system', icon: FiActivity },
 ];
-export const maySetUp = (role: string) => role === 'CITY_ADMIN' || role === 'SUPER_ADMIN';
-export const mayReadHistory = (role: string) => maySetUp(role) || role === 'COMMISSIONER';
+/* What an admin lets each role do comes with the signed-in person. The server enforces the same list. */
+export const may = (permissions: string[] | undefined, right: string) => Boolean(permissions?.includes(right));
 /** The sections of Settings, for the people who may change them. */
-export const settingsPages = (role: string): NavigationItem[] => (maySetUp(role) ? SETTINGS : []);
+export const settingsPages = (permissions?: string[]): NavigationItem[] => (may(permissions, 'settings.manage') ? SETTINGS : []);
 /** Found by search, not in the menu. */
-export const morePages = (role: string): NavigationItem[] => [{ key: 'roles', href: '/admin/people/roles', icon: FiShield }, ...settingsPages(role)];
+export const morePages = (permissions?: string[]): NavigationItem[] => [{ key: 'roles', href: '/admin/people/roles', icon: FiShield }, ...settingsPages(permissions)];
 
+/** Menu entries that are only of use with a right. */
+const NEEDS: Partial<Record<NavKey, string>> = { settings: 'settings.manage', audit: 'audit.read', people: 'people.read', analytics: 'analytics.read', predictions: 'analytics.read', moderation: 'moderation.manage' };
 export const switchedOn = (items: NavigationItem[], features: Record<Feature, boolean> | undefined) => items.filter((item) => !item.feature || features?.[item.feature]);
 
 export const shellKind = (role: string): ShellKind => (role === 'CITIZEN' ? 'citizen' : role === 'FIELD_WORKER' ? 'worker' : 'official');
 const GUEST: NavigationGroup[] = [{ items: NAVIGATION.citizen[0].items.map((item) => (item.key === 'myReports' ? { key: 'track', href: '/track', icon: FiSearch } : item)) }];
-export const navigationFor = (role: string, guest = false): NavigationGroup[] => (guest ? GUEST : shellKind(role) !== 'official' || role === 'SUPER_ADMIN' ? NAVIGATION[shellKind(role)]
-  : NAVIGATION.official.map((group) => ({ ...group, items: group.items.filter((item) => item.key !== 'cities' && (item.key !== 'settings' || maySetUp(role)) && ((item.key !== 'audit' && item.key !== 'connections') || mayReadHistory(role))) })));
+export const navigationFor = (role: string, guest = false, permissions?: string[]): NavigationGroup[] => {
+  if (guest) return GUEST;
+  const kind = shellKind(role);
+  if (kind !== 'official') return NAVIGATION[kind];
+  const shown = (key: NavKey) => (!NEEDS[key] || may(permissions, NEEDS[key]!)) && (key !== 'cities' || role === 'SUPER_ADMIN') && (key !== 'connections' || ['COMMISSIONER', 'CITY_ADMIN', 'SUPER_ADMIN'].includes(role));
+  return NAVIGATION.official.map((group) => ({ ...group, items: group.items.filter((item) => shown(item.key)) })).filter((group) => group.items.length);
+};
 
 /** The most specific menu item that contains this page. */
 export function activeHref(pathname: string, groups: NavigationGroup[]): string | undefined {

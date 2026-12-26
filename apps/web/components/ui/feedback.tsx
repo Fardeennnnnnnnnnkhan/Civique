@@ -8,7 +8,8 @@ import { toast } from 'react-hot-toast';
 import type { Tone } from './badge';
 import { Button, IconButton } from './button';
 import { Icon } from './icon';
-import { Skyline } from './skyline';
+import { ART } from './art';
+import type { ArtName } from './art';
 
 const ALERT_ICON: Record<Tone, IconType> = { info: FiInfo, neutral: FiInfo, success: FiCheckCircle, warning: FiAlertTriangle, danger: FiAlertCircle };
 /** A message that belongs to the page. AI advice uses the neutral tone and says it is advice. */
@@ -36,8 +37,9 @@ export function SkeletonList({ rows = 5 }: { rows?: number }) {
 }
 
 /** Says what will appear and what to do. `art` is for first-time and all-clear moments only. */
-export function EmptyState({ title, icon = FiInbox, art, action, children }: { title: string; icon?: IconType; art?: boolean; action?: ReactNode; children?: ReactNode }) {
-  return <div className="cq-ui cq-state">{art ? <span className="cq-art"><Skyline /></span> : <span className="cq-badgeicon cq-tone-neutral"><Icon as={icon} /></span>}<h3 className="cq-section">{title}</h3>{children && <p className="cq-muted">{children}</p>}{action && <div className="cq-row">{action}</div>}</div>;
+export function EmptyState({ title, icon = FiInbox, art, action, children }: { title: string; icon?: IconType; art?: boolean | ArtName; action?: ReactNode; children?: ReactNode }) {
+  const Art = art ? ART[art === true ? 'clear' : art] : null;
+  return <div className="cq-ui cq-state">{Art ? <span className="cq-art"><Art /></span> : <span className="cq-badgeicon cq-tone-neutral"><Icon as={icon} /></span>}<h3 className="cq-section">{title}</h3>{children && <p className="cq-muted">{children}</p>}{action && <div className="cq-row">{action}</div>}</div>;
 }
 
 export function ErrorState({ kind = 'error', onRetry }: { kind?: 'error' | 'denied'; onRetry?: () => void }) {

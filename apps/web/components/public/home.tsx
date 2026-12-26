@@ -69,7 +69,7 @@ function CitizenHome({ reports, state, onRetry }: { reports: ReportSummary[]; st
       <PageHeader title={t('yourReports')} note={t('note')} actions={(state !== 'ready' || reports.length > 0) && send()} />
       {draftFrom && <Alert tone="neutral" title={t('draftTitle')}><p>{t('draftText', { when: shortDateTime(draftFrom, locale) })}</p><div className="mt-2"><ButtonLink href="/report" size="sm">{t('draftContinue')}</ButtonLink></div></Alert>}
       {state === 'loading' ? <Card flush><SkeletonList rows={4} /></Card> : state !== 'ready' ? <Card><ErrorState onRetry={onRetry} /></Card>
-        : !reports.length ? <Card><EmptyState art title={t('emptyTitle')} action={send('lg')}>{t('emptyText')}</EmptyState></Card> : <>
+        : !reports.length ? <Card><EmptyState art="report" title={t('emptyTitle')} action={send('lg')}>{t('emptyText')}</EmptyState></Card> : <>
           {waiting.map((report) => <section key={report.id} className="cq-card cq-card-body cq-stack" data-gap="3"><div><StageBadge stage="confirm" /></div><h2 className="cq-lead">{t('needsTitle', { title: incidentTitle(report, category) })}</h2><p className="cq-muted">{report.answerBy ? t('needsText', { date: shortDate(report.answerBy, locale) }) : t('needsTextPlain')}</p><div><ButtonLink size="lg" href={`/report/${report.id}?answer`}>{progress('check')}</ButtonLink></div></section>)}
           <div className="cq-two">
             <Card title={t('inProgress')} flush action={<ButtonLink href="/my-reports" size="sm" variant="ghost">{t('all')}</ButtonLink>}>

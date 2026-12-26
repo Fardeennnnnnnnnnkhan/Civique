@@ -106,6 +106,8 @@ model User {
   email             String?  @unique
   phoneNumber       String?  @unique @map("phone_number")
   passwordHash      String?  @map("password_hash")
+  mustChangePassword         Boolean   @default(false) @map("must_change_password")
+  temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at")
   role              UserRole @default(CITIZEN)
   cityId            String?  @map("city_id") @db.Uuid
   zoneId            String?  @map("zone_id") @db.Uuid
@@ -1095,4 +1097,16 @@ model EmploymentProfile {
   updatedAt      DateTime @updatedAt @map("updated_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@map("employment_profiles")
+}
+
+/// What an admin switched on or off for a role. No row means the usual right.
+model RoleRight {
+  role      UserRole
+  rightKey  String   @map("right_key") @db.VarChar(60)
+  allowed   Boolean
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@id([role, rightKey])
+  @@map("role_rights")
 }

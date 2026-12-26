@@ -16,9 +16,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    apiFetch<{ user: ShellUser & { twoStepSetupRequired?: boolean } }>('/auth/me').then(({ user: current }) => {
+    apiFetch<{ user: ShellUser & { twoStepSetupRequired?: boolean; mustChangePassword?: boolean } }>('/auth/me').then(({ user: current }) => {
       if (!live) return;
       if (current.role === 'CITIZEN') router.replace('/');
+      else if (current.mustChangePassword) router.replace('/change-password');
       else if (current.twoStepSetupRequired) router.replace('/two-step-setup');
       else setUser(current);
     }).catch(() => { if (live) router.replace('/signin'); });

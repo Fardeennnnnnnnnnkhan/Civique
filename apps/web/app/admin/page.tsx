@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { FiBarChart2, FiCheckCircle, FiCheckSquare, FiChevronRight, FiInbox } from 'react-icons/fi';
-import { Alert, ButtonLink, Card, ChartCard, EmptyState, ErrorState, Icon, PageHeader, Skeleton, SkeletonList, StatCard } from '@/components/ui';
+import { FiBarChart2, FiCheckCircle, FiCheckSquare, FiChevronRight, FiClock, FiImage, FiInbox, FiUserPlus } from 'react-icons/fi';
+import { Alert, ButtonLink, CivicCentreArt, Card, ChartCard, EmptyState, ErrorState, Icon, Skeleton, SkeletonList, StatCard } from '@/components/ui';
 import { Deadline } from '@/components/civique/incident-parts';
 import { incidentTitle, useCategoryLabel, useNow, useOverview, useSpan } from '@/lib/incidents';
 
@@ -24,14 +24,20 @@ export default function OverviewPage() {
 
   return (
     <div className="cq-content">
-      <PageHeader title={t('title')} note={[today.format(now), place].filter(Boolean).join(' · ')} actions={<><ButtonLink href="/admin/reviews" variant="secondary" icon={FiCheckSquare}>{data ? t('reviewsCount', { count: data.reviews }) : t('reviews')}</ButtonLink><ButtonLink href="/admin/incidents" icon={FiInbox}>{t('openQueue')}</ButtonLink></>} />
+      <div className="cq-banner">
+        <div>
+          <div><h1 className="cq-title">{t('title')}</h1><p className="cq-muted">{[today.format(now), place].filter(Boolean).join(' · ')}</p></div>
+          <div className="cq-row"><ButtonLink href="/admin/incidents" icon={FiInbox}>{t('openQueue')}</ButtonLink><ButtonLink href="/admin/reviews" variant="secondary" icon={FiCheckSquare}>{data ? t('reviewsCount', { count: data.reviews }) : t('reviews')}</ButtonLink></div>
+        </div>
+        <div className="cq-bannerart"><CivicCentreArt /></div>
+      </div>
       {stale && <Alert tone="warning">{views('stale')}</Alert>}
       {data && !data.area && <Alert tone="warning" title={t('noAreaTitle')}>{t('noAreaText')}</Alert>}
       <div className="cq-stats">
-        <StatCard label={t('triage')} value={figure(data?.views.triage)} note={data?.oldestTriageAt ? t('oldest', { span: ago(data.oldestTriageAt) }) : data && t('triageNote')} href="/admin/incidents?view=triage" />
-        <StatCard label={t('unassigned')} value={figure(data?.views.unassigned)} note={data ? t('unassignedNote', { count: data.criticalUnassigned }) : undefined} href="/admin/incidents?view=unassigned" />
-        <StatCard label={t('dueSoon')} value={figure(data && data.views.risk - data.overdue)} note={data?.overdue ? t('overdue', { count: data.overdue }) : t('dueSoonNote')} tone={data?.overdue ? 'danger' : undefined} href="/admin/incidents?view=risk" />
-        <StatCard label={t('evidence')} value={figure(data?.views.verify)} note={data?.oldestEvidenceAt ? t('oldest', { span: ago(data.oldestEvidenceAt) }) : data && t('evidenceNote')} href="/admin/incidents?view=verify" />
+        <StatCard icon={FiInbox} label={t('triage')} value={figure(data?.views.triage)} note={data?.oldestTriageAt ? t('oldest', { span: ago(data.oldestTriageAt) }) : data && t('triageNote')} href="/admin/incidents?view=triage" />
+        <StatCard icon={FiUserPlus} label={t('unassigned')} value={figure(data?.views.unassigned)} note={data ? t('unassignedNote', { count: data.criticalUnassigned }) : undefined} href="/admin/incidents?view=unassigned" />
+        <StatCard icon={FiClock} label={t('dueSoon')} value={figure(data && data.views.risk - data.overdue)} note={data?.overdue ? t('overdue', { count: data.overdue }) : t('dueSoonNote')} tone={data?.overdue ? 'danger' : undefined} href="/admin/incidents?view=risk" />
+        <StatCard icon={FiImage} label={t('evidence')} value={figure(data?.views.verify)} note={data?.oldestEvidenceAt ? t('oldest', { span: ago(data.oldestEvidenceAt) }) : data && t('evidenceNote')} href="/admin/incidents?view=verify" />
       </div>
       <div className="cq-two">
         <Card title={t('deadlines')} description={t('deadlinesText')} flush action={data && data.views.risk > data.due.length ? <ButtonLink href="/admin/incidents?view=risk" size="sm" variant="ghost">{t('seeAll', { count: data.views.risk })}</ButtonLink> : undefined}>

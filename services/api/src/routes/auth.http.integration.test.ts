@@ -7,6 +7,7 @@ import { UserRole } from '@prisma/client';
 import app from '../app';
 import { prisma } from '../db';
 import { getCurrentTotpCode } from '../services/mfa';
+import { sendInvitationEmail } from '../services/accountEmails';
 
 /** A browser as far as sessions go: it keeps cookies and echoes the CSRF cookie. */
 class Browser {
@@ -93,14 +94,16 @@ async function run() {
     assert.deepStrictEqual((await recovery.call('POST', '/auth/password-recovery/check', { token: resetToken })).data, { state: 'USED', email: null });
     assert.strictEqual((await citizen.call('GET', '/auth/me')).status, 401, 'Access already handed out must end too');
 
-    // Invitation: three days, details before the password, then two-step sign-in before anything else.
+    // Admins now hand out temporary passwords (tests/integration/people.test.ts). Invitation links sent before that still work.
     const adminHeaders = { authorization: `Bearer ${jwt.sign({ id: admin.id }, process.env.JWT_ACCESS_SECRET!, { expiresIn: '5m' })}`, 'content-type': 'application/json' };
-    const invite = (email: string) => realFetch(`${base}/users/invitations`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ email, role: UserRole.CITY_ADMIN, cityId: city.id }) });
-    assert.strictEqual((await invite(citizenEmail)).status, 409, 'A citizen account cannot be turned into an official');
+    const add = (email: string) => realFetch(`${base}/users`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ email, role: UserRole.CITY_ADMIN, cityId: city.id }) });
+    assert.strictEqual((await add(citizenEmail)).status, 409, 'A citizen account cannot be turned into an official');
     const officialEmail = mail('official');
-    assert.strictEqual((await invite(officialEmail)).status, 201);
+    const invited = await prisma.user.create({ data: { email: officialEmail, role: UserRole.CITY_ADMIN, cityId: city.id, active: false } });
+    const invite = () => prisma.$transaction((tx) => sendInvitationEmail(tx, { id: invited.id, email: officialEmail, role: invited.role }, city.name, admin.id));
+    await invite();
     const [firstInvite] = await emailed(officialEmail, 'INVITATION');
-    assert.strictEqual((await invite(officialEmail)).status, 201);
+    await invite();
     const [inviteToken] = await emailed(officialEmail, 'INVITATION');
     const official = visitor();
     assert.strictEqual((await official.call('POST', '/auth/invitations/check', { token: firstInvite })).data.state, 'EXPIRED', 'A newer invitation replaces the older one');

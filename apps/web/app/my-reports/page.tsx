@@ -47,7 +47,7 @@ export default function MyReportsPage() {
         {checked && !user ? <Card><EmptyState icon={FiLock} title={t('signInTitle')} action={<><ButtonLink href="/signin">{shell('signIn')}</ButtonLink><ButtonLink href="/track" variant="secondary">{track('title')}</ButtonLink></>}>{progress('signInText')}</EmptyState></Card> : <div className="cq-stack">
           <Tabs label={t('views')} value={view} onChange={(id) => setView(id as View)} items={(Object.keys(VIEWS) as View[]).map((id) => ({ id, label: t(id), count: rows.filter(VIEWS[id]).length }))} />
           <DataTable key={view} label={t('title')} rows={rows.filter(VIEWS[view])} state={state} onRetry={() => { setState('loading'); void load(); }} onRowClick={(row) => router.push(`/report/${row.id}`)}
-            empty={<EmptyState art title={t('emptyTitle')} action={report}>{t('emptyText')}</EmptyState>}
+            empty={<EmptyState art="report" title={t('emptyTitle')} action={report}>{t('emptyText')}</EmptyState>}
             columns={[
               { key: 'title', header: t('problem'), sort: (row) => incidentTitle(row, category), render: (row) => <>{title(row)}<span className="cq-small cq-muted block">{row.ward}</span></> },
               { key: 'sentence', header: t('happening'), render: (row) => progress(`sentence.${row.stage}`) },

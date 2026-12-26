@@ -1,8 +1,7 @@
 import { Response, Router } from 'express';
-import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission } from '../middleware/auth';
 import { failingAssets, forecastFor, sayFeedback } from '../services/forecasts';
 import { loadPolicyActor } from '../services/policies';
 import { settingsCity } from '../services/settings';
@@ -10,7 +9,7 @@ import { siteOf } from '../services/site';
 
 /** Officials only. A prediction assigns nothing, ranks nothing and closes nothing. */
 const router = Router();
-router.use(authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]));
+router.use(authenticateJWT, requirePermission('analytics.read'));
 const guard = (work: (req: AuthenticatedRequest, res: Response) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
   try { await work(req, res); } catch (error) {
     const { code, message } = error as { code?: string; message: string };

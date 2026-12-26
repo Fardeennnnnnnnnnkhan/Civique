@@ -1,3 +1,4 @@
+import { can } from './rbac';
 import { Incident, IncidentStatus, Prisma, PrismaClient, UserRole } from '@prisma/client';
 import { prisma } from '../db';
 import { logIncidentChange } from '../utils/audit';
@@ -20,7 +21,6 @@ export type Rules = { policyId: string | null; warningHours: number; zoneLateHou
 /** The clock runs while someone still has to do something. While the citizens decide, it rests. */
 export const CLOCK_RUNS: IncidentStatus[] = ['REPORTED', 'AI_REVIEW', 'OPEN', 'ACKNOWLEDGED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLUTION_SUBMITTED', 'AI_VERIFICATION', 'REOPENED', 'DISPUTED', 'ESCALATED'];
 /** A ward officer may not stop their own clock. */
-export const MAY_PAUSE: UserRole[] = [UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 const days = (value: unknown) => (Array.isArray(value) ? value.filter((day): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) : []);
@@ -132,7 +132,7 @@ async function locked(tx: Prisma.TransactionClient, actor: PolicyActor | null, i
   await tx.$queryRaw`SELECT id FROM incidents WHERE id=${id}::uuid FOR UPDATE`;
   const incident = await tx.incident.findFirst({ where: { id, ...(actor ? incidentScope(actor) : {}) } });
   if (!incident) throw fail('NOT_FOUND', 'Incident was not found in your area.');
-  if (actor && (!MAY_PAUSE.includes(actor.role) || !canTriage(actor, incident))) throw fail('FORBIDDEN', 'Only a department head or someone above can change a deadline.');
+  if (actor && (!await can(actor.role, 'deadlines.pause', tx) || !canTriage(actor, incident))) throw fail('FORBIDDEN', 'Only a department head or someone above can change a deadline.');
   return incident;
 }
 
@@ -188,13 +188,14 @@ export async function listDeadlines(actor: ScopedUser, tab: DeadlineTab, page: n
     ...DEADLINE_TABS.map((key) => prisma.incident.count({ where: within(key) })),
   ]);
   const departments = new Map((await prisma.department.findMany({ where: { id: { in: rows.flatMap((row) => row.departmentId ?? []) } }, select: { id: true, name: true } })).map((item) => [item.id, item.name]));
+  const mayPause = await can(actor.role, 'deadlines.pause');
   return {
     warningHours: rules.warningHours, counts: { late, soon, paused }, pagination: { page, limit, total: { late, soon, paused }[tab] },
     rows: rows.map(({ reports, slaState, deadlineNotices, departmentId, assignee, ward, ...row }) => ({
       id: row.id, trackingId: row.publicTrackingId, title: reports[0]?.title ?? null, category: row.category, status: row.status, priority: row.priority, slaDeadline: row.slaDeadline, ward: ward?.name ?? null, department: departmentId ? departments.get(departmentId) ?? null : null, workerEmail: assignee?.email ?? null,
       paused: slaState && row.deadlinePausedAt ? { reason: slaState.pausedReason, until: slaState.resumeOn } : null,
       told: SHOWN_STEPS.flatMap((step) => deadlineNotices.find((notice) => notice.step === step && notice.round === (slaState?.round ?? 1))?.toldRole ?? []),
-      mayPause: MAY_PAUSE.includes(actor.role) && canTriage(actor as PolicyActor, { ...row, departmentId }),
+      mayPause: mayPause && canTriage(actor as PolicyActor, { ...row, departmentId }),
     })),
   };
 }

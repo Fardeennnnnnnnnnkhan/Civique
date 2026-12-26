@@ -37,11 +37,6 @@ const devanagari = Noto_Sans_Devanagari({
 export const metadata: Metadata = {
   title: "Civique - Civic Issue Reporting, Verification & Resolution Platform",
   description: "AI-Powered Civic Issue Reporting, Verification & Resolution Platform for Municipalities",
-  icons: {
-    icon: "/civique.svg",
-    shortcut: "/civique.svg",
-    apple: "/civique.svg",
-  },
 };
 
 export default async function RootLayout({

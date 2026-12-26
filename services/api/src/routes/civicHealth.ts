@@ -2,7 +2,7 @@ import { Response, Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission } from '../middleware/auth';
 import { healthOf, policyOf, saveWeights, wardHealth } from '../services/civicHealth';
 import { HEALTH_PARTS } from '../services/civicHealthPolicy';
 import type { HealthWeights } from '../services/civicHealthPolicy';
@@ -26,7 +26,7 @@ router.get('/wards', guard(async (req, res) => { const { cityId, city } = await 
 router.get('/wards/:id([0-9a-fA-F-]{36})', guard(async (req, res) => { const cityId = await cityOf(req), found = cityId && await wardHealth(cityId, req.params.id); return found ? res.json({ success: true, data: found }) : fail(res, 404, 'WARD_NOT_FOUND', 'This ward was not found.'); }));
 
 /* How much each part counts. The people who set up the city decide, and see the effect first. */
-const admins = [authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN])];
+const admins = [authenticateJWT, requirePermission('settings.manage')];
 const weights = z.object(Object.fromEntries(HEALTH_PARTS.map((part) => [part, z.number().min(0).max(1)])) as Record<(typeof HEALTH_PARTS)[number], z.ZodNumber>).strict();
 const asked = async (req: AuthenticatedRequest) => { const actor = await loadPolicyActor(prisma, req.user!.id); return { actor, city: await settingsCity(actor) }; };
 router.get('/weights', ...admins, guard(async (req, res) => { const { city } = await asked(req), { weights: used } = await healthOf(city.id); return res.json({ success: true, data: { policy: (await policyOf(prisma, city.id))?.id ?? null, weights: used } }); }));

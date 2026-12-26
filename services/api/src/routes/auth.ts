@@ -6,7 +6,7 @@ import { prisma } from '../db';
 import { User, UserRole } from '@prisma/client';
 import { clearSessionCookies, hashToken, rotateSession, revokeSession, revokeAllSessions, setCsrfCookie, startSession } from '../utils/sessions';
 import rateLimit from 'express-rate-limit';
-import { AuthenticatedRequest, authenticateBeforeTwoStep, authenticateJWT, requireCookieCsrf } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateBeforeNewPassword, authenticateBeforeTwoStep, authenticateJWT, requireCookieCsrf } from '../middleware/auth';
 import { z } from 'zod';
 import { AuthTokenPurpose, consumeAuthActionTokenWithDb, inspectAuthActionToken } from '../services/authTokens';
 import { isOfficialRole, needsTwoStepSetup, readCookie } from '../services/accountAccess';
@@ -14,6 +14,7 @@ import { officialArea, sendAccountExistsEmail, sendPasswordResetEmail, sendVerif
 import googleAuthRouter from './googleAuth';
 import { createMfaEnrollment, createRecoveryCodes, decryptMfaSecret, encryptMfaSecret, hashRecoveryCode, recoveryCodePattern, verifyTotpCode } from '../services/mfa';
 import { recordSecurityEvent } from '../services/securityEvents';
+import { rightsOf } from '../services/rbac';
 
 const router = Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many authentication attempts' } } });
@@ -42,7 +43,8 @@ function generateMfaChallenge(userId: string): string {
 }
 
 /** What a page may know about whoever just signed in. Tokens are in HttpOnly cookies only. */
-const signedIn = (user: User) => ({ user: { id: user.id, email: user.email, role: user.role }, nextStep: needsTwoStepSetup(user) ? 'TWO_STEP_SETUP' : null });
+const signedIn = (user: User) => ({ user: { id: user.id, email: user.email, role: user.role }, nextStep: user.mustChangePassword ? 'PASSWORD_CHANGE' : needsTwoStepSetup(user) ? 'TWO_STEP_SETUP' : null });
+const temporaryPasswordOver = (user: User) => user.mustChangePassword && (!user.temporaryPasswordExpiresAt || user.temporaryPasswordExpiresAt <= new Date());
 
 /** Accepts the code from the app, or a recovery code that has not been used yet. */
 async function passesSecondStep(user: User, code: string, req: Request): Promise<boolean> {
@@ -140,6 +142,10 @@ router.post('/login', authLimiter, async (req: Request, res: Response) => {
       failed('EMAIL_NOT_VERIFIED');
       await sendVerificationEmail(prisma, { id: user.id, email });
       return refuse(res, 403, 'EMAIL_NOT_VERIFIED', 'Confirm your email first. We sent a link to your inbox.');
+    }
+    if (temporaryPasswordOver(user)) {
+      failed('TEMPORARY_PASSWORD_EXPIRED');
+      return refuse(res, 403, 'TEMPORARY_PASSWORD_EXPIRED', 'This temporary password is too old. Ask your administrator for a new one.');
     }
     if (user.mfaEnabled) {
       if (!mfaCode) {
@@ -341,7 +347,7 @@ router.post('/password-recovery/reset', recoveryLimiter, async (req: Request, re
   const reset = await consumeAuthActionTokenWithDb(prisma, parsed.data.token, AuthTokenPurpose.PASSWORD_RESET, async (tx, userId) => {
     const { emailVerifiedAt } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerifiedAt: true } });
     // Using the emailed link also proves the address.
-    await tx.user.update({ where: { id: userId }, data: { passwordHash, emailVerifiedAt: emailVerifiedAt ?? new Date() } });
+    await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, temporaryPasswordExpiresAt: null, emailVerifiedAt: emailVerifiedAt ?? new Date() } });
     await revokeAllSessions(userId, tx);
     return userId;
   });
@@ -384,10 +390,28 @@ router.post('/invitations/:token/accept', authLimiter, async (req: Request, res:
   return res.json({ success: true, data: { message: 'Account created. Set up two-step sign-in to finish.', ...signedIn(accepted) } });
 });
 
-router.get('/me', authenticateBeforeTwoStep, async (req: AuthenticatedRequest, res: Response) => {
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, phoneNumber: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true, active: true, mfaEnabled: true, displayName: true, emailVerifiedAt: true } });
+/** The first thing someone does with a temporary password: replace it. Every other sign-in ends. */
+router.post('/password/first', renewLimiter, authenticateBeforeNewPassword, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = z.object({ password: passwordSchema }).safeParse(req.body);
+  if (!parsed.success) return refuse(res, 400, 'VALIDATION_ERROR', passwordRequirementsMessage);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+  if (!user.mustChangePassword) return refuse(res, 409, 'INVALID_STATE', 'This account already has its own password.');
+  if (temporaryPasswordOver(user)) return refuse(res, 403, 'TEMPORARY_PASSWORD_EXPIRED', 'This temporary password is too old. Ask your administrator for a new one.');
+  if (user.passwordHash && await bcrypt.compare(parsed.data.password, user.passwordHash)) return refuse(res, 400, 'SAME_PASSWORD', 'Choose a password that is different from the temporary one.');
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const changed = await prisma.$transaction(async (tx) => {
+    await revokeAllSessions(user.id, tx);
+    await recordSecurityEvent(tx, { type: 'PASSWORD_RESET', userId: user.id, success: true, req, metadata: { reason: 'TEMPORARY_PASSWORD_REPLACED' } });
+    return tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false, temporaryPasswordExpiresAt: null } });
+  });
+  await startSession(res, changed);
+  return res.json({ success: true, data: signedIn(changed) });
+});
+
+router.get('/me', authenticateBeforeNewPassword, async (req: AuthenticatedRequest, res: Response) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, phoneNumber: true, role: true, cityId: true, zoneId: true, wardId: true, departmentId: true, active: true, mfaEnabled: true, displayName: true, emailVerifiedAt: true, mustChangePassword: true } });
   if (!user) return res.status(404).json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found' } });
-  res.json({ success: true, data: { user: { ...user, twoStepSetupRequired: needsTwoStepSetup(user) } } });
+  res.json({ success: true, data: { user: { ...user, twoStepSetupRequired: needsTwoStepSetup(user), permissions: await rightsOf(user.role) } } });
 });
 
 router.get('/sessions', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {

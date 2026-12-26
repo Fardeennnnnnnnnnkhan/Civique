@@ -98,7 +98,7 @@ for (const path of ['', '/audit/export', '/audit/integrity', '/priority-explanat
       // A city named in the address does not help either.
       assert.equal(ok(await call(admin, 'GET', `/settings?cityId=${second}`)).city.id, first);
       assert.equal((await call(admin, 'GET', '/site', undefined, here)).body.data.city, firstName);
-      const people = await call(boss, 'POST', '/users/invitations', { email: `x-${api.run}@example.invalid`, name: 'X', role: 'WARD_OFFICER', cityId: first, wardId: ward.id });
+      const people = await call(boss, 'POST', '/users', { email: `x-${api.run}@example.invalid`, name: 'X', role: 'WARD_OFFICER', cityId: first, wardId: ward.id });
       assert.ok(people.status >= 400, JSON.stringify(people.body));
     });
     await check('a rule without a city never sends a problem to a department elsewhere', async () => {

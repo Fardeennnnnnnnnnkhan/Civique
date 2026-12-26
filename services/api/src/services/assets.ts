@@ -1,3 +1,4 @@
+import { can } from './rbac';
 import crypto from 'crypto';
 import { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
@@ -17,8 +18,7 @@ export const CONDITIONS = ['GOOD', 'FAIR', 'POOR', 'BROKEN', 'UNKNOWN'] as const
 export type Condition = (typeof CONDITIONS)[number];
 export const WORK = ['INSPECTION', 'REPAIR', 'REPLACEMENT', 'CLEANING', 'NOTE'] as const;
 export const MAX_ROWS = 5000;
-const MANAGERS: UserRole[] = [UserRole.CITY_ADMIN, UserRole.COMMISSIONER, UserRole.SUPER_ADMIN];
-export const mayManageAssets = (role: UserRole) => MANAGERS.includes(role);
+export const mayManageAssets = (role: UserRole) => can(role, 'assets.manage');
 const fail = (code: string, message: string, details?: unknown) => Object.assign(new Error(message), { code, details });
 
 /** The same areas as for problems. A department sees what it owns. */
@@ -46,7 +46,7 @@ export async function listAssets(actor: ScopedUser, { search, kind, condition, r
     prisma.$queryRaw<Array<{ total: number }>>`SELECT count(*)::int total ${FROM} WHERE ${where}`,
     prisma.$queryRaw<Array<{ active: number; bad: number }>>`SELECT count(*)::int active,count(*) FILTER (WHERE a.condition IN ('POOR','BROKEN'))::int bad ${FROM} WHERE ${inArea(actor)} AND a.lifecycle_state='ACTIVE'`,
   ]);
-  return { assets, counts, pagination: { page, limit, total }, mayManage: mayManageAssets(actor.role) };
+  return { assets, counts, pagination: { page, limit, total }, mayManage: await mayManageAssets(actor.role) };
 }
 async function find(db: Prisma.TransactionClient | typeof prisma, actor: ScopedUser, id: string) {
   const [asset] = await db.$queryRaw<AssetRow[]>`SELECT ${FIELDS} ${FROM} WHERE a.id=${id}::uuid AND ${inArea(actor)}`;
@@ -62,7 +62,7 @@ export async function oneAsset(actor: ScopedUser, id: string) {
   ]);
   // Only problems that this official may open anyway.
   const incidents = await prisma.incident.findMany({ where: { AND: [{ id: { in: links.map((link) => link.incidentId) } }, incidentScope(actor)] }, orderBy: { createdAt: 'desc' }, select: { id: true, publicTrackingId: true, category: true, status: true, createdAt: true, completedAt: true, resolvedAt: true, reports: { take: 1, orderBy: { createdAt: 'asc' }, select: { title: true } } } });
-  return { asset, mayManage: mayManageAssets(actor.role), problems: incidents.map(({ reports: [report], ...incident }) => ({ ...incident, title: report?.title ?? null })), hiddenProblems: links.length - incidents.length, work };
+  return { asset, mayManage: await mayManageAssets(actor.role), problems: incidents.map(({ reports: [report], ...incident }) => ({ ...incident, title: report?.title ?? null })), hiddenProblems: links.length - incidents.length, work };
 }
 
 /** Seven decimals are about a centimetre. More would only make the same place look different. */
@@ -82,7 +82,7 @@ async function checkDepartment(tx: Prisma.TransactionClient, cityId: string, id:
 const changed = (before: Record<string, unknown>, after: Record<string, unknown>) => Object.fromEntries(Object.keys(after).filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map((key) => [key, { from: before[key] ?? null, to: after[key] ?? null }])) as Prisma.InputJsonObject;
 
 export async function saveAsset(actor: ScopedUser, cityId: string, id: string | null, input: AssetInput, seen: number | null) {
-  if (!mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
+  if (!await mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
   input = { ...input, latitude: exact(input.latitude), longitude: exact(input.longitude) };
   const place = await placeOf(cityId, input.latitude, input.longitude);
   return prisma.$transaction(async (tx) => {
@@ -106,7 +106,7 @@ export async function saveAsset(actor: ScopedUser, cityId: string, id: string | 
 }
 
 export async function retireAsset(actor: ScopedUser, id: string, retired: boolean, reason: string) {
-  if (!mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
+  if (!await mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
   return prisma.$transaction(async (tx) => {
     const asset = await find(tx, actor, id);
     if ((asset.state === 'RETIRED') === retired) throw fail('INVALID_STATE', retired ? 'This is already out of use.' : 'This is already in use.');
@@ -192,7 +192,7 @@ const differs = (row: FileRow, old: Stored) => { const next = merged(row, old) a
 
 /** Reads the file and says what it would do. Nothing is changed. */
 export async function previewImport(actor: ScopedUser, cityId: string, name: string, text: string) {
-  if (!mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
+  if (!await mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
   const { rows, problems } = await readFile(cityId, name, text), now = new Map((await stored(prisma, cityId)).map((item) => [`${item.kind}|${item.code}`, item]));
   const summary = { added: 0, changed: 0, same: 0, wrong: problems.length };
   for (const row of rows) { const old = now.get(`${row.kind}|${row.code}`); summary[!old ? 'added' : differs(row, old) ? 'changed' : 'same'] += 1; }
@@ -202,7 +202,7 @@ export async function previewImport(actor: ScopedUser, cityId: string, name: str
 }
 type Run = { id: string; cityId: string; status: string; source: string; rows: FileRow[] | null; before: { added: string[]; changed: Stored[] } | null };
 async function lockRun(tx: Prisma.TransactionClient, actor: ScopedUser, id: string): Promise<Run> {
-  if (!mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
+  if (!await mayManageAssets(actor.role)) throw fail('FORBIDDEN', 'Only the people who run the city change this list.');
   const [run] = await tx.$queryRaw<Run[]>`SELECT id,city_id "cityId",status,source,rows,before FROM asset_import_runs WHERE id=${id}::uuid FOR UPDATE`;
   if (!run || (actor.role !== UserRole.SUPER_ADMIN && run.cityId !== actor.cityId)) throw fail('NOT_FOUND', 'This file was not found.');
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`assets:${run.cityId}`}))`;

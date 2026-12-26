@@ -107,7 +107,9 @@ async function main() {
     const sent = ok(await api.call(citizen, 'POST', '/reports', data, { 'idempotency-key': crypto.randomUUID() }), 201);
     incidentIds.push(sent.incidentId);
     ok({ ...(await api.call(officer, 'POST', `/incidents/${sent.incidentId}/confirm-classification`, { category: 'POTHOLE', reason: `Clearly a hole ${api.run}` })), body: { data: {} } });
-    const invited = ok(await api.call(admin, 'POST', '/users/invitations', { email: `m11-${api.run}@example.org`, name: `Asha ${api.run}`, role: 'WARD_OFFICER', cityId, wardId: ward.id }), 201).invitation.userId;
+    // Adding officials is the super admin's until it is given to a role.
+    await api.prisma.roleRight.create({ data: { role: 'CITY_ADMIN', rightKey: 'people.invite', allowed: true } });
+    const invited = ok(await api.call(admin, 'POST', '/users', { email: `m11-${api.run}@example.org`, name: `Asha ${api.run}`, role: 'WARD_OFFICER', cityId, wardId: ward.id }), 201).userId;
     await check('one list for problems, people and settings, without who reported', async () => {
       const { publicTrackingId } = await api.prisma.incident.findUniqueOrThrow({ where: { id: sent.incidentId } });
       const own = await read(`search=${publicTrackingId}`), events = own.entries.map((entry: { event: string }) => entry.event);
@@ -118,7 +120,7 @@ async function main() {
       assert.doesNotMatch(JSON.stringify(own), /Zebra|house 12|citizen-/);
       assert.equal((await read('search=Zebra')).pagination.total, 0);
       const person = await read(`search=${encodeURIComponent(`Asha ${api.run}`)}&kind=people`);
-      assert.deepEqual(person.entries.map((entry: { event: string; about: { name: string }; facts: { role: string } }) => [entry.event, entry.about.name, entry.facts.role]), [['INVITED', `Asha ${api.run}`, 'WARD_OFFICER']]);
+      assert.deepEqual(person.entries.map((entry: { event: string; about: { name: string }; facts: { role: string } }) => [entry.event, entry.about.name, entry.facts.role]), [['ACCOUNT_CREATED', `Asha ${api.run}`, 'WARD_OFFICER']]);
       assert.equal((await read(`search=${encodeURIComponent(`hole ${api.run}`)}`)).pagination.total, 1);
       for (const kind of ['incident', 'people', 'settings', 'automatic']) assert.ok((await read(`kind=${kind}`)).entries.every((entry: { kind: string }) => entry.kind === kind), kind);
       const all = await read('page=1'), next = await read('page=2'), ids = new Set([...all.entries, ...next.entries].map((entry: { id: string }) => entry.id));
@@ -161,6 +163,7 @@ async function main() {
       assert.equal((await verify()).valid, true);
     });
     await api.prisma.user.deleteMany({ where: { id: invited } });
+    await api.prisma.roleRight.deleteMany({});
   } finally {
     await api.stop(incidentIds);
   }

@@ -2,11 +2,11 @@ import { randomUUID } from 'crypto';
 import { Router, Response } from 'express';
 import { IncidentStatus, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, officialNeeds, requirePermission } from '../middleware/auth';
 import { assertTriageAccess, loadPolicyActor } from '../services/policies';
 import { emitLifecycle } from '../services/workflowEvents';
 import { previewRouting, recordRoutingDecision } from '../services/routing';
-import { MAY_PAUSE, pauseClock, resumeClock, setClock } from '../services/deadlines';
+import { pauseClock, resumeClock, setClock } from '../services/deadlines';
 import { persistIncidentPriority } from '../services/priorityEngine';
 import { finishBy, giveJob, holdEnded } from '../services/fieldJob';
 import { broadcastIncident } from '../utils/socket';
@@ -19,7 +19,6 @@ import { canAdministrativeClose } from '../services/resolutionVerificationPolicy
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const OFFICIALS = [UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN];
 function errorStatus(error: any) { return error.code === 'NOT_FOUND' ? 404 : error.code === 'FORBIDDEN' ? 403 : ['INVALID_STATE', 'INVALID_STATE_TRANSITION', 'DEDICATED_COMMAND_REQUIRED'].includes(error.code) ? 409 : 500; }
 /** The public map follows at once. A failed broadcast is logged there and never undoes the change. */
 const live = (incident: { id: string }) => { void broadcastIncident('incident:updated', incident); };
@@ -27,7 +26,7 @@ async function scopedIncident(tx: any, id: string) {
   return tx.incident.findUnique({ where: { id } });
 }
 
-router.post('/:id/acknowledge', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/acknowledge', authenticateJWT, requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       const [actor, incident] = await Promise.all([loadPolicyActor(tx, req.user!.id), scopedIncident(tx, req.params.id)]);
@@ -45,7 +44,7 @@ router.post('/:id/acknowledge', authenticateJWT, async (req: AuthenticatedReques
   } catch (error: any) { res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
 });
 
-router.post('/:id/confirm-classification', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/confirm-classification', authenticateJWT, requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const category = typeof req.body.category === 'string' ? req.body.category.trim().toUpperCase() : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (!category || reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Choose a type and write a reason of at least 5 characters.' } });
@@ -81,7 +80,7 @@ router.post('/:id/confirm-classification', authenticateJWT, async (req: Authenti
   } catch (error: any) { res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'SERVER_ERROR', message: error.message } }); }
 });
 
-router.post('/:id/route', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/route', authenticateJWT, requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const departmentId = typeof req.body.departmentId === 'string' ? req.body.departmentId : null;
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (departmentId && !uuid.test(departmentId)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid department ID.' } });
@@ -112,7 +111,7 @@ router.post('/:id/route', authenticateJWT, async (req: AuthenticatedRequest, res
 
 /** The states in which a job can be given, given to someone else, or planned again. */
 const ASSIGNABLE: IncidentStatus[] = ['OPEN', 'ACKNOWLEDGED', 'REOPENED', 'ESCALATED', 'ASSIGNED', 'IN_PROGRESS'];
-router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/assign-worker', authenticateJWT, requirePermission('problems.assign'), async (req: AuthenticatedRequest, res: Response) => {
   const workerId = typeof req.body.workerId === 'string' ? req.body.workerId : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   const idempotencyKey = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
@@ -156,7 +155,7 @@ router.post('/:id/assign-worker', authenticateJWT, async (req: AuthenticatedRequ
 });
 
 /** Stops the clock of a problem until a day, or starts it again. A ward officer may not do this. */
-router.post('/:id/deadline/:command(pause|resume)', authenticateJWT, requireRole(MAY_PAUSE), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/deadline/:command(pause|resume)', authenticateJWT, requirePermission('deadlines.pause'), async (req: AuthenticatedRequest, res: Response) => {
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
   const pause = req.params.command === 'pause';
   const day = pause ? finishBy(req.body?.until) : null;
@@ -174,7 +173,7 @@ router.post('/:id/deadline/:command(pause|resume)', authenticateJWT, requireRole
 });
 
 /** A job waits, with the reason, or goes on. The field worker who has it or an official in charge may say so. The deadline keeps running. */
-router.post('/:id/:command(hold|resume)', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/:command(hold|resume)', authenticateJWT, officialNeeds('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const hold = req.params.command === 'hold';
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
   const key = typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.trim().slice(0, 100) : '';
@@ -222,7 +221,7 @@ router.post('/:id/confirm-resolution', authenticateJWT, optionalPhoto, answerRou
 router.post('/:id/appeal', authenticateJWT, optionalPhoto, answerRoute(true));
 
 /** What an official needs to judge the newest repair: both photos, the checks and the AI's opinion. */
-router.get('/:id/repair-check', authenticateJWT, requireRole(OFFICIALS), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/repair-check', authenticateJWT, requirePermission('repairs.check'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const check = uuid.test(req.params.id) ? await repairCheck(await loadPolicyActor(prisma, req.user!.id), req.params.id) : null;
     return check ? res.json({ success: true, data: { check } }) : res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'No repair was found in your area.' } });
@@ -239,7 +238,7 @@ router.get('/:id/verification', authenticateJWT, async (req: AuthenticatedReques
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'VERIFICATION_READ_FAILED', message: error.message } }); }
 });
 
-router.post('/:id/verification-review', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/verification-review', authenticateJWT, requirePermission('repairs.check'), async (req: AuthenticatedRequest, res: Response) => {
   const outcome = req.body.outcome === 'APPROVE' || req.body.outcome === 'REJECT' ? req.body.outcome : null;
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (!outcome || reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A review outcome and audit reason are required.' } });
@@ -266,7 +265,7 @@ router.post('/:id/verification-review', authenticateJWT, requireRole([UserRole.W
   } catch (error: any) { return res.status(errorStatus(error)).json({ success: false, error: { code: error.code || 'VERIFICATION_REVIEW_FAILED', message: error.message } }); }
 });
 
-router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/administrative-close', authenticateJWT, requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'An administrative closure reason is required.' } });
   try {
@@ -290,14 +289,7 @@ router.post('/:id/administrative-close', authenticateJWT, requireRole([UserRole.
 
 // Idempotent command for the few administrative states without a dedicated endpoint.
 // Field workers use /start and /resolution-submissions.
-router.post('/:id/transition', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER,
-  UserRole.DEPARTMENT_HEAD,
-  UserRole.ZONAL_OFFICER,
-  UserRole.COMMISSIONER,
-  UserRole.CITY_ADMIN,
-  UserRole.SUPER_ADMIN,
-]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/transition', authenticateJWT, requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const target = typeof req.body.to === 'string' ? req.body.to : '';
   const idempotencyKey = typeof req.body.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';

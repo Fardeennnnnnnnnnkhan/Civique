@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { prisma } from '../db';
 import { IncidentStatus, PriorityLevel, UserRole, Prisma } from '@prisma/client';
-import { AuthenticatedRequest, authenticateJWT, identifyUser, requirePermission, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, officialNeeds, requirePermission, requireRole } from '../middleware/auth';
 import { logIncidentChange, verifyAuditChain } from '../utils/audit';
 import { broadcastIncident, readRealtimeEvents } from '../utils/socket';
 import { normalizeImageBuffer, upload } from '../middleware/upload';
@@ -15,13 +15,13 @@ import { appendTimeline, emitLifecycle } from '../services/workflowEvents';
 import { checkedByOfficial, evaluateIncidentPriority, persistIncidentPriority, priorityPolicyVersion } from '../services/priorityEngine';
 import { canTriage, loadPolicyActor } from '../services/policies';
 import { answerForStaff } from '../services/citizenAnswer';
-import { MAY_PAUSE, runDeadlines } from '../services/deadlines';
+import { runDeadlines } from '../services/deadlines';
 import { previewRouting } from '../services/routing';
 import { checkPlace, happenedAt, heldSecondsUntil, holdEnded } from '../services/fieldJob';
 import { withoutReporter } from '../utils/reporterPrivacy';
 import { duplicateDistanceMeters } from '../services/duplicateIntelligence';
 import { APPEAL_WINDOW_DAYS } from '../services/resolutionVerificationPolicy';
-import { PERMISSIONS } from '../services/rbac';
+import { PERMISSIONS, rightsOf } from '../services/rbac';
 import { EXPORT_LIMIT, officialOverview, parseQueueQuery, photoCheckOf, queueCsv, queueFilter, queueRows, viewCounts, viewFacts } from '../services/officialQueue';
 import { countReviewTasks } from '../services/reviews';
 import { figuresCsv, publicFigures, publicSummary, staffFigures, toPeriod } from '../services/figures';
@@ -297,7 +297,7 @@ const sendFigures = (res: Response, figures: FigureSet, csv: boolean, name: stri
   return res.send(figuresCsv(figures));
 };
 /** GET /api/v1/incidents/analytics?days=30|90: the public figures for this official's own area, with what is open now. */
-router.get('/analytics', authenticateJWT, requireRole(officialRoles), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/analytics', authenticateJWT, requirePermission('analytics.read'), async (req: AuthenticatedRequest, res: Response) => {
   try { return sendFigures(res, await staffFigures(await loadPolicyActor(prisma, req.user!.id), toPeriod(req.query.days)), req.query.format === 'csv', 'figures'); }
   catch (error) {
     console.error('Failed to compute analytics:', error);
@@ -349,7 +349,7 @@ router.get('/:id/priority-explanation', authenticateJWT, requireRole([UserRole.W
   } catch (error: any) { return res.status(500).json({ success: false, error: { code: 'PRIORITY_EXPLANATION_FAILED', message: error.message || 'Unable to calculate priority explanation.' } }); }
 });
 
-router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/priority-override', authenticateJWT, requirePermission('problems.priority'), async (req: AuthenticatedRequest, res: Response) => {
   const level = typeof req.body.level === 'string' ? req.body.level.toUpperCase() : '';
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   const expiry = req.body.expiresAt ? new Date(String(req.body.expiresAt)) : null;
@@ -370,7 +370,7 @@ router.post('/:id/priority-override', authenticateJWT, requireRole([UserRole.WAR
   } catch (error: any) { return res.status(error.code === 'NOT_FOUND' ? 404 : 500).json({ success: false, error: { code: error.code || 'PRIORITY_OVERRIDE_FAILED', message: error.message } }); }
 });
 
-router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requireRole([UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/priority-overrides/:overrideId/revoke', authenticateJWT, requirePermission('problems.priority'), async (req: AuthenticatedRequest, res: Response) => {
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
   if (reason.length < 5) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'A revocation reason is required.' } });
   if (!UUID_PATTERN.test(req.params.overrideId)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Active priority override was not found in your scope.' } });
@@ -427,6 +427,7 @@ const toAnalysis = (analysis: { category: string | null; confidence: Prisma.Deci
 
 router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const held = await rightsOf(req.user!.role);
     const { id } = req.params;
     const scopedUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, role: true, active: true, cityId: true, zoneId: true, wardId: true, departmentId: true } });
     if (!scopedUser?.active) return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Official access required.' } });
@@ -477,9 +478,9 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
         job: order ? { ...order, heldSeconds: heldSecondsUntil(order), note: lastPlan?.reason ?? null } : null,
         appealUntil: incident.status === IncidentStatus.RESOLVED && incident.resolvedAt ? new Date(incident.resolvedAt.getTime() + APPEAL_WINDOW_DAYS * 86_400_000) : null,
         // Reading an incident and deciding about it are two rights: another officer of the ward may own it.
-        mayPause: MAY_PAUSE.includes(scopedUser.role) && canTriage(scopedUser, incident),
+        mayPause: held.includes('deadlines.pause') && canTriage(scopedUser, incident),
         deadlinePause: slaState && incident.deadlinePausedAt ? { reason: slaState.pausedReason, until: slaState.resumeOn } : null,
-        mayDecide: scopedUser.role !== UserRole.FIELD_WORKER && canTriage(scopedUser, incident), triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString(), workerEmail: workerNames.get((event.metadata as { workerId?: string } | null)?.workerId ?? '') ?? null })) } },
+        mayDecide: held.includes('problems.decide') && canTriage(scopedUser, incident), triageOwner: workflow?.triageOwnerId ? { id: workflow.triageOwnerId, email: workflow.triageOwnerEmail } : null, reports, afterPhotoUrls: afterPhotoUrls.filter(Boolean), timeline: timeline.map((event) => ({ ...event, sequence: event.sequence.toString(), workerEmail: workerNames.get((event.metadata as { workerId?: string } | null)?.workerId ?? '') ?? null })) } },
     });
   } catch (error: any) {
     console.error('Failed to query incident details:', error);
@@ -497,9 +498,7 @@ router.get('/:id', authenticateJWT, requireRole([UserRole.FIELD_WORKER, UserRole
  * PATCH /api/v1/incidents/:id/status
  * Updates the status of an incident.
  */
-router.patch('/:id/status', authenticateJWT, requireRole([
-  UserRole.WARD_OFFICER, UserRole.DEPARTMENT_HEAD, UserRole.ZONAL_OFFICER, UserRole.COMMISSIONER, UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN, UserRole.FIELD_WORKER
-]), async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/:id/status', authenticateJWT, officialNeeds('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   return res.status(410).json({ success: false, error: { code: 'GENERIC_STATUS_RETIRED', message: 'Use an explicit lifecycle command endpoint.' } });
 });
 

@@ -7,7 +7,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { FiAlertTriangle, FiCheck, FiClock, FiInbox, FiKey, FiLogOut, FiMoreHorizontal, FiRepeat, FiSend, FiShield, FiSlash, FiTool, FiUnlock, FiUsers } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
 import { Alert, Button, ButtonLink, Card, ConfirmDialog, DropdownMenu, EmptyState, ErrorState, IconButton, PageHeader, SkeletonList, StatCard, StatusBadge, Tabs, Timeline, showToast } from '@/components/ui';
-import { AccessBadge, OffSheet, RoleSheet } from '@/components/civique/people-forms';
+import { AccessBadge, OffSheet, PasswordDialog, RoleSheet } from '@/components/civique/people-forms';
+import type { Issued } from '@/components/civique/people-forms';
 import { ReasonDialog } from '@/components/civique/reason-dialog';
 import { apiFetch } from '@/lib/api/client';
 import { incidentTitle, useCategoryLabel, useLoaded } from '@/lib/incidents';
@@ -16,12 +17,12 @@ import { nameOf, placeOf } from '@/lib/people';
 import type { PersonPage as Page, Work } from '@/lib/people';
 import { useAdminUser } from '../../admin-user';
 
-const EVENTS = ['INVITED', 'INVITED_AGAIN', 'ACCESS_OFF', 'ACCESS_ON', 'ROLE_CHANGED', 'SIGNED_OUT', 'TWO_STEP_RESET', 'INVITATION_ACCEPTED', 'MFA_ENROLLMENT_COMPLETED', 'PASSWORD_RESET', 'RECOVERY_CODE_USED', 'RECOVERY_CODES_REPLACED', 'GOOGLE_LINKED', 'LOGIN_FAILURE'] as const;
+const EVENTS = ['ACCOUNT_CREATED', 'PASSWORD_ISSUED', 'INVITED', 'INVITED_AGAIN', 'ACCESS_OFF', 'ACCESS_ON', 'ROLE_CHANGED', 'SIGNED_OUT', 'TWO_STEP_RESET', 'INVITATION_ACCEPTED', 'MFA_ENROLLMENT_COMPLETED', 'PASSWORD_RESET', 'RECOVERY_CODE_USED', 'RECOVERY_CODES_REPLACED', 'GOOGLE_LINKED', 'LOGIN_FAILURE'] as const;
 type Event = (typeof EVENTS)[number];
-const ICON: Record<Event, IconType> = { INVITED: FiSend, INVITED_AGAIN: FiSend, ACCESS_OFF: FiSlash, ACCESS_ON: FiUnlock, ROLE_CHANGED: FiRepeat, SIGNED_OUT: FiLogOut, TWO_STEP_RESET: FiKey, INVITATION_ACCEPTED: FiCheck, MFA_ENROLLMENT_COMPLETED: FiShield, PASSWORD_RESET: FiKey, RECOVERY_CODE_USED: FiKey, RECOVERY_CODES_REPLACED: FiKey, GOOGLE_LINKED: FiCheck, LOGIN_FAILURE: FiAlertTriangle };
+const ICON: Record<Event, IconType> = { ACCOUNT_CREATED: FiSend, PASSWORD_ISSUED: FiKey, INVITED: FiSend, INVITED_AGAIN: FiSend, ACCESS_OFF: FiSlash, ACCESS_ON: FiUnlock, ROLE_CHANGED: FiRepeat, SIGNED_OUT: FiLogOut, TWO_STEP_RESET: FiKey, INVITATION_ACCEPTED: FiCheck, MFA_ENROLLMENT_COMPLETED: FiShield, PASSWORD_RESET: FiKey, RECOVERY_CODE_USED: FiKey, RECOVERY_CODES_REPLACED: FiKey, GOOGLE_LINKED: FiCheck, LOGIN_FAILURE: FiAlertTriangle };
 const PROOF = ['PENDING', 'VERIFIED_BY_OFFICIAL', 'REJECTED_BY_OFFICIAL'] as const;
 const ASSIGNMENTS = ['WORKER_ASSIGNED', 'PLAN_CHANGED'] as const;
-type Open = 'role' | 'off' | 'on' | 'reset' | 'out' | '';
+type Open = 'role' | 'off' | 'on' | 'reset' | 'out' | 'password' | '';
 
 export default function PersonPage() {
   const { id } = useParams<{ id: string }>();
@@ -35,6 +36,7 @@ export default function PersonPage() {
   const [open, setOpen] = useState<Open>('');
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState('');
+  const [issued, setIssued] = useState<Issued | null>(null);
   const crumbs = (name: string) => [{ label: t('title'), href: '/admin/people' }, { label: name }];
   if (!data) return <div className="cq-content"><PageHeader crumbs={crumbs(t('person'))} title={t('person')} /><Card>{state === 'loading' ? <SkeletonList rows={6} /> : missing ? <EmptyState icon={FiUsers} title={t('missingTitle')} action={<ButtonLink href="/admin/people" variant="secondary">{t('title')}</ButtonLink>}>{t('missingText')}</EmptyState> : <ErrorState kind={state === 'denied' ? 'denied' : 'error'} onRetry={reload} />}</Card></div>;
 
@@ -43,14 +45,19 @@ export default function PersonPage() {
   const done = (message: string) => { setOpen(''); showToast(message); void refresh(); };
   const send = async (path: string, body: object, message: (answer: { devices?: number }) => string) => { const answer = await apiFetch<{ devices?: number }>(`/users/${id}${path}`, { method: path === '/status' ? 'PATCH' : 'POST', body: JSON.stringify(body) }); done(message(answer)); };
   const direct = async (path: string, message: (answer: { devices?: number }) => string) => { setBusy(true); try { await send(path, {}, message); } catch (error) { setOpen(''); showToast((error as Error).message, 'danger'); } finally { setBusy(false); } };
-  const main = !mayManage ? null : person.access === 'invited' ? <Button type="button" variant="secondary" icon={FiSend} isLoading={busy} onClick={() => void direct('/invitation', () => t('sentAgain'))}>{t('sendAgain')}</Button>
-    : person.access === 'expired' ? <Button type="button" icon={FiSend} isLoading={busy} onClick={() => void direct('/invitation', () => t('sentNew'))}>{t('sendNew')}</Button>
+  const newPassword = async () => {
+    setBusy(true);
+    try { setIssued(await apiFetch<Issued>(`/users/${id}/temporary-password`, { method: 'POST', body: '{}' })); setOpen(''); void refresh(); } catch (error) { setOpen(''); showToast((error as Error).message, 'danger'); } finally { setBusy(false); }
+  };
+  // Someone who has not signed in yet needs a password before anything else.
+  const waiting = person.access === 'invited' || person.access === 'expired';
+  const main = !mayManage ? null : waiting ? <Button type="button" variant={person.access === 'expired' ? 'primary' : 'secondary'} icon={FiKey} onClick={() => setOpen('password')}>{t('newPassword')}</Button>
     : person.access === 'off' ? <Button type="button" icon={FiUnlock} onClick={() => setOpen('on')}>{t('turnOn')}</Button> : null;
   const opened = person.access === 'active' || person.access === 'off';
   const facts: Array<[string, string, boolean?]> = [
     [t('email'), person.email ?? '', true], [t('role'), roles(person.role)], [t('department'), person.department ?? t('allDepartments')], [t('worksIn'), placeOf(person) ?? t('everywhere')],
     ...(person.phoneNumber ? [[t('phone'), person.phoneNumber] as [string, string]] : []), [t('twoStep'), person.twoStep ? t('on') : t('atFirstSignIn')], [t('lastSeen'), person.lastSeenAt ? shortDateTime(person.lastSeenAt, locale) : t('never')],
-    ...(mayManage && opened ? [[t('devices'), String(person.sessions)] as [string, string]] : []), ...(person.invitationEndsAt ? [[t('invitationEnds'), shortDateTime(person.invitationEndsAt, locale)] as [string, string]] : []),
+    ...(mayManage && opened ? [[t('devices'), String(person.sessions)] as [string, string]] : []), ...(person.invitationEndsAt ? [[t('passwordWorksUntil'), shortDateTime(person.invitationEndsAt, locale)] as [string, string]] : []),
     [t('since'), shortDate(person.createdAt, locale)], ...(person.role !== 'SUPER_ADMIN' ? [[t('canDo'), t(`does.${person.role}`), true] as [string, string, boolean]] : []),
   ];
   const history = data.history.map((event) => {
@@ -59,7 +66,7 @@ export default function PersonPage() {
     const moved = [details.jobs ? t('movedJobs', { count: details.jobs }) : '', details.problems ? t('movedProblems', { count: details.problems }) : ''].filter(Boolean).join(' ');
     return { title: known === 'ROLE_CHANGED' && details.after?.role ? t('event.ROLE_CHANGED_TO', { role: roles(details.after.role) }) : known ? t(`event.${known}`) : event.action, icon: known ? ICON[known] : FiClock, time: shortDateTime(event.createdAt, locale), detail: [event.reason ? `${who}: “${event.reason}”` : who, moved].filter(Boolean).join('. ') };
   });
-  if (person.access === 'expired') history.unshift({ title: t('event.EXPIRED'), icon: FiClock, time: '', detail: t('linkNotUsed') });
+  if (person.access === 'expired') history.unshift({ title: t('event.EXPIRED'), icon: FiClock, time: '', detail: t('passwordNotUsed') });
 
   const row = (work: Work, key: string, detail: string, badge = <StatusBadge status={work.status} />) => <li key={key}><Link href={`/admin/incidents/${work.id}`} className="cq-listrow"><span className="cq-grow"><span className="cq-cardtitle block">{incidentTitle(work, label)}</span><span className="cq-small cq-muted block">{[work.ward, work.publicTrackingId].filter(Boolean).join(', ')}</span>{detail && <span className="cq-small block">{detail}</span>}</span>{badge}</Link></li>;
   const at = (iso: string | null, key: 'given' | 'started' | 'finished' | 'due') => (iso ? t(`when.${key}`, { date: key === 'due' ? shortDate(iso, locale) : shortDateTime(iso, locale) }) : '');
@@ -74,7 +81,7 @@ export default function PersonPage() {
     <div className="cq-content">
       <PageHeader crumbs={crumbs(name)} title={name} actions={<>{main}{mayManage && person.access === 'active' && <>
         <Button type="button" variant="secondary" onClick={() => setOpen('role')}>{t('changeRole')}</Button>
-        <DropdownMenu label={t('more')} trigger={<IconButton type="button" bordered icon={FiMoreHorizontal} label={t('more')} />} items={[{ icon: FiLogOut, label: t('signOutAll'), onSelect: () => setOpen('out') }, { icon: FiKey, label: t('resetTwoStep'), disabled: !person.twoStep, onSelect: () => setOpen('reset') }, '-', { icon: FiSlash, label: t('turnOff'), destructive: true, onSelect: () => setOpen('off') }]} />
+        <DropdownMenu label={t('more')} trigger={<IconButton type="button" bordered icon={FiMoreHorizontal} label={t('more')} />} items={[{ icon: FiKey, label: t('newPassword'), onSelect: () => setOpen('password') }, { icon: FiLogOut, label: t('signOutAll'), onSelect: () => setOpen('out') }, { icon: FiKey, label: t('resetTwoStep'), disabled: !person.twoStep, onSelect: () => setOpen('reset') }, '-', { icon: FiSlash, label: t('turnOff'), destructive: true, onSelect: () => setOpen('off') }]} />
       </>}</>} />
       <div className="cq-row"><AccessBadge access={person.access} /><span className="cq-muted">{roles(person.role)}</span></div>
       {stale && <Alert tone="warning">{incidents('stale')}</Alert>}
@@ -94,6 +101,8 @@ export default function PersonPage() {
       {open === 'off' && <OffSheet person={person} jobs={counts.openJobs} owned={counts.owned} onClose={() => setOpen('')} onDone={() => done(t('offDone', { name }))} />}
       {open === 'on' && <ReasonDialog title={t('turnOn')} description={t('onText')} label={t('why')} hint={t('kept')} confirm={t('turnOn')} onClose={() => setOpen('')} onConfirm={(reason) => send('/status', { active: true, reason }, () => t('onDone', { name }))} />}
       {open === 'reset' && <ReasonDialog title={t('resetTwoStep')} description={t('resetText')} label={t('why')} hint={t('kept')} placeholder={t('resetExample')} confirm={t('reset')} destructive onClose={() => setOpen('')} onConfirm={(reason) => send('/reset-two-step', { reason }, () => t('resetDone'))} />}
+      <ConfirmDialog open={open === 'password'} title={t('newPassword')} description={t('newPasswordText', { name })} confirmLabel={t('makePassword')} isLoading={busy} onClose={() => setOpen('')} onConfirm={() => void newPassword()} />
+      {issued && <PasswordDialog name={name} issued={issued} onClose={() => setIssued(null)} />}
       <ConfirmDialog open={open === 'out'} title={t('signOutAll')} description={t('signOutText', { name })} confirmLabel={t('signOut')} isLoading={busy} onClose={() => setOpen('')} onConfirm={() => void direct('/sign-out', ({ devices }) => t('signedOut', { count: devices ?? 0 }))} />
     </div>
   );

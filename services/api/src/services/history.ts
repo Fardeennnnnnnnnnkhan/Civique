@@ -35,7 +35,7 @@ async function lines(actor: ScopedUser, { kind, search }: Pick<HistoryQuery, 'ki
     UNION ALL SELECT 'admin' source,e.id,e.created_at at,e.sequence n FROM admin_events e WHERE ${Prisma.join(adminParts, ' AND ')}`;
 }
 
-type Change = { group: 'type' | 'route' | 'hours' | 'rule' | 'staff' | 'citizens'; key: string; part: 'active' | 'aiSuggests' | 'app' | 'email' | null; from: string | number | boolean | null; to: string | number | boolean | null };
+type Change = { group: 'type' | 'route' | 'hours' | 'rule' | 'staff' | 'citizens' | 'right'; key: string; part: 'active' | 'aiSuggests' | 'app' | 'email' | null; from: string | number | boolean | null; to: string | number | boolean | null };
 export type HistoryEntry = {
   id: string; number: string; kind: Kind; event: string; at: Date; seal: string; sealBefore: string | null;
   who: { type: 'staff' | 'citizen' | 'system' | 'former'; name: string | null; role: UserRole | null };
@@ -53,6 +53,8 @@ const simple = (value: unknown) => (typeof value === 'string' || typeof value ==
 function changesOf(action: string, details: Record<string, unknown>, departments: Map<string, string>): Change[] {
   const result: Change[] = [];
   const department = (id: unknown) => (typeof id === 'string' ? departments.get(id) ?? id : null);
+  // One line for each right that was given to or taken from a role.
+  if (action === 'RIGHTS_CHANGED') for (const [list, to] of [[details.allowed, true], [details.stopped, false]] as const) for (const key of Array.isArray(list) ? list : []) result.push({ group: 'right', key: String(key), part: null, from: !to, to });
   for (const [key, value] of Object.entries(details)) {
     if (!value || typeof value !== 'object' || !('to' in value)) continue;
     const { from, to } = value as { from: unknown; to: unknown };

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { FiCamera, FiCheck } from 'react-icons/fi';
-import { Alert, Breadcrumb, Button, ButtonLink, Card, FileUpload, FormField, RadioGroup, Skyline, Textarea } from '@/components/ui';
+import { Alert, Breadcrumb, Button, ButtonLink, Card, FileUpload, FormField, RadioGroup, AllClearArt, Textarea } from '@/components/ui';
 import { Compare } from '@/components/civique/compare';
 import { apiFetch } from '@/lib/api/client';
 import { shortDate, shortDateTime } from '@/lib/locale';
@@ -50,7 +50,7 @@ export function RepairAnswer({ report, back, start, onChanged, onClose }: { repo
     <div className="cq-stack" data-gap="2"><h1 className="cq-lead" tabIndex={-1} ref={heading}>{title}</h1>{note && <p className="cq-muted">{note}</p>}</div>
     {problem && <Alert tone="danger">{problem}</Alert>}{body}</div>;
 
-  if (view === 'yes') return page(t('yesTitle'), report.appealUntil ? t('yesText', { date: shortDate(report.appealUntil, locale) }) : '', <><div className="max-w-[340px]"><Skyline /></div><div className="cq-row"><Button type="button" onClick={onClose}>{t('toReport')}</Button></div></>);
+  if (view === 'yes') return page(t('yesTitle'), report.appealUntil ? t('yesText', { date: shortDate(report.appealUntil, locale) }) : '', <><div className="max-w-[340px]"><AllClearArt /></div><div className="cq-row"><Button type="button" onClick={onClose}>{t('toReport')}</Button></div></>);
   if (view === 'sent') return page(t('sentTitle'), t('sentText'), <><Card title={t('yours')}><p>“{words.trim()}”</p></Card><div className="cq-row"><Button type="button" onClick={onClose}>{t('toReport')}</Button></div></>);
   if (view === 'no' || view === 'appeal') {
     const least = view === 'appeal' ? 10 : 5, short = words.trim().length < least;

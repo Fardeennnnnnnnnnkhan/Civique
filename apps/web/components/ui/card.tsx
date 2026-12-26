@@ -26,9 +26,9 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card({ title,
   );
 });
 
-export function StatCard({ label, value, note, tone, href }: { label: string; value: ReactNode; note?: ReactNode; tone?: 'danger' | 'warning' | 'success'; href?: string }) {
-  const body = <><span className="cq-label">{label}</span><b>{value}</b><span className="cq-small" style={{ color: tone ? `var(--cf-${tone})` : 'var(--muted-foreground)', fontWeight: tone ? 700 : 500 }}>{note}</span></>;
-  return href ? <Link href={href} className="cq-ui cq-card cq-stat">{body}</Link> : <div className="cq-ui cq-card cq-stat">{body}</div>;
+export function StatCard({ label, value, note, tone, href, icon }: { icon?: IconType; label: string; value: ReactNode; note?: ReactNode; tone?: 'danger' | 'warning' | 'success'; href?: string }) {
+  const body = <>{icon && <span className="cq-staticon"><Icon as={icon} /></span>}<span className="cq-label">{label}</span><b>{value}</b><span className="cq-small" style={{ color: tone ? `var(--cf-${tone})` : 'var(--muted-foreground)', fontWeight: tone ? 700 : 500 }}>{note}</span></>;
+  return href ? <Link href={href} data-tone={tone} className="cq-ui cq-card cq-stat">{body}</Link> : <div data-tone={tone} className="cq-ui cq-card cq-stat">{body}</div>;
 }
 
 export type TimelineItem = { title: string; detail?: string; time?: string; icon?: IconType; state?: 'current' | 'next' };

@@ -2,7 +2,7 @@ import express, { Response, Router } from 'express';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission } from '../middleware/auth';
 import { noteError } from '../services/errors';
 import { loadPolicyActor } from '../services/policies';
 import { addException, allSettings, previewErasing, removeException, retryMessages, saveAlerts, saveContact, saveDepartment, saveFeatures, saveRouting, saveRules, saveTypes, seeErrors, settingsCity, systemState } from '../services/settings';
@@ -11,7 +11,7 @@ import { checkWardMap, replaceWardMap, undoWardMap } from '../services/wardMap';
 const router = Router();
 const STATUS: Record<string, number> = { NOT_FOUND: 404, FORBIDDEN: 403, CHANGED: 409, INVALID_STATE: 409, NAME_TAKEN: 409, VALIDATION_ERROR: 400, INVALID_FILE: 422 };
 // Only the city admin changes how the city works. The commissioner reads the history of it.
-router.use(authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]));
+router.use(authenticateJWT, requirePermission('settings.manage'));
 // A ward map is larger than other requests, so this limit applies here only and after the sign-in check.
 router.use('/wards', express.json({ limit: '12mb' }));
 router.use(express.json({ limit: '1mb' }));

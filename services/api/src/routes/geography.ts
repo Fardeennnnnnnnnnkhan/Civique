@@ -5,7 +5,7 @@ import { prisma } from '../db';
 import { resolveLocationToWard, wardShapes } from '../utils/geofence';
 import { placeSearchReady, searchPlaces } from '../services/placeSearch';
 import { cityOf } from '../services/site';
-import { AuthenticatedRequest, authenticateJWT, identifyUser, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, identifyUser, requirePermission, requireRole } from '../middleware/auth';
 import { canonicalChecksum, validateWardInputs } from '../services/geographyImport';
 
 const router = Router();
@@ -95,7 +95,7 @@ router.get('/datasets', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserR
 });
 
 // POST /api/v1/geography/import — idempotent, checksum-verified ward boundary import.
-router.post('/import', authenticateJWT, requireRole([UserRole.CITY_ADMIN, UserRole.SUPER_ADMIN]), async (req: AuthenticatedRequest, res: Response) => {
+router.post('/import', authenticateJWT, requirePermission('settings.manage'), async (req: AuthenticatedRequest, res: Response) => {
   const body = req.body as { cityId?: unknown; source?: unknown; version?: unknown; checksum?: unknown; effectiveDate?: unknown; wards?: unknown };
   if (typeof body.cityId !== 'string' || typeof body.source !== 'string' || typeof body.version !== 'string' || !Array.isArray(body.wards)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'cityId, source, version, and wards are required.' } });
   const cityId = body.cityId;

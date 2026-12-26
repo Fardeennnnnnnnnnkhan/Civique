@@ -20,7 +20,6 @@ import { PairMap } from './pair-map';
 import { PauseSheet, resumeDeadline } from './pause-sheet';
 import { ReasonDialog } from './reason-dialog';
 
-const READS_AUDIT = ['COMMISSIONER', 'CITY_ADMIN', 'SUPER_ADMIN'];
 const NEXT_ICON: Partial<Record<Decision, IconType>> = { type: FiTag, accept: FiCheck, job: FiUserCheck, repair: FiCamera, close: FiCheckCircle };
 /** A reason a person wrote. Rules and the AI store short codes in the same place. */
 const written = (event?: TimelineEvent) => { const text = event?.metadata?.notes || event?.metadata?.reason || ''; return /^([A-Z0-9_]+(:|$)|Matched |No active routing)/.test(text) ? '' : text; };
@@ -104,7 +103,7 @@ export function IncidentRecordView({ row, user, stale, onChanged }: { row: Incid
       {row.deadlinePause && <Alert tone="neutral" title={row.deadlinePause.until ? deadlines('pausedUntil', { date: shortDate(row.deadlinePause.until, locale) }) : deadlines('tab.paused')}>{row.deadlinePause.reason && `“${row.deadlinePause.reason}”`}</Alert>}
       {!row.mayDecide && !isClosed(row) && <Alert tone="neutral" title={t('notYours')}>{row.triageOwner?.email ? t('notYoursOwner', { name: personName(row.triageOwner.email) }) : t('notYoursText')}</Alert>}
       {state === 'duplicate' && <Alert tone="neutral" title={incidents('duplicateTitle')}><span className="cq-stack" data-gap="2"><span>{incidents('duplicateText')}</span><span><ButtonLink size="sm" variant="secondary" href={`/admin/duplicates?id=${encodeURIComponent(row.publicTrackingId)}`}>{incidents('duplicateOpen')}</ButtonLink></span></span></Alert>}
-      <RecordTabs row={row} state={state} audit={READS_AUDIT.includes(user.role)} />
+      <RecordTabs row={row} state={state} audit={Boolean(user.permissions?.includes('audit.read'))} />
 
       {open === 'type' && <TypeSheet {...common} first={first} />}
       {open === 'route' && <RouteSheet {...common} />}

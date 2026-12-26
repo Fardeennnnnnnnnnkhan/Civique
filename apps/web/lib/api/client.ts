@@ -107,6 +107,7 @@ function unwrap<T>(status: number, payload: Payload): T {
     error.code = payload?.error?.code;
     error.challengeToken = payload?.error?.challengeToken;
     if (Array.isArray(payload?.error?.details)) error.details = payload.error.details.map(String);
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED' && window.location.pathname !== '/change-password') window.location.assign('/change-password');
     if (error.code === 'TWO_STEP_SETUP_REQUIRED') window.location.assign('/two-step-setup');
     throw error;
   }

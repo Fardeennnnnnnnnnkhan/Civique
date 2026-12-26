@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { FiCheckCircle, FiCopy, FiEye, FiUserCheck } from 'react-icons/fi';
-import { Button, ButtonLink, Card, Skyline, Timeline, showToast } from '@/components/ui';
+import { Button, ButtonLink, Card, AllClearArt, Timeline, showToast } from '@/components/ui';
 import { logout } from '@/lib/api/client';
 import { readReceipt } from '@/lib/report/receipt';
 import { saveTrackKeys } from '@/lib/report/progress';
@@ -27,7 +27,7 @@ export default function ReportSentPage() {
   const joined = Boolean(joinedTrackingId);
   const copy = () => navigator.clipboard.writeText(`${t('trackingNumber')}: ${trackingId}\n${t('secretCode')}: ${secretCode}`).then(() => showToast(t('copied')), () => showToast(t('copyFailed'), 'danger'));
   return <Shell user={user} onLogout={() => void logout().catch(() => undefined).then(forget)}><div className="cq-content" data-narrow><div className="cq-stack" data-gap="6">
-    <div className="mx-auto w-full" style={{ maxWidth: 300 }}><Skyline /></div>
+    <div className="mx-auto w-full" style={{ maxWidth: 300 }}><AllClearArt /></div>
     <div className="cq-stack text-center" data-gap="2"><h1 className="cq-title">{t(joined ? 'sentJoined' : 'sentTitle')}</h1><p className="cq-muted">{t(secretCode ? 'sentGuest' : 'sentAccount')}</p></div>
     <Card><div className="cq-card-body cq-stack"><dl className="cq-dl" data-fit><div><dt>{t('trackingNumber')}</dt><dd className="cq-section">{trackingId}</dd></div>{secretCode ? <div><dt>{t('secretCode')}</dt><dd className="cq-section cq-mono">{secretCode}</dd></div> : <div><dt>{t('ward')}</dt><dd className="cq-section">{ward?.name}</dd></div>}</dl>
       <div className="cq-row">{secretCode ? <><Button type="button" icon={FiCopy} onClick={() => void copy()}>{t('copyBoth')}</Button><Button type="button" variant="secondary" onClick={() => { saveTrackKeys({ trackingNumber: trackingId, secretCode }); router.push('/track/report'); }}>{t('followGuest')}</Button></> : <><ButtonLink href={`/report/${reportId}`}>{t('follow')}</ButtonLink><ButtonLink href="/" variant="ghost">{t('done')}</ButtonLink></>}</div></div></Card>

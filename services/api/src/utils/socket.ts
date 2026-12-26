@@ -41,7 +41,7 @@ export function initSocket(server: HttpServer): SocketIOServer {
       const cookieToken = readCookie(socket.handshake.headers.cookie, 'civique_access');
       const token = socket.handshake.auth?.token || (socket.handshake.headers.authorization || '').replace(/^Bearer\s+/i, '') || cookieToken;
       const user = token ? await userForAccessToken(token) : null;
-      if (user && !needsTwoStepSetup(user)) socket.data.user = user;
+      if (user && !user.mustChangePassword && !needsTwoStepSetup(user)) socket.data.user = user;
       next();
     } catch {
       next();

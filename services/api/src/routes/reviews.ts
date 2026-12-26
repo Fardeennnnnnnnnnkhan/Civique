@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../db';
-import { AuthenticatedRequest, authenticateJWT, requireRole } from '../middleware/auth';
+import { AuthenticatedRequest, authenticateJWT, requirePermission, requireRole } from '../middleware/auth';
 import { loadPolicyActor } from '../services/policies';
 import { TASK_TYPES, decideDuplicate, duplicateReview, reviewTasks, undoJoin } from '../services/reviews';
 import { broadcastIncident } from '../utils/socket';
@@ -44,7 +44,7 @@ router.get('/duplicates/:reference', async (req: AuthenticatedRequest, res: Resp
   catch (error) { return refuse(res, error, 'duplicates.read'); }
 });
 
-router.post('/duplicates/:id/decision', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/duplicates/:id/decision', requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const decision = text(req.body.decision), targetId = text(req.body.targetId), reason = text(req.body.reason).slice(0, 500);
   if (!UUID.test(req.params.id) || !UUID.test(targetId) || !['JOIN', 'DIFFERENT'].includes(decision)) return invalid(res, 'Choose the other problem and a decision.');
   if (reason.length < 5) return invalid(res, 'Write a reason of at least 5 characters.');
@@ -55,7 +55,7 @@ router.post('/duplicates/:id/decision', async (req: AuthenticatedRequest, res: R
   } catch (error) { return refuse(res, error, 'duplicates.decide'); }
 });
 
-router.post('/duplicates/:id/undo', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/duplicates/:id/undo', requirePermission('problems.decide'), async (req: AuthenticatedRequest, res: Response) => {
   const reason = text(req.body.reason).slice(0, 500);
   if (!UUID.test(req.params.id)) return invalid(res, 'Choose the joined problem.');
   if (reason.length < 5) return invalid(res, 'Write a reason of at least 5 characters.');

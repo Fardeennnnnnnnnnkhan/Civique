@@ -5,6 +5,7 @@ This file is Civique's durable engineering memory. Product requirements and modu
 ## Current Project Status
 
 - **Phase:** UI-first rebuild on branch `rebuild/ui-first`, one module at a time, each designed and approved before it is built.
+- **Latest change (2026-12-26):** user roles and access (temporary passwords, forced first change, switchable role rights). Migration `20270106090000_temporary_passwords_and_role_rights`. API: `POST /users`, `POST /users/:id/temporary-password`, `POST /auth/password/first`, `GET|PUT /users/role-rights`; `/users/invitations` removed.
 - **Current module:** Module 18 — Several cities. Modules 3 to 18 are built and waiting for the user's review. All design batches (Modules 1 to 11) are approved. The extra parts are civic health, assets, predictions, community, integrations and several cities.
 - **Scope now:** the report-to-resolution loop. Civic health, assets, predictions, community, integrations and several cities are off until the city admin switches them on. Guests report with a tracking number and secret code (looked up at `/track`); verified email accounts are optional.
 - **Authoritative specification:** `Implementation.md`.
@@ -139,7 +140,8 @@ This file is Civique's durable engineering memory. Product requirements and modu
 
 ## Security Decisions
 
-- Public registration creates only citizens; privileged accounts require invitation and scoped assignment.
+- Public registration creates only citizens. An admin creates official accounts and hands over a temporary password (10 characters, 72 hours, shown once) that must be replaced at first sign-in, followed by two-step setup.
+- Role rights are switchable per role (`services/rbac.ts`, table `role_rights`); reach by area stays fixed. A new protected route must use `requirePermission` or `officialNeeds` and be recorded in `tests/integration/permissions.json`.
 - Authorization is backend-enforced and default-deny.
 - Target access control uses protected role templates, custom roles, stable permissions, scoped assignments, and expiring delegations.
 - Reserved permissions and separation of duties prevent self-elevation.
@@ -312,3 +314,6 @@ Finish M25 acceptance with migration `0033_multi_city_control_plane`, full cross
 
 - `npm run dev` now honours `WEB_PORT` (default 3000) and `ML_PORT` (default 8000) from `.env`, starts Next directly in `apps/web` without inheriting the API's `PORT`, and prefers `services/ml/venv` for Python. `.env` on this machine sets 3100/8100 because 3000/8000 are used by other local projects. `npm run health:check` reads the same variables; the web check can time out on the first cold compile, so rerun it.
 - After a failed start, orphaned child processes can keep ports held; free them by PID from `ss -ltnp "sport = :<port>"`.
+
+## Web look (2026-12-27, ADR-038)
+Wide-screen layouts, scene illustrations (`components/ui/art.tsx`), earlier lettering kept (no logo mark), new tab icon. API and behaviour unchanged. Uncommitted.

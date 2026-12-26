@@ -2,7 +2,9 @@
 
 ## Current Module
 
-UI-first rebuild, Module 18 — Several cities (branch `rebuild/ui-first`)
+User roles and access (2026-12-26, built on the user's request, waiting for review): demo buttons removed from sign-in; admins add people with a temporary password that must be changed at first sign-in; role rights are switchable and enforced by the server. All 23 integration suites pass. Not committed. Hindi text for it needs a fluent review.
+
+Before that: UI-first rebuild, Module 18 — Several cities (branch `rebuild/ui-first`)
 
 ## UI-First Rebuild (2026-12-23)
 
@@ -797,3 +799,6 @@ Run M6 public DTO redaction, clustering, and browser accessibility evidence agai
 - [ ] Verify resolution submission end-to-end with a real assigned field-worker account against the restored Supabase database.
 
 See [`ACCEPTANCE_MATRIX.md`](ACCEPTANCE_MATRIX.md) for module-by-module evidence.
+
+## 2026-12-27 — Wide-screen redesign
+- [x] Layouts fill large screens, new drawings, tab icon (ADR-038); not yet committed

@@ -1,3 +1,4 @@
+import { can } from './rbac';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { incidentScope } from '../utils/scope';
@@ -39,7 +40,7 @@ export async function repairCheck(actor: PolicyActor, id: string) {
   ]);
   return {
     id, trackingId: incident.publicTrackingId, title: report?.title ?? null, category: incident.category, ward: incident.ward?.name ?? null, status: incident.status,
-    open: incident.status === 'AI_VERIFICATION', mayDecide: canTriage(actor, incident),
+    open: incident.status === 'AI_VERIFICATION', mayDecide: await can(actor.role, 'repairs.check') && canTriage(actor, incident),
     before: { photoUrl: before, at: report?.createdAt ?? null }, after: { photoUrl: after, at: sent.captureAt }, workerEmail: sent.worker.email, notes: sent.notes, siteSafe: sent.siteSafe, attempt: earlier.length + 1,
     checks: {
       place: { state: sent.placeCheck === 'NEAR' ? 'ok' as const : sent.placeCheck === 'FAR' ? 'bad' as const : 'ask' as const, meters: sent.distanceMeters, limit: NEAR_METERS },

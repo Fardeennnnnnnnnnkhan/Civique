@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { FiArrowRight, FiChevronDown, FiHash, FiKey } from 'react-icons/fi';
-import { Alert, Button, Card, FormField, Icon, Input, PageHeader } from '@/components/ui';
+import { Alert, Button, Card, FormField, Icon, Input, PageHeader , CityMapArt } from '@/components/ui';
 import { apiFetch, logout } from '@/lib/api/client';
 import type { ApiError } from '@/lib/api/client';
 import { saveTrackKeys } from '@/lib/report/progress';
@@ -39,7 +39,7 @@ export default function TrackPage() {
   };
 
   return (
-    <Shell user={user} onLogout={() => void logout().catch(() => undefined).then(forget)}><div className="cq-content" data-narrow><div className="cq-stack" data-gap="6">
+    <Shell user={user} onLogout={() => void logout().catch(() => undefined).then(forget)}><div className="cq-content cq-split"><div className="cq-stack" data-gap="6">
       <PageHeader title={t('title')} note={t('note')} />
       <div role="alert" className="empty:hidden">
         {problem === 'locked' && <Alert tone="warning" title={t('lockedTitle')}>{t('lockedText')}</Alert>}
@@ -52,7 +52,7 @@ export default function TrackPage() {
         <Button size="lg" type="submit" isLoading={busy} iconEnd={FiArrowRight}>{t('open')}</Button>
       </form></Card>
       <div>{([['lostCode', 'lostCodeText'], ['haveAccount', 'haveAccountText']] as const).map(([question, answer]) => <details key={question} className="cq-faq"><summary>{t(question)}<Icon as={FiChevronDown} /></summary><p className="cq-muted">{t(answer)}</p></details>)}</div>
-    </div></div></Shell>
+    </div><aside className="cq-splitart"><CityMapArt /></aside></div></Shell>
   );
 }
 

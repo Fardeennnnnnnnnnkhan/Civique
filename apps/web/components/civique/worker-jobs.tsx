@@ -107,13 +107,13 @@ function Today({ jobs, state, now, steps, sending, oldFrom, onRetry }: { jobs: F
     <span className="cq-grow cq-stack" data-gap="1"><span className="cq-cardtitle">{titleOf(job, label)}</span><span className="cq-small cq-muted">{[job.ward?.name ?? incidents('noWard'), job.landmark].filter(Boolean).join('. ')}</span><span className="cq-row"><JobBadge state={job.state} /><Deadline row={job} now={now} /></span></span>
   </button></li>)}</ul>;
   return (
-    <div className="cq-content" data-narrow>
+    <div className="cq-content cq-joblist" data-narrow>
       <PageHeader title={t('title')} note={state === 'ready' && t('note', { count: jobs.length })} />
       {photo && <Progress label={t('sendingPhoto')} value={sending.percent} />}
       {steps.length > 0 && !photo && <Alert tone={refused ? 'danger' : 'warning'} title={refused ? t('refusedTitle', { count: refused }) : t('waitingTitle', { count: steps.length })}><span className="cq-stack" data-gap="2"><span>{t(refused ? 'refusedText' : 'waitingText')}</span><span><Button type="button" size="sm" variant="secondary" onClick={() => go('?waiting')}>{t('seeWaiting')}</Button></span></span></Alert>}
       {oldFrom && <Alert tone="neutral">{t('oldList', { time: shortDateTime(oldFrom, locale) })}</Alert>}
       {state !== 'ready' ? <Card>{state === 'loading' ? <SkeletonList /> : <ErrorState kind={state} onRetry={onRetry} />}</Card>
-        : !jobs.length ? <Card><EmptyState art title={t('emptyTitle')}>{t('emptyText')}</EmptyState></Card>
+        : !jobs.length ? <Card><EmptyState art="crew" title={t('emptyTitle')}>{t('emptyText')}</EmptyState></Card>
         : <>{working.length > 0 && <Card title={t('workingOn')} flush>{rows(working)}</Card>}{rest.length > 0 && <Card title={t('next')} flush>{rows(rest)}</Card>}</>}
     </div>
   );

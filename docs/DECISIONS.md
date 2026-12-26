@@ -892,3 +892,50 @@ The previous contract could label a logo or unrelated graphic as real and still 
 - AI remains advisory and cannot independently resolve, assign, prioritize or close an Incident.
 
 ---
+
+## ADR-037: Switchable Rights for Fixed Roles, and Temporary Passwords for New Officials
+
+### Date
+2026-12-26
+
+### Decision
+- The eight roles stay fixed. What a role may do is a list of rights that an admin switches on or off on "What each role can do". How far a role reaches (ward, zone, department, city) never changes. This replaces "roles are fixed" in ADR-026 only for rights.
+- The rights and who could ever hold each are in `services/rbac.ts`. Only differences from the usual set are stored, in `role_rights`. Routes, the buttons sent with a problem, and the menu read the same list on every request.
+- Only the super admin adds officials until the super admin switches "Add people" on for commissioners or city admins. The sign-in page has no citizen or official choice; the account's role decides where someone lands.
+- Only the super admin switches rights (the user's choice, 2026-12-26). The super admin holds every right and theirs cannot be changed. Each change needs a reason and is sealed in the admin history.
+- An admin now creates the account and hands over a 10-character temporary password (letters and numbers, cryptographically random, shown once, stored only hashed, valid 72 hours). Until it is replaced, every address except "who am I" and "set my password" is refused, sockets included. Two-step setup follows. The email invitation can no longer be created; links sent before still work.
+
+### Reason
+The user asked for user roles and access that an admin can manage inside Civique, with a first password handed over directly. Outbound email is not set up, so invitation links did not reach people.
+
+### Alternatives Considered
+- Custom roles with their own names: not chosen. Rank, scope and routing all depend on the eight roles.
+- Keep the email invitation beside the temporary password: not chosen by the user.
+
+### Consequences
+- A new route must name the right it needs; `tests/integration/permissions.json` records who gets past each address.
+- An admin knows a new person's password until the first sign-in replaces it.
+- The invitation acceptance page and addresses can be removed once no old link is left.
+
+# ADR-038 — Full-width layouts, scene illustrations and a new mark
+
+## Date
+2026-12-27
+
+## Decision
+- Page content uses the screen up to 1880 px (citizen pages 1440 px). Narrow forms get a drawing beside them from 1200 px; settings, help and the field worker's job list use extra columns.
+- One drawing per kind of screen lives in `apps/web/components/ui/art.tsx`. They replace the single skyline, including on the sign-in and sign-up pages, whose layout is otherwise unchanged.
+- The mark (`components/ui/logo.tsx`, `public/civique.svg`, `app/icon.png`, `apple-icon.png`, `favicon.ico`) is a green tile so it stays visible on dark browser tabs.
+
+## Reason
+On wide screens pages stopped part way across, one picture repeated everywhere and the dark icon could not be seen.
+
+## Alternatives Considered
+Photographs or generated raster art: heavier, harder to keep in one style, and unclear licensing.
+
+## Consequences
+The previously locked look of the sign-in and sign-up pages changed at the product owner's request.
+
+
+Follow-up (same day): sign-in has its original skyline again at the owner's request; the mark is now a flat ring-and-dot C and the wordmark is set in Manrope.
+Later the same day: the mark was removed everywhere at the owner's request. The brand is the "Civique" lettering as before; the tab icon is its plain C.
